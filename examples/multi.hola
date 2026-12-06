@@ -1,0 +1,9 @@
+Program {
+    name: "hello"
+    ConsoleOut { text: "hello" }
+}
+
+Program {
+    name: "bye"
+    ConsoleOut { text: "bye" }
+}

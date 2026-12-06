@@ -268,11 +268,26 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "hola_compiler",
+ "hola_system",
+ "hola_vm",
  "serde_json",
  "tokio",
  "tower",
  "tower-http",
  "tracing",
+]
+
+[[package]]
+name = "hola_bytecode"
+version = "0.1.0"
+
+[[package]]
+name = "hola_compiler"
+version = "0.1.0"
+dependencies = [
+ "hola_bytecode",
+ "hola_parser",
 ]
 
 [[package]]
@@ -284,8 +299,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "hola_system"
+version = "0.1.0"
+dependencies = [
+ "hola_bytecode",
+]
+
+[[package]]
 name = "hola_vm"
 version = "0.1.0"
+dependencies = [
+ "hola_bytecode",
+]
 
 [[package]]
 name = "http"

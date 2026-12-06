@@ -38,9 +38,11 @@ pub mod value;
 pub mod stack;
 pub mod vm_core;
 pub mod formatter;
+pub mod host;
 
-pub use opcode::{Address, OpCode, Output};
-pub use value::Value;
+pub use hola_bytecode::{
+    Address, Host, HostError, Module, NoopHost, OpCode, Output, Program, Value,
+};
 pub use stack::Stack;
-pub use vm_core::{Program, Vm, VmError};
+pub use vm_core::{Vm, VmError};
 pub use formatter::{FormatError, Formatter};

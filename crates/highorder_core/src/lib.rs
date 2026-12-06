@@ -1,13 +1,15 @@
 //! HighOrder core runtime.
 //!
-//! All real functionality lives here: the application router and the HTTP
-//! server. Command line front-ends (see the `highorder` crate) are thin
-//! wrappers around this crate.
+//! Real functionality lives here: the application router, the HTTP server and
+//! the `run` pipeline. Command line front-ends (see the `highorder` crate) are
+//! thin wrappers around this crate.
 
 pub mod config;
 pub mod router;
+pub mod run;
 pub mod server;
 
 pub use config::ServerConfig;
 pub use router::router;
+pub use run::{run_file, run_file_with_console, RunError, RunOptions};
 pub use server::{serve, shutdown_signal};

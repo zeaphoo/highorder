@@ -1,0 +1,10 @@
+[package]
+name = "hola_system"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Hola system objects: ConsoleOut and ConsoleInput"
+
+[dependencies]
+hola_bytecode = { path = "../hola_bytecode" }
+

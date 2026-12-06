@@ -1,0 +1,4 @@
+Program {
+    ConsoleInput { prompt: "type something: ", into: "line" }
+    ConsoleOut { text: {{ locals.line }} }
+}

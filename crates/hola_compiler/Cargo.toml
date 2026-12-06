@@ -1,0 +1,10 @@
+[package]
+name = "hola_compiler"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Compiles Hola AST into hola_bytecode modules"
+
+[dependencies]
+hola_parser = { path = "../hola_parser" }
+hola_bytecode = { path = "../hola_bytecode" }

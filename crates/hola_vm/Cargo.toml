@@ -8,3 +8,4 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/highorder/hola_vm"
 
 [dependencies]
+hola_bytecode = { path = "../hola_bytecode" }

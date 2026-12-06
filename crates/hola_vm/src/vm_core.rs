@@ -1,6 +1,8 @@
 //! HOLA 虚拟机核心实现
 
 use std::collections::HashMap;
+use hola_bytecode::{Host, HostError, Module, NoopHost};
+pub use hola_bytecode::Program;
 use crate::opcode::{Address, OpCode, Output};
 use crate::stack::Stack;
 use crate::value::Value;
@@ -21,6 +23,8 @@ pub enum VmError {
     InstructionPointerOutOfBounds,
     /// 除以零
     DivisionByZero,
+    /// system host 错误
+    Host(HostError),
 }
 
 impl std::fmt::Display for VmError {
@@ -32,63 +36,18 @@ impl std::fmt::Display for VmError {
             VmError::RuntimeError(msg) => write!(f, "Runtime error: {}", msg),
             VmError::InstructionPointerOutOfBounds => write!(f, "Instruction pointer out of bounds"),
             VmError::DivisionByZero => write!(f, "Division by zero"),
+            VmError::Host(error) => write!(f, "Host error: {}", error),
         }
     }
 }
 
 impl std::error::Error for VmError {}
 
-/// 虚拟机程序
-#[derive(Debug, Clone)]
-pub struct Program {
-    /// 常数池
-    pub constants: Vec<Value>,
-    /// 指令序列
-    pub instructions: Vec<OpCode>,
-}
-
-impl Program {
-    /// 创建一个新的程序
-    pub fn new() -> Self {
-        Self {
-            constants: Vec::new(),
-            instructions: Vec::new(),
-        }
-    }
-
-    /// 添加一个常数到常数池
-    pub fn add_constant(&mut self, value: Value) -> usize {
-        let index = self.constants.len();
-        self.constants.push(value);
-        index
-    }
-
-    /// 添加一个指令
-    pub fn add_instruction(&mut self, opcode: OpCode) {
-        self.instructions.push(opcode);
-    }
-
-    /// 获取常数
-    pub fn get_constant(&self, index: usize) -> Option<&Value> {
-        self.constants.get(index)
-    }
-
-    /// 获取指令
-    pub fn get_instruction(&self, index: usize) -> Option<&OpCode> {
-        self.instructions.get(index)
-    }
-}
-
-impl Default for Program {
-    fn default() -> Self {
-        Self::new()
-    }
-}
 
 /// 虚拟机执行器
 pub struct Vm {
-    /// 当前执行的程序
-    program: Program,
+    /// 当前执行的模块
+    program: Module,
     /// 栈
     stack: Stack,
     /// 指令指针
@@ -106,7 +65,7 @@ pub struct Vm {
 
 impl Vm {
     /// 创建一个新的虚拟机
-    pub fn new(program: Program) -> Self {
+    pub fn new(program: Module) -> Self {
         let constants = program.constants.clone();
         Self {
             program,
@@ -155,7 +114,7 @@ impl Vm {
     }
 
     /// 执行单个指令
-    fn execute_instruction(&mut self, opcode: &OpCode) -> Result<Option<Value>, VmError> {
+    fn execute_instruction(&mut self, opcode: &OpCode, host: &mut dyn Host) -> Result<Option<Value>, VmError> {
         match opcode {
             OpCode::Add { lhs, rhs, out } => {
                 let lhs_val = self.get_value(lhs)?;
@@ -166,7 +125,12 @@ impl Vm {
                     (Value::Float(a), Value::Float(b)) => Value::Float(a + b),
                     (Value::Integer(a), Value::Float(b)) => Value::Float(a as f64 + b),
                     (Value::Float(a), Value::Integer(b)) => Value::Float(a + b as f64),
-                    _ => return Err(VmError::TypeError("Cannot add non-numeric types".to_string())),
+                    (Value::String(a), Value::String(b)) => Value::String(format!("{a}{b}")),
+                    (Value::Array(mut a), Value::Array(b)) => {
+                        a.extend(b);
+                        Value::Array(a)
+                    }
+                    _ => return Err(VmError::TypeError("Cannot add these types".to_string())),
                 };
 
                 self.set_value(result, out)?;
@@ -214,7 +178,7 @@ impl Vm {
                         if b == 0 {
                             return Err(VmError::DivisionByZero);
                         }
-                        Value::Integer(a / b)
+                        Value::Float(a as f64 / b as f64)
                     }
                     (Value::Float(a), Value::Float(b)) => {
                         if b == 0.0 {
@@ -244,7 +208,7 @@ impl Vm {
             OpCode::Eq { lhs, rhs, out } => {
                 let lhs_val = self.get_value(lhs)?;
                 let rhs_val = self.get_value(rhs)?;
-                let result = Value::Bool(lhs_val == rhs_val);
+                let result = Value::Bool(values_equal(&lhs_val, &rhs_val));
                 self.set_value(result, out)?;
                 Ok(None)
             }
@@ -252,7 +216,7 @@ impl Vm {
             OpCode::Ne { lhs, rhs, out } => {
                 let lhs_val = self.get_value(lhs)?;
                 let rhs_val = self.get_value(rhs)?;
-                let result = Value::Bool(lhs_val != rhs_val);
+                let result = Value::Bool(!values_equal(&lhs_val, &rhs_val));
                 self.set_value(result, out)?;
                 Ok(None)
             }
@@ -446,19 +410,52 @@ impl Vm {
             }
 
             OpCode::IndexGet { array, index, out } => {
-                let arr_val = self.get_value(array)?;
-                let idx_val = self.get_value(index)?;
+                let target = self.get_value(array)?;
+                let index = self.get_value(index)?;
 
-                match (arr_val, idx_val) {
-                    (Value::Array(arr), Value::Integer(idx)) => {
-                        let idx = idx as usize;
-                        let val = arr.get(idx)
-                            .cloned()
-                            .ok_or_else(|| VmError::RuntimeError(format!("Array index out of bounds: {}", idx)))?;
-                        self.set_value(val, out)?;
+                let value = match (target, index) {
+                    (Value::Array(items), Value::Integer(index)) => {
+                        let index = if index < 0 {
+                            items.len() as i64 + index
+                        } else {
+                            index
+                        };
+
+                        if index < 0 {
+                            Value::Null
+                        } else {
+                            items.get(index as usize).cloned().unwrap_or(Value::Null)
+                        }
                     }
-                    _ => return Err(VmError::TypeError("Cannot index non-array types".to_string())),
-                }
+                    (Value::String(text), Value::Integer(index)) => {
+                        let chars: Vec<char> = text.chars().collect();
+                        let index = if index < 0 {
+                            chars.len() as i64 + index
+                        } else {
+                            index
+                        };
+
+                        if index < 0 {
+                            Value::Null
+                        } else {
+                            chars
+                                .get(index as usize)
+                                .map(|c| Value::String(c.to_string()))
+                                .unwrap_or(Value::Null)
+                        }
+                    }
+                    (Value::Object(obj), Value::String(key)) => {
+                        obj.get(&key).cloned().unwrap_or(Value::Null)
+                    }
+                    (Value::Null, _) => Value::Null,
+                    _ => {
+                        return Err(VmError::TypeError(
+                            "Cannot index these types".to_string(),
+                        ))
+                    }
+                };
+
+                self.set_value(value, out)?;
                 Ok(None)
             }
 
@@ -537,6 +534,20 @@ impl Vm {
                 // 简化版：暂不实现实际的函数调用机制
                 // 这需要更复杂的栈帧管理
                 self.set_value(Value::Null, out)?;
+                Ok(None)
+            }
+
+            OpCode::CallHost { name, args, out } => {
+                let args = self.get_value(args)?;
+
+                let Value::Array(args) = args else {
+                    return Err(VmError::TypeError(
+                        "CallHost arguments must be an array".to_string(),
+                    ));
+                };
+
+                let value = host.call(name, &args).map_err(VmError::Host)?;
+                self.set_value(value, out)?;
                 Ok(None)
             }
 
@@ -1009,19 +1020,25 @@ impl Vm {
                 let key_val = self.get_value(key)?;
                 let obj_val = self.get_value(object)?;
 
-                match (obj_val, key_val) {
-                    (Value::Object(obj), Value::String(k)) => {
-                        let val = obj.get(&k)
-                            .cloned()
-                            .unwrap_or(Value::Null);
-                        self.set_value(val, out)?;
-                        Ok(None)
+                let value = match obj_val {
+                    Value::Null => Value::Null,
+                    Value::Object(obj) => match key_val {
+                        Value::String(k) => obj.get(&k).cloned().unwrap_or(Value::Null),
+                        _ => {
+                            return Err(VmError::TypeError(
+                                "Object key must be a string".to_string(),
+                            ))
+                        }
+                    },
+                    _ => {
+                        return Err(VmError::TypeError(
+                            "Cannot get property from non-object".to_string(),
+                        ))
                     }
-                    (Value::Object(_), _) => {
-                        Err(VmError::TypeError("Object key must be a string".to_string()))
-                    }
-                    _ => Err(VmError::TypeError("Cannot get property from non-object".to_string())),
-                }
+                };
+
+                self.set_value(value, out)?;
+                Ok(None)
             }
 
             OpCode::FloatPow { base, exponent, out } => {
@@ -1327,8 +1344,13 @@ impl Vm {
         }
     }
 
-    /// 执行程序
+    /// 执行程序（没有宿主，`CallHost` 会报错）
     pub fn execute(&mut self) -> Result<Option<Value>, VmError> {
+        self.execute_with_host(&mut NoopHost)
+    }
+
+    /// 使用 runtime 提供的宿主执行程序
+    pub fn execute_with_host(&mut self, host: &mut dyn Host) -> Result<Option<Value>, VmError> {
         loop {
             if self.ip >= self.program.instructions.len() {
                 break;
@@ -1337,7 +1359,7 @@ impl Vm {
             let opcode = self.program.instructions[self.ip].clone();
             self.ip += 1;
 
-            if let Some(return_val) = self.execute_instruction(&opcode)? {
+            if let Some(return_val) = self.execute_instruction(&opcode, host)? {
                 if matches!(opcode, OpCode::Halt) {
                     return Ok(Some(return_val));
                 }
@@ -1359,7 +1381,7 @@ impl Vm {
     }
 
     /// 获取程序的引用
-    pub fn program(&self) -> &Program {
+    pub fn program(&self) -> &Module {
         &self.program
     }
 
@@ -1380,9 +1402,94 @@ impl Vm {
     }
 }
 
+fn values_equal(lhs: &Value, rhs: &Value) -> bool {
+    match (lhs, rhs) {
+        (Value::Integer(a), Value::Float(b)) => (*a as f64) == *b,
+        (Value::Float(a), Value::Integer(b)) => *a == (*b as f64),
+        _ => lhs == rhs,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct EchoHost;
+
+    impl crate::host::Host for EchoHost {
+        fn call(&mut self, name: &str, args: &[Value]) -> Result<Value, HostError> {
+            assert_eq!(name, "Echo");
+            assert_eq!(args.len(), 1);
+            Ok(args[0].clone())
+        }
+    }
+
+    #[test]
+    fn test_call_host() {
+        let mut program = Program::new();
+        program.add_constant(Value::String("hello".to_string()));
+        program.add_constant(Value::Integer(0));
+        program.add_instruction(OpCode::MakeArray {
+            len: 1,
+            out: Output::Stack(0),
+        });
+        program.add_instruction(OpCode::IndexSet {
+            array: Address::Stack(0),
+            index: Address::Const(1),
+            value: Address::Const(0),
+        });
+        program.add_instruction(OpCode::CallHost {
+            name: "Echo".to_string(),
+            args: Address::Stack(0),
+            out: Output::Stack(1),
+        });
+
+        let mut vm = Vm::new(program);
+        let mut host = EchoHost;
+        vm.execute_with_host(&mut host).unwrap();
+
+        assert_eq!(
+            vm.stack().get(1),
+            Some(&Value::String("hello".to_string()))
+        );
+    }
+
+    #[test]
+    fn test_add_strings() {
+        let mut program = Program::new();
+        program.add_constant(Value::String("Hello, ".to_string()));
+        program.add_constant(Value::String("Hola".to_string()));
+        program.add_instruction(OpCode::Add {
+            lhs: Address::Const(0),
+            rhs: Address::Const(1),
+            out: Output::Stack(0),
+        });
+
+        let mut vm = Vm::new(program);
+        vm.execute().unwrap();
+
+        assert_eq!(
+            vm.stack().get(0),
+            Some(&Value::String("Hello, Hola".to_string()))
+        );
+    }
+
+    #[test]
+    fn test_equality_is_numeric() {
+        let mut program = Program::new();
+        program.add_constant(Value::Integer(1));
+        program.add_constant(Value::Float(1.0));
+        program.add_instruction(OpCode::Eq {
+            lhs: Address::Const(0),
+            rhs: Address::Const(1),
+            out: Output::Stack(0),
+        });
+
+        let mut vm = Vm::new(program);
+        vm.execute().unwrap();
+
+        assert_eq!(vm.stack().get(0), Some(&Value::Bool(true)));
+    }
 
     #[test]
     fn test_simple_addition() {

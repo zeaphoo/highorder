@@ -15,9 +15,11 @@ currently written in Chinese; this README is the English entry point.
 | Document | Contents | Status |
 |---|---|---|
 | [language-spec.md](./language-spec.md) | Lexing, objects, properties, lists, literals, `{{ }}` expressions | Implemented syntax |
+| [design.md](./design.md) | Document layer / runtime boundary, expressions, flow, system objects | Design conventions |
 | [expressions.md](./expressions.md) | Expression entry points, grammar, precedence, semantics, compatibility | Draft specification |
 | [grammar.ebnf](./grammar.ebnf) / [grammar.peg](./grammar.peg) | Formal grammar | Maintained with the implementation |
 | [namespace.md](./namespace.md) | Namespaces in type names (`System.String`) | Syntax implemented; compiler conversion needs work |
+| [io-objects.md](./io-objects.md) | `Program` entry, `ConsoleOut`/`ConsoleInput` console I/O | v0 implemented |
 | [builtin-objects.md](./builtin-objects.md) | Core objects, data model, commands, events, built-in functions | Runtime reference |
 | [query-objects.md](./query-objects.md) | `Query`, `Foreach`, `Match`, `Expr`, `Format`, etc. | Runtime reference |
 | [ui-objects.md](./ui-objects.md) | UI containers, content, inputs, and styles | Runtime reference |
@@ -26,27 +28,20 @@ currently written in Chinese; this README is the English entry point.
 ## Reading order
 
 1. Read `language-spec.md` to learn objects, properties, and values.
-2. Read `expressions.md` to understand `{{ ... }}`, legacy string expression
+2. Read `design.md` to understand the document-layer / runtime boundary.
+3. Read `expressions.md` to understand `{{ ... }}`, legacy string expression
    slots, and templates.
-3. Read `builtin-objects.md`, `query-objects.md`, and `ui-objects.md` to learn
+4. For command-line programs, read `io-objects.md` to understand the `Program`
+   entry and `ConsoleOut` / `ConsoleInput`.
+5. Read `builtin-objects.md`, `query-objects.md`, and `ui-objects.md` to learn
    what default objects such as `Page`, `Modal`, `Query`, `Foreach`,
    `UpdateObject`, `Column`, and `Button` do.
 
 ## Design conventions
 
-- **The document layer** defines structure and values only. Business semantics
-  belong to runtime objects.
-- **Runtime objects** (`Page`, `Modal`, `Action`, `ObjectMeta`, etc.) are
-  interpreted by HighOrder. Type names are usually converted from PascalCase to
-  kebab-case, e.g. `ObjectMeta` → `object-meta`.
-- **Expressions** live inside `{{ ... }}`. This is the only canonical expression
-  syntax; they are pure computations and do not contain statements. `Expr` and
-  `Format` are retained built-in objects (expression node and template).
-- **Logic and flow** are currently expressed with existing objects such as
-  `Action`, `DataProcess`, `events`, and `hooks`. A function/script design is
-  still in progress and is not part of this revision.
-- **Serializable by default**: object trees should remain JSON-serializable,
-  analyzable, and suitable for visual editing.
+Language and runtime conventions (document layer, expressions, flow, system
+objects) live in [`design.md`](./design.md); the detailed reference pages are
+currently written in Chinese.
 
 ## Migration notes
 

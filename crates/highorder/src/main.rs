@@ -3,14 +3,20 @@
 //! This binary only handles argument parsing and logging. Everything else is
 //! implemented in `highorder_core`.
 
-use clap::Parser;
-use highorder_core::ServerConfig;
+use std::path::PathBuf;
+
+use clap::{Parser, Subcommand};
+use highorder_core::{RunOptions, ServerConfig};
 use tracing_subscriber::EnvFilter;
 
 /// HighOrder command line tool.
 #[derive(Debug, Clone, Parser)]
 #[command(name = "highorder", version, about = "HighOrder command line tool")]
 struct Cli {
+    /// Run a Hola file instead of starting the HTTP server.
+    #[command(subcommand)]
+    command: Option<Command>,
+
     /// Host to bind the HTTP server to (IP address or host name).
     #[arg(long, value_name = "HOST", default_value = "127.0.0.1")]
     host: String,
@@ -24,6 +30,19 @@ struct Cli {
     log: String,
 }
 
+#[derive(Debug, Clone, Subcommand)]
+enum Command {
+    /// Read, parse, select and execute a Hola file.
+    Run {
+        /// Path to the `.hola` file.
+        file: PathBuf,
+
+        /// Program name when the file has multiple top-level Programs.
+        #[arg(long, value_name = "NAME")]
+        program: Option<String>,
+    },
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
@@ -32,7 +51,24 @@ async fn main() -> anyhow::Result<()> {
         .with_env_filter(EnvFilter::new(cli.log))
         .init();
 
-    highorder_core::serve(ServerConfig::new(cli.host, cli.port)).await
+    match cli.command {
+        Some(Command::Run { file, program }) => {
+            let options = RunOptions {
+                file: &file,
+                program: program.as_deref(),
+            };
+
+            match highorder_core::run_file(options) {
+                Ok(0) => Ok(()),
+                Ok(code) => std::process::exit(code),
+                Err(error) => {
+                    eprintln!("error: {}", error.message);
+                    std::process::exit(error.code);
+                }
+            }
+        }
+        None => highorder_core::serve(ServerConfig::new(cli.host, cli.port)).await,
+    }
 }
 
 #[cfg(test)]
@@ -56,8 +92,29 @@ mod tests {
     #[test]
     fn defaults_are_loopback_8080() {
         let cli = Cli::try_parse_from(["highorder"]).expect("args should parse");
+        assert!(cli.command.is_none());
         assert_eq!(cli.host, "127.0.0.1");
         assert_eq!(cli.port, 8080);
         assert_eq!(cli.log, "info");
+    }
+
+    #[test]
+    fn run_subcommand_parses_file_and_program() {
+        let cli = Cli::try_parse_from([
+            "highorder",
+            "run",
+            "examples/multi.hola",
+            "--program",
+            "hello",
+        ])
+        .expect("args should parse");
+
+        match cli.command {
+            Some(Command::Run { file, program }) => {
+                assert_eq!(file, PathBuf::from("examples/multi.hola"));
+                assert_eq!(program.as_deref(), Some("hello"));
+            }
+            other => panic!("expected run subcommand, got {other:?}"),
+        }
     }
 }

@@ -1,0 +1,8 @@
+[package]
+name = "hola_bytecode"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Hola bytecode format: values, instructions, modules and the host contract"
+
+[dependencies]
