@@ -1,48 +1,46 @@
-//! HOLA虚拟机实现
+//! The Hola virtual machine.
 //!
-//! 这个库提供了HOLA语言的虚拟机实现，用于执行编译后的字节码。
-//! 
-//! ## 设计特点
-//! 
-//! - **栈式虚拟机**：采用栈式架构，参考Rune VM设计
-//! - **完整的操作码**：支持算术、比较、逻辑、控制流等操作
-//! - **类型系统**：支持整数、浮点数、布尔值、字符串、数组等类型
-//! - **动态类型**：运行时类型检查和转换
+//! A machine is an instruction pointer, a stack partitioned into call frames,
+//! the unit it is executing, the native functions it can call and the global
+//! slots it can read. The design mirrors rune's runtime; the deliberate
+//! differences are listed in `docs/hola/vm-architecture.md` §6.
 //!
-//! ## 快速开始
-//!
+//! ```text
+//! hola_compiler ──▶ hola_bytecode ◀── hola_vm
+//!                          ▲              │
+//!                    hola_system ─────────┘  (installs handlers)
 //! ```
-//! use hola_vm::{
-//!     opcode::{Address, OpCode, Output},
-//!     value::Value,
-//!     vm_core::{Program, Vm},
-//! };
 //!
-//! let mut program = Program::new();
-//! program.add_constant(Value::Integer(2));
-//! program.add_constant(Value::Integer(3));
-//! program.add_instruction(OpCode::Add {
-//!     lhs: Address::Const(0),
-//!     rhs: Address::Const(1),
-//!     out: Output::Stack(0),
-//! });
-//!
-//! let mut vm = Vm::new(program);
-//! vm.execute().unwrap();
-//!
-//! assert_eq!(vm.stack().get(0), Some(&Value::Integer(5)));
-//! ```
+//! Migration phases: P1 (call frames, functions, control flow) and P2 (panic
+//! values, unwinding, diagnostics) are in place; P3 adds protocol dispatch, P4
+//! closures, P5 the async family. See `docs/hola/vm-migration.md`.
 
-pub mod opcode;
-pub mod value;
-pub mod stack;
-pub mod vm_core;
-pub mod formatter;
-pub mod host;
+pub mod awaited;
+pub mod budget;
+pub mod format;
+pub mod function;
+pub mod future;
+pub mod generator;
+pub mod globals;
+pub mod isolated;
+pub mod protocol_caller;
+pub mod select;
+pub mod stream;
+pub mod vm;
+pub mod vm_diagnostics;
+pub mod vm_execution;
+pub mod vm_halt;
 
-pub use hola_bytecode::{
-    Address, Host, HostError, Module, NoopHost, OpCode, Output, Program, Value,
-};
-pub use stack::Stack;
-pub use vm_core::{Vm, VmError};
-pub use formatter::{FormatError, Formatter};
+pub use function::Function;
+pub use future::Future;
+pub use generator::Generator;
+pub use globals::Globals;
+pub use hola_bytecode::error::{TraceFrame, VmError, VmErrorKind};
+pub use hola_bytecode::panic::{Panic, PanicReason};
+pub use isolated::Isolated;
+pub use protocol_caller::{NoVm, ProtocolCaller};
+pub use select::Select;
+pub use stream::Stream;
+pub use vm::{CallFrame, Vm, VmHalt};
+pub use vm_diagnostics::VmDiagnostics;
+pub use vm_execution::{ExecutionState, GeneratorState, VmExecution, VmOutcome, VmResume};

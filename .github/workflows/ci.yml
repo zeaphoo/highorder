@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+      # Only the crates that are formatted today: `hola_parser` and
+      # `highorder_core` predate rustfmt and still carry pre-existing diffs,
+      # so a workspace-wide check would fail on code this change never touched.
+      - run: >
+          cargo fmt -p hola_core -p hola_bytecode -p hola_vm
+          -p hola_compiler -p hola_system -- --check
+      - run: cargo test --workspace
+
+  miri:
+    # The runtime contains three `unsafe` sites (a `static` `Value` behind an
+    # `AssertSync` wrapper, the no-op waker, and `Pin::get_unchecked_mut` in
+    # `VmResume::poll`). Miri is what checks their assumptions.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: miri, rust-src
+      - uses: Swatinem/rust-cache@v2
+      - run: scripts/miri.sh

@@ -56,6 +56,10 @@ pub enum Expr {
     Grouping(Box<Expr>),       // For grouping with parentheses (expr)
     List(Vec<Expr>),           // For list literals [item1, item2, ...]
     ListGet(Box<Expr>, Box<Expr>), // For list access list[index]
+    // `condition ? then : other`
+    Conditional(Box<Expr>, Box<Expr>, Box<Expr>),
+    // `left ?? right`, which is `left` unless it is `null`
+    Coalesce(Box<Expr>, Box<Expr>),
 }
 
 #[derive(Debug, PartialEq, Copy, Clone)]
@@ -70,6 +74,9 @@ pub enum BinaryOperator {
     LessEqual, // <=
     Greater,  // >
     GreaterEqual, // >=
+    Modulo,   // %
+    Power,    // **
+    In,       // in
 }
 
 #[derive(Debug, PartialEq, Copy, Clone)]

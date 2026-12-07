@@ -7,16 +7,20 @@ use crate::tokenizer::{Token, TokenKind};
 #[derive(PartialEq, PartialOrd)]
 enum Precedence {
     None,
-    Assignment, // =
-    Or,         // or
-    And,        // and
-    Equality,   // == !=
-    Comparison, // < > <= >=
-    Term,       // + -
-    Factor,     // * /
-    Unary,      // ! -
-    Call,       // . ()
-    Index,      // []
+    Assignment,  // =
+    Conditional, // ?:
+    Coalesce,    // ??
+    Or,          // or
+    And,         // and
+    In,          // in
+    Equality,    // == !=
+    Comparison,  // < > <= >=
+    Term,        // + -
+    Factor,      // * / %
+    Unary,       // ! -
+    Power,       // ** (right associative)
+    Call,        // . ()
+    Index,       // []
     Primary,
 }
 
@@ -47,6 +51,9 @@ impl<'a> ExpressionParser<'a> {
             }
 
             match token.kind {
+                TokenKind::Question => {
+                    expr = self.parse_question(expr)?;
+                }
                 TokenKind::Dot => {
                     expr = self.parse_get_expression(expr)?;
                 }
@@ -66,6 +73,10 @@ impl<'a> ExpressionParser<'a> {
     }
 
     fn parse_prefix(&mut self) -> Result<Expr, String> {
+        if self.cursor >= self.tokens.len() {
+            return Err("Unexpected end of expression".to_string());
+        }
+
         let token = self.advance();
         match token.kind {
             TokenKind::NumberLiteral => {
@@ -108,6 +119,13 @@ impl<'a> ExpressionParser<'a> {
 
         self.advance(); // Consume operator
 
+        // `**` is right associative: its right-hand side is parsed below the
+        // operator's own precedence, so `2 ** 3 ** 2` groups to the right.
+        if token.kind == TokenKind::StarStar {
+            let right = self.parse_precedence(Precedence::Unary)?;
+            return Ok(Expr::Binary(Box::new(left), BinaryOperator::Power, Box::new(right)));
+        }
+
         let right = self.parse_precedence(precedence)?;
 
         // Check if this is a logical operator
@@ -128,7 +146,10 @@ impl<'a> ExpressionParser<'a> {
     fn get_precedence(&self, kind: TokenKind) -> Precedence {
         match kind {
             TokenKind::Plus | TokenKind::Minus => Precedence::Term,
-            TokenKind::Star | TokenKind::Slash => Precedence::Factor,
+            TokenKind::Star | TokenKind::Slash | TokenKind::Percent => Precedence::Factor,
+            TokenKind::StarStar => Precedence::Power,
+            TokenKind::In => Precedence::In,
+            TokenKind::Question => Precedence::Conditional,
             TokenKind::EqualEqual | TokenKind::BangEqual => Precedence::Equality,
             TokenKind::Less | TokenKind::LessEqual | TokenKind::Greater | TokenKind::GreaterEqual => Precedence::Comparison,
             TokenKind::AndAnd => Precedence::And,
@@ -145,6 +166,9 @@ impl<'a> ExpressionParser<'a> {
             TokenKind::Minus => Ok(BinaryOperator::Subtract),
             TokenKind::Star => Ok(BinaryOperator::Multiply),
             TokenKind::Slash => Ok(BinaryOperator::Divide),
+            TokenKind::Percent => Ok(BinaryOperator::Modulo),
+            TokenKind::StarStar => Ok(BinaryOperator::Power),
+            TokenKind::In => Ok(BinaryOperator::In),
             TokenKind::EqualEqual => Ok(BinaryOperator::Equal),
             TokenKind::BangEqual => Ok(BinaryOperator::NotEqual),
             TokenKind::Less => Ok(BinaryOperator::Less),
@@ -172,6 +196,29 @@ impl<'a> ExpressionParser<'a> {
         } else {
             Err(message.to_string())
         }
+    }
+
+    /// Parse `condition ? then : other` or `left ?? right`.
+    ///
+    /// Both start with `?`; the second `?` decides which one it is.
+    fn parse_question(&mut self, condition: Expr) -> Result<Expr, String> {
+        self.advance(); // consume '?'
+
+        if self.cursor < self.tokens.len() && self.peek().kind == TokenKind::Question {
+            self.advance(); // consume the second '?'
+
+            let right = self.parse_precedence(Precedence::Coalesce)?;
+            return Ok(Expr::Coalesce(Box::new(condition), Box::new(right)));
+        }
+
+        let then = self.parse_precedence(Precedence::Assignment)?;
+        self.consume(TokenKind::Colon, "Expect ':' after the then-branch of `?:`.")?;
+
+        // Parsed at the lowest level so a nested `?:` belongs to this branch:
+        // `a ? b : c ? d : e` is `a ? b : (c ? d : e)`.
+        let other = self.parse_precedence(Precedence::Assignment)?;
+
+        Ok(Expr::Conditional(Box::new(condition), Box::new(then), Box::new(other)))
     }
 
     fn parse_get_expression(&mut self, left: Expr) -> Result<Expr, String> {

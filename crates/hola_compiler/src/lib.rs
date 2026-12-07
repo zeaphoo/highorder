@@ -5,11 +5,11 @@
 //! the bytecode and `hola_system` provides the system object implementations.
 //!
 //! ```text
-//! AstRoot ──compile──▶ CompiledFile { CompiledProgram { name, Module } }
+//! AstRoot ──compile──▶ CompiledFile { CompiledProgram { name, Unit } }
 //!                                              │
 //!                                              ▼
 //!                                        hola_vm::Vm
-//!                                              │ CallHost
+//!                                              │ Call { hash }
 //!                                              ▼
 //!                                     hola_system::ConsoleHost
 //! ```
@@ -22,7 +22,7 @@ mod compiler;
 
 use std::fmt;
 
-use hola_bytecode::Module;
+use hola_bytecode::unit::Unit;
 use hola_parser::ast::AstRoot;
 use hola_parser::parser::Parser;
 
@@ -32,7 +32,14 @@ pub use compiler::compile;
 #[derive(Debug)]
 pub struct CompiledProgram {
     pub name: Option<String>,
-    pub module: Module,
+    pub unit: Unit,
+}
+
+impl CompiledProgram {
+    /// The name the unit's entry is registered under.
+    pub fn entry(&self) -> &str {
+        self.name.as_deref().unwrap_or("main")
+    }
 }
 
 /// Result of compiling a Hola file.

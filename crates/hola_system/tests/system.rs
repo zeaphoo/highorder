@@ -1,100 +1,161 @@
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::rc::Rc;
 
-use hola_bytecode::{Host, Value};
+use hola_bytecode::error::VmError;
+use hola_bytecode::handler::{FunctionHandler, RuntimeContext};
+use hola_bytecode::inst::{Address, Output};
+use hola_bytecode::stack::Stack;
+use hola_bytecode::value::{Object, Value};
+use hola_bytecode::Hash;
 use hola_system::{ConsoleHost, MemoryConsole};
 
 fn object(entries: &[(&str, Value)]) -> Value {
-    let mut map = HashMap::new();
+    let mut object = Object::new();
 
     for (key, value) in entries {
-        map.insert((*key).to_string(), value.clone());
+        object.insert(*key, value.clone());
     }
 
-    Value::Object(map)
+    Value::object(object)
+}
+
+fn handler<'a>(context: &'a RuntimeContext, name: &str) -> &'a FunctionHandler {
+    context
+        .get(&Hash::type_hash([name]))
+        .unwrap_or_else(|| panic!("`{name}` should be installed"))
+}
+
+/// Call a handler with the given arguments, returning what it stored.
+fn call(context: &RuntimeContext, name: &str, args: Vec<Value>) -> Result<Value, VmError> {
+    let handler = handler(context, name);
+    let mut stack = Stack::new();
+
+    for arg in &args {
+        stack.push(arg.clone());
+    }
+
+    let out = Address::new(args.len());
+    stack.resize(args.len() + 1).unwrap();
+
+    handler.call(&mut stack, Address::ZERO, args.len(), Output::keep(out))?;
+    Ok(stack.at(out).clone())
+}
+
+fn install(console: Rc<RefCell<MemoryConsole>>) -> RuntimeContext {
+    let mut context = RuntimeContext::new();
+    ConsoleHost::new(console).install(&mut context);
+    context
 }
 
 #[test]
 fn console_out_writes_text_and_default_newline() {
-    let mut console = MemoryConsole::new();
-    let mut host = ConsoleHost::new(&mut console);
-    let args = [object(&[("text", Value::String("Hello".to_string()))])];
+    let console = Rc::new(RefCell::new(MemoryConsole::new()));
+    let context = install(Rc::clone(&console));
 
-    let value = host.call("ConsoleOut", &args).unwrap();
+    let value = call(
+        &context,
+        "ConsoleOut",
+        vec![object(&[("text", Value::string("Hello"))])],
+    )
+    .unwrap();
 
-    assert_eq!(value, Value::Null);
-    assert_eq!(console.output(), "Hello\n");
+    assert!(value.is_null());
+    assert_eq!(console.borrow().output(), "Hello\n");
 }
 
 #[test]
 fn console_out_end_can_disable_the_newline() {
-    let mut console = MemoryConsole::new();
-    let mut host = ConsoleHost::new(&mut console);
-    let args = [object(&[
-        ("text", Value::String("a".to_string())),
-        ("end", Value::String(String::new())),
-    ])];
+    let console = Rc::new(RefCell::new(MemoryConsole::new()));
+    let context = install(Rc::clone(&console));
 
-    host.call("ConsoleOut", &args).unwrap();
+    call(
+        &context,
+        "ConsoleOut",
+        vec![object(&[
+            ("text", Value::string("a")),
+            ("end", Value::string("")),
+        ])],
+    )
+    .unwrap();
 
-    assert_eq!(console.output(), "a");
+    assert_eq!(console.borrow().output(), "a");
 }
 
 #[test]
 fn console_out_binary_mode_is_not_supported_yet() {
-    let mut console = MemoryConsole::new();
-    let mut host = ConsoleHost::new(&mut console);
-    let args = [object(&[
-        ("text", Value::String("x".to_string())),
-        ("mode", Value::String("binary".to_string())),
-    ])];
+    let console = Rc::new(RefCell::new(MemoryConsole::new()));
+    let context = install(Rc::clone(&console));
 
-    let error = host.call("ConsoleOut", &args).unwrap_err();
+    let error = call(
+        &context,
+        "ConsoleOut",
+        vec![object(&[
+            ("text", Value::string("x")),
+            ("mode", Value::string("binary")),
+        ])],
+    )
+    .unwrap_err();
 
     assert!(error.to_string().contains("not supported yet"));
 }
 
 #[test]
 fn console_input_writes_prompt_and_returns_line() {
-    let mut console = MemoryConsole::with_input(["hi"]);
-    let mut host = ConsoleHost::new(&mut console);
-    let args = [object(&[
-        ("prompt", Value::String("type something: ".to_string())),
-        ("into", Value::String("line".to_string())),
-    ])];
+    let console = Rc::new(RefCell::new(MemoryConsole::with_input(["hi"])));
+    let context = install(Rc::clone(&console));
 
-    let value = host.call("ConsoleInput", &args).unwrap();
+    let value = call(
+        &context,
+        "ConsoleInput",
+        vec![object(&[
+            ("prompt", Value::string("type something: ")),
+            ("into", Value::string("line")),
+        ])],
+    )
+    .unwrap();
 
-    assert_eq!(value, Value::String("hi".to_string()));
-    assert_eq!(console.output(), "type something: ");
+    assert_eq!(value, Value::string("hi"));
+    assert_eq!(console.borrow().output(), "type something: ");
 }
 
 #[test]
 fn console_input_at_eof_returns_null() {
-    let mut console = MemoryConsole::new();
-    let mut host = ConsoleHost::new(&mut console);
-    let args = [object(&[("into", Value::String("line".to_string()))])];
+    let console = Rc::new(RefCell::new(MemoryConsole::new()));
+    let context = install(Rc::clone(&console));
 
-    let value = host.call("ConsoleInput", &args).unwrap();
+    let value = call(
+        &context,
+        "ConsoleInput",
+        vec![object(&[("into", Value::string("line"))])],
+    )
+    .unwrap();
 
-    assert_eq!(value, Value::Null);
+    assert!(value.is_null());
 }
 
 #[test]
 fn console_input_requires_into() {
-    let mut console = MemoryConsole::new();
-    let mut host = ConsoleHost::new(&mut console);
+    let console = Rc::new(RefCell::new(MemoryConsole::new()));
+    let context = install(Rc::clone(&console));
 
-    let error = host.call("ConsoleInput", &[object(&[])]).unwrap_err();
-
+    let error = call(&context, "ConsoleInput", vec![object(&[])]).unwrap_err();
     assert!(error.to_string().contains("requires `into`"));
 }
 
 #[test]
-fn unknown_system_object_is_an_error() {
-    let mut console = MemoryConsole::new();
-    let mut host = ConsoleHost::new(&mut console);
+fn handlers_check_their_argument_count() {
+    let console = Rc::new(RefCell::new(MemoryConsole::new()));
+    let context = install(Rc::clone(&console));
 
-    let error = host.call("NotACommand", &[object(&[])]).unwrap_err();
+    let error = call(&context, "ConsoleOut", vec![]).unwrap_err();
+    assert!(error.to_string().contains("expected 1 arguments, got 0"));
+}
 
-    assert!(error.to_string().contains("unknown system object `NotACommand`"));
+#[test]
+fn a_command_needs_a_non_object_argument() {
+    let console = Rc::new(RefCell::new(MemoryConsole::new()));
+    let context = install(Rc::clone(&console));
+
+    let error = call(&context, "ConsoleOut", vec![Value::integer(1)]).unwrap_err();
+    assert!(error.to_string().contains("expected `object`"));
 }

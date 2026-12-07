@@ -6,3 +6,4 @@ license.workspace = true
 description = "Hola bytecode format: values, instructions, modules and the host contract"
 
 [dependencies]
+hola_core = { path = "../hola_core" }

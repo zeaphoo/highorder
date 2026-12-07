@@ -1,14 +1,28 @@
-use std::collections::{HashMap, HashSet};
+//! AST → `Unit` lowering.
+//!
+//! The compiler emits the new contract directly: frame-relative slots, inline
+//! literals, static string/constant tables and entries keyed by hash. What the
+//! old compiler emitted as `CallHost { name }` is now `Call { hash }`, and what
+//! it emitted as `ObjectCreate` + `ObjectSet` is now a single `Kind::Object`
+//! over a pre-interned key set.
+//!
+//! Every `Program` is a function taking no arguments; its `locals` object lives
+//! in slot 0 for the whole program, which is what `into:` writes back into.
 
+use std::collections::HashMap;
+
+use hola_bytecode::const_value::ConstValue;
+use hola_bytecode::inst::{Address, Inst, InstArithmeticOp, InstOp, InstValue, Kind, Output};
+use hola_bytecode::unit::{Call, Unit, UnitFn};
+use hola_core::Hash;
 use hola_parser::ast::{
     AstRoot, BinaryOperator, Expr, LiteralKind, LogicalOperator, NumberValue, ObjectNode,
     PropertyValue, UnaryOperator,
 };
-use hola_bytecode::{Address, Module, OpCode, Output, Value};
 
 use crate::{CompileError, CompiledFile, CompiledProgram};
 
-/// `Program.locals` lives in this stack slot for the whole module.
+/// The slot holding the `locals` object for the whole program.
 const LOCALS_SLOT: usize = 0;
 
 /// Compile all top-level `Program` objects.
@@ -35,7 +49,7 @@ pub fn compile(root: &AstRoot) -> Result<CompiledFile, CompileError> {
             );
         }
     } else {
-        let mut seen = HashSet::with_capacity(programs.len());
+        let mut seen = std::collections::HashSet::with_capacity(programs.len());
 
         for (index, program) in programs.iter().enumerate() {
             let Some(name) = program_name(program)? else {
@@ -57,8 +71,8 @@ pub fn compile(root: &AstRoot) -> Result<CompiledFile, CompileError> {
 
     for program in programs {
         let name = program_name(program)?.map(ToOwned::to_owned);
-        let module = Compiler::new().compile_program(program)?;
-        compiled.push(CompiledProgram { name, module });
+        let unit = Compiler::new(name.as_deref()).compile_program(program)?;
+        compiled.push(CompiledProgram { name, unit });
     }
 
     Ok(CompiledFile {
@@ -76,40 +90,101 @@ fn program_name(program: &ObjectNode) -> Result<Option<&str>, CompileError> {
 }
 
 struct Compiler {
-    module: Module,
+    unit: Unit,
     next_slot: usize,
+    /// The entry name the unit is compiled under (`Program.name` or `main`).
+    name: String,
+    /// The object-tree path currently being compiled, e.g.
+    /// `["Program", "home", "ConsoleOut", "text"]`.
+    ///
+    /// HOLA's AST carries no source positions, so this path is what a runtime
+    /// error reports for the instruction it happened at.
+    path: Vec<String>,
+    /// Jumps whose target is a label not placed yet.
+    pending_jumps: Vec<(usize, u32)>,
+    /// Placed labels.
+    labels: Vec<(u32, usize)>,
+    next_label: u32,
 }
 
 impl Compiler {
-    fn new() -> Self {
+    fn new(name: Option<&str>) -> Self {
+        let mut path = vec!["Program".to_owned()];
+
+        if let Some(name) = name {
+            path.push(name.to_owned());
+        }
+
         Self {
-            module: Module::new(),
+            unit: Unit::new(),
             next_slot: 1,
+            name: name.unwrap_or("main").to_owned(),
+            path,
+            pending_jumps: Vec::new(),
+            labels: Vec::new(),
+            next_label: 0,
         }
     }
 
-    fn compile_program(mut self, program: &ObjectNode) -> Result<Module, CompileError> {
-        self.emit(OpCode::ObjectCreate {
-            out: Output::Stack(LOCALS_SLOT),
-        });
+    /// Push a path component for as long as the closure runs.
+    fn with_path<T>(&mut self, component: impl Into<String>, f: impl FnOnce(&mut Self) -> T) -> T {
+        self.path.push(component.into());
+        let result = f(self);
+        self.path.pop();
+        result
+    }
 
-        if let Some(value) = program.properties.get("locals") {
-            let PropertyValue::Object(object) = value else {
-                return Err(CompileError::new("Program.locals must be an object"));
-            };
+    fn compile_program(mut self, program: &ObjectNode) -> Result<Unit, CompileError> {
+        let hash = Hash::type_hash([self.name.as_str()]);
 
-            self.compile_properties(&object.properties, LOCALS_SLOT)?;
+        self.unit.insert_function(
+            hash,
+            UnitFn::Offset {
+                offset: 0,
+                call: Call::Immediate,
+                args: 0,
+                captures: None,
+            },
+        );
+        self.unit.insert_entry(hash, hash);
+        self.unit.set_name(hash, self.name.clone());
+
+        // The frame size is only known once the body is compiled, so the
+        // prologue is emitted first and patched afterwards.
+        let prologue = self.emit(Kind::Allocate { size: 0 });
+
+        // `locals` is an object in slot 0 for the whole program.
+        match program.properties.get("locals") {
+            Some(PropertyValue::Object(locals)) => {
+                self.compile_object(&locals.properties, LOCALS_SLOT)?;
+            }
+            Some(_) => return Err(CompileError::new("Program.locals must be an object")),
+            None => {
+                self.compile_object(&HashMap::new(), LOCALS_SLOT)?;
+            }
         }
 
         for child in &program.children {
             self.compile_command(child)?;
         }
 
-        self.emit(OpCode::Halt);
-        Ok(self.module)
+        self.emit(Kind::ReturnUnit);
+
+        let size = self.next_slot;
+        self.unit
+            .replace_instruction(prologue, Inst::new(Kind::Allocate { size }));
+
+        self.patch_jumps();
+
+        Ok(self.unit)
     }
 
     fn compile_command(&mut self, node: &ObjectNode) -> Result<(), CompileError> {
+        let name = node.name.clone();
+        self.with_path(name, |compiler| compiler.compile_command_inner(node))
+    }
+
+    fn compile_command_inner(&mut self, node: &ObjectNode) -> Result<(), CompileError> {
         if node.name == "DataProcess" {
             for child in &node.children {
                 self.compile_command(child)?;
@@ -118,31 +193,19 @@ impl Compiler {
             return Ok(());
         }
 
-        let args_object = self.alloc();
-        self.compile_properties(&node.properties, args_object)?;
-
-        // Commands receive one argument: the object built from their
-        // properties. This keeps the compiler independent of the object list;
-        // the runtime validates and interprets it.
-        let args_array = self.alloc();
-        self.emit(OpCode::MakeArray {
-            len: 1,
-            out: Output::Stack(args_array),
-        });
-
-        let zero = self.alloc();
-        self.load_const(Value::Integer(0), zero);
-        self.emit(OpCode::IndexSet {
-            array: Address::Stack(args_array),
-            index: Address::Stack(zero),
-            value: Address::Stack(args_object),
-        });
+        // A command receives exactly one argument: the object built from its
+        // properties. The runtime validates and interprets that object.
+        let args_slot = self.alloc();
+        self.compile_object(&node.properties, args_slot)?;
 
         let result = self.alloc();
-        self.emit(OpCode::CallHost {
-            name: node.name.clone(),
-            args: Address::Stack(args_array),
-            out: Output::Stack(result),
+        let hash = Hash::type_hash([node.name.as_str()]);
+
+        self.emit(Kind::Call {
+            hash,
+            addr: Address::new(args_slot),
+            args: 1,
+            out: Output::keep(Address::new(result)),
         });
 
         if let Some(value) = node.properties.get("into") {
@@ -161,39 +224,55 @@ impl Compiler {
             }
 
             let key = self.alloc();
-            self.load_string(into, key);
-            self.emit(OpCode::ObjectSet {
-                object: Address::Stack(LOCALS_SLOT),
-                key: Address::Stack(key),
-                value: Address::Stack(result),
+            let slot = self.unit.insert_string(into);
+
+            self.emit(Kind::String {
+                slot,
+                out: Output::keep(Address::new(key)),
+            });
+
+            self.emit(Kind::IndexSet {
+                target: Address::new(LOCALS_SLOT),
+                index: Address::new(key),
+                value: Address::new(result),
             });
         }
 
         Ok(())
     }
 
-    fn compile_properties(
+    /// Compile an object literal into `out`.
+    ///
+    /// Keys are sorted so that the bytecode is reproducible, and interned as one
+    /// key set so that `Kind::Object` needs no per-field string.
+    fn compile_object(
         &mut self,
         properties: &HashMap<String, PropertyValue>,
-        object_slot: usize,
+        out: usize,
     ) -> Result<(), CompileError> {
-        self.emit(OpCode::ObjectCreate {
-            out: Output::Stack(object_slot),
-        });
+        let mut keys = properties.keys().cloned().collect::<Vec<_>>();
+        keys.sort();
 
-        for (key, value) in properties {
-            let key_slot = self.alloc();
-            self.load_string(key, key_slot);
+        let first = self.alloc_n(keys.len());
 
-            let value_slot = self.alloc();
-            self.compile_property(value, value_slot)?;
+        for (index, key) in keys.iter().enumerate() {
+            let value = properties
+                .get(key)
+                .expect("key was collected from the same map");
 
-            self.emit(OpCode::ObjectSet {
-                object: Address::Stack(object_slot),
-                key: Address::Stack(key_slot),
-                value: Address::Stack(value_slot),
-            });
+            let key = key.clone();
+            self.with_path(key, |compiler| {
+                compiler.compile_property(value, first + index)
+            })?;
         }
+
+        let slot = self.unit.insert_object_keys(keys);
+
+        self.emit(Kind::Object {
+            addr: Address::new(first),
+            slot,
+            out: Output::keep(Address::new(out)),
+        });
 
         Ok(())
     }
@@ -205,11 +284,11 @@ impl Compiler {
     ) -> Result<(), CompileError> {
         match value {
             PropertyValue::Literal(literal) => {
-                self.load_const(literal_to_value(literal), out_slot);
+                self.load_literal(literal, out_slot);
                 Ok(())
             }
             PropertyValue::List(items) => self.compile_list(items, out_slot),
-            PropertyValue::Object(object) => self.compile_properties(&object.properties, out_slot),
+            PropertyValue::Object(object) => self.compile_object(&object.properties, out_slot),
             PropertyValue::Expression(expr) => self.compile_expr(expr, out_slot),
         }
     }
@@ -219,62 +298,50 @@ impl Compiler {
         items: &[PropertyValue],
         out_slot: usize,
     ) -> Result<(), CompileError> {
-        self.emit(OpCode::MakeArray {
-            len: items.len(),
-            out: Output::Stack(out_slot),
-        });
+        let first = self.alloc_n(items.len());
 
         for (index, item) in items.iter().enumerate() {
-            let value = self.alloc();
-            self.compile_property(item, value)?;
-
-            let index_slot = self.alloc();
-            self.load_const(Value::Integer(index as i64), index_slot);
-
-            self.emit(OpCode::IndexSet {
-                array: Address::Stack(out_slot),
-                index: Address::Stack(index_slot),
-                value: Address::Stack(value),
-            });
+            self.compile_property(item, first + index)?;
         }
+
+        self.emit(Kind::Vec {
+            addr: Address::new(first),
+            count: items.len(),
+            out: Output::keep(Address::new(out_slot)),
+        });
 
         Ok(())
     }
 
     fn compile_expr(&mut self, expr: &Expr, out_slot: usize) -> Result<(), CompileError> {
+        let out = Output::keep(Address::new(out_slot));
+
         match expr {
             Expr::Literal(literal) => {
-                self.load_const(literal_to_value(literal), out_slot);
+                self.load_literal(literal, out_slot);
                 Ok(())
             }
             Expr::Grouping(inner) => self.compile_expr(inner, out_slot),
             Expr::List(items) => {
-                self.emit(OpCode::MakeArray {
-                    len: items.len(),
-                    out: Output::Stack(out_slot),
-                });
+                let first = self.alloc_n(items.len());
 
                 for (index, item) in items.iter().enumerate() {
-                    let value = self.alloc();
-                    self.compile_expr(item, value)?;
-
-                    let index_slot = self.alloc();
-                    self.load_const(Value::Integer(index as i64), index_slot);
-
-                    self.emit(OpCode::IndexSet {
-                        array: Address::Stack(out_slot),
-                        index: Address::Stack(index_slot),
-                        value: Address::Stack(value),
-                    });
+                    self.compile_expr(item, first + index)?;
                 }
+
+                self.emit(Kind::Vec {
+                    addr: Address::new(first),
+                    count: items.len(),
+                    out,
+                });
 
                 Ok(())
             }
             Expr::Variable(name) => match name.as_str() {
                 "locals" => {
-                    self.emit(OpCode::Copy {
-                        src: Address::Stack(LOCALS_SLOT),
-                        out: Output::Stack(out_slot),
+                    self.emit(Kind::Copy {
+                        addr: Address::new(LOCALS_SLOT),
+                        out,
                     });
                     Ok(())
                 }
@@ -284,13 +351,13 @@ impl Compiler {
                 let base_slot = self.alloc();
                 self.compile_expr(base, base_slot)?;
 
-                let key_slot = self.alloc();
-                self.load_string(field, key_slot);
+                let slot = self.unit.insert_object_keys(vec![field.clone()]);
 
-                self.emit(OpCode::ObjectGet {
-                    object: Address::Stack(base_slot),
-                    key: Address::Stack(key_slot),
-                    out: Output::Stack(out_slot),
+                self.emit(Kind::ObjectIndexGetAt {
+                    addr: Address::new(base_slot),
+                    slot,
+                    index: 0,
+                    out,
                 });
 
                 Ok(())
@@ -302,10 +369,10 @@ impl Compiler {
                 let index_slot = self.alloc();
                 self.compile_expr(index, index_slot)?;
 
-                self.emit(OpCode::IndexGet {
-                    array: Address::Stack(base_slot),
-                    index: Address::Stack(index_slot),
-                    out: Output::Stack(out_slot),
+                self.emit(Kind::IndexGet {
+                    target: Address::new(base_slot),
+                    index: Address::new(index_slot),
+                    out,
                 });
 
                 Ok(())
@@ -315,38 +382,63 @@ impl Compiler {
                 self.compile_expr(inner, value)?;
 
                 match operator {
-                    UnaryOperator::Not => self.emit(OpCode::Not {
-                        addr: Address::Stack(value),
-                        out: Output::Stack(out_slot),
-                    }),
-                    UnaryOperator::Negate => self.emit(OpCode::Neg {
-                        addr: Address::Stack(value),
-                        out: Output::Stack(out_slot),
-                    }),
+                    UnaryOperator::Not => {
+                        self.emit(Kind::Not {
+                            addr: Address::new(value),
+                            out,
+                        });
+                    }
+                    UnaryOperator::Negate => {
+                        self.emit(Kind::Neg {
+                            addr: Address::new(value),
+                            out,
+                        });
+                    }
                 }
 
                 Ok(())
             }
             Expr::Logical(left, operator, right) => {
+                // `&&` / `||` short-circuit (`docs/hola/expressions.md` §5.4)
+                // and always produce a boolean, so the right-hand side is only
+                // compiled into the taken path.
                 let lhs = self.alloc();
                 self.compile_expr(left, lhs)?;
 
-                let rhs = self.alloc();
-                self.compile_expr(right, rhs)?;
+                let end = self.fresh_label();
 
                 match operator {
-                    LogicalOperator::And => self.emit(OpCode::And {
-                        lhs: Address::Stack(lhs),
-                        rhs: Address::Stack(rhs),
-                        out: Output::Stack(out_slot),
-                    }),
-                    LogicalOperator::Or => self.emit(OpCode::Or {
-                        lhs: Address::Stack(lhs),
-                        rhs: Address::Stack(rhs),
-                        out: Output::Stack(out_slot),
-                    }),
+                    LogicalOperator::And => {
+                        let is_false = self.fresh_label();
+
+                        self.jump_if_not_to(lhs, is_false);
+
+                        let rhs = self.alloc();
+                        self.compile_expr(right, rhs)?;
+                        self.jump_if_not_to(rhs, is_false);
+
+                        self.store_bool(true, out_slot);
+                        self.jump_to(end);
+                        self.place_label(is_false);
+                        self.store_bool(false, out_slot);
+                    }
+                    LogicalOperator::Or => {
+                        let is_true = self.fresh_label();
+
+                        self.jump_if_to(lhs, is_true);
+
+                        let rhs = self.alloc();
+                        self.compile_expr(right, rhs)?;
+                        self.jump_if_to(rhs, is_true);
+
+                        self.store_bool(false, out_slot);
+                        self.jump_to(end);
+                        self.place_label(is_true);
+                        self.store_bool(true, out_slot);
+                    }
                 }
 
+                self.place_label(end);
                 Ok(())
             }
             Expr::Binary(left, operator, right) => {
@@ -356,27 +448,193 @@ impl Compiler {
                 let rhs = self.alloc();
                 self.compile_expr(right, rhs)?;
 
-                let out = Output::Stack(out_slot);
-                let lhs = Address::Stack(lhs);
-                let rhs = Address::Stack(rhs);
-
                 match operator {
-                    BinaryOperator::Add => self.emit(OpCode::Add { lhs, rhs, out }),
-                    BinaryOperator::Subtract => self.emit(OpCode::Sub { lhs, rhs, out }),
-                    BinaryOperator::Multiply => self.emit(OpCode::Mul { lhs, rhs, out }),
-                    BinaryOperator::Divide => self.emit(OpCode::Div { lhs, rhs, out }),
-                    BinaryOperator::Equal => self.emit(OpCode::Eq { lhs, rhs, out }),
-                    BinaryOperator::NotEqual => self.emit(OpCode::Ne { lhs, rhs, out }),
-                    BinaryOperator::Less => self.emit(OpCode::Lt { lhs, rhs, out }),
-                    BinaryOperator::LessEqual => self.emit(OpCode::Le { lhs, rhs, out }),
-                    BinaryOperator::Greater => self.emit(OpCode::Gt { lhs, rhs, out }),
-                    BinaryOperator::GreaterEqual => self.emit(OpCode::Ge { lhs, rhs, out }),
+                    BinaryOperator::Add => self.arith(InstArithmeticOp::Add, lhs, rhs, out),
+                    BinaryOperator::Subtract => self.arith(InstArithmeticOp::Sub, lhs, rhs, out),
+                    BinaryOperator::Multiply => self.arith(InstArithmeticOp::Mul, lhs, rhs, out),
+                    BinaryOperator::Divide => {
+                        // HOLA's `/` always produces a float, while the VM keeps
+                        // rune's integer division — so the operands are widened
+                        // here (docs/hola/vm-migration.md R4).
+                        let lhs = self.widen_to_float(lhs)?;
+                        let rhs = self.widen_to_float(rhs)?;
+                        self.arith(InstArithmeticOp::Div, lhs, rhs, out);
+                    }
+                    BinaryOperator::Modulo => {
+                        self.arith(InstArithmeticOp::Rem, lhs, rhs, out);
+                    }
+                    BinaryOperator::Power => {
+                        self.arith(InstArithmeticOp::Pow, lhs, rhs, out);
+                    }
+                    BinaryOperator::In => {
+                        self.op(InstOp::In, lhs, rhs, out);
+                    }
+                    BinaryOperator::Equal => self.op(InstOp::Eq, lhs, rhs, out),
+                    BinaryOperator::NotEqual => self.op(InstOp::Neq, lhs, rhs, out),
+                    BinaryOperator::Less => self.op(InstOp::Lt, lhs, rhs, out),
+                    BinaryOperator::LessEqual => self.op(InstOp::Le, lhs, rhs, out),
+                    BinaryOperator::Greater => self.op(InstOp::Gt, lhs, rhs, out),
+                    BinaryOperator::GreaterEqual => self.op(InstOp::Ge, lhs, rhs, out),
                 }
 
                 Ok(())
             }
+            Expr::Conditional(condition, then, other) => {
+                // Lazy: only the taken branch is evaluated.
+                let cond = self.alloc();
+                self.compile_expr(condition, cond)?;
+
+                let other_label = self.fresh_label();
+                let end = self.fresh_label();
+
+                self.jump_if_not_to(cond, other_label);
+
+                self.compile_expr(then, out_slot)?;
+                self.jump_to(end);
+
+                self.place_label(other_label);
+                self.compile_expr(other, out_slot)?;
+
+                self.place_label(end);
+                Ok(())
+            }
+            Expr::Coalesce(left, right) => {
+                // `left ?? right`: `left` unless it is `null`, and `right` is
+                // only evaluated when it is.
+                let lhs = self.alloc();
+                self.compile_expr(left, lhs)?;
+
+                let null_label = self.fresh_label();
+                let end = self.fresh_label();
+
+                self.jump_if_null_to(lhs, null_label);
+                self.emit(Kind::Copy {
+                    addr: Address::new(lhs),
+                    out,
+                });
+                self.jump_to(end);
+
+                self.place_label(null_label);
+                self.compile_expr(right, out_slot)?;
+
+                self.place_label(end);
+                Ok(())
+            }
             Expr::Call(_, _) => Err(CompileError::new("function calls are not supported yet")),
         }
+    }
+
+    fn arith(&mut self, op: InstArithmeticOp, a: usize, b: usize, out: Output) {
+        self.emit(Kind::Arithmetic {
+            op,
+            a: Address::new(a),
+            b: Address::new(b),
+            out,
+        });
+    }
+
+    fn op(&mut self, op: InstOp, a: usize, b: usize, out: Output) {
+        self.emit(Kind::Op {
+            op,
+            a: Address::new(a),
+            b: Address::new(b),
+            out,
+        });
+    }
+
+    /// `value as float`, materialising the type name as a static string.
+    fn widen_to_float(&mut self, value: usize) -> Result<usize, CompileError> {
+        let name = self.alloc();
+        let slot = self.unit.insert_string("float");
+
+        self.emit(Kind::String {
+            slot,
+            out: Output::keep(Address::new(name)),
+        });
+
+        let out = self.alloc();
+
+        self.emit(Kind::Op {
+            op: InstOp::As,
+            a: Address::new(value),
+            b: Address::new(name),
+            out: Output::keep(Address::new(out)),
+        });
+
+        Ok(out)
+    }
+
+    // -- labels and forward jumps -----------------------------------------
+
+    fn fresh_label(&mut self) -> u32 {
+        let label = self.next_label;
+        self.next_label += 1;
+        label
+    }
+
+    fn place_label(&mut self, label: u32) {
+        let ip = self.unit.instructions_len();
+        self.labels.push((label, ip));
+    }
+
+    fn jump_to(&mut self, label: u32) {
+        let ip = self.emit(Kind::Jump { jump: usize::MAX });
+        self.pending_jumps.push((ip, label));
+    }
+
+    fn jump_if_to(&mut self, cond: usize, label: u32) {
+        let ip = self.emit(Kind::JumpIf {
+            cond: Address::new(cond),
+            jump: usize::MAX,
+        });
+        self.pending_jumps.push((ip, label));
+    }
+
+    fn jump_if_null_to(&mut self, cond: usize, label: u32) {
+        let ip = self.emit(Kind::JumpIfNull {
+            cond: Address::new(cond),
+            jump: usize::MAX,
+        });
+        self.pending_jumps.push((ip, label));
+    }
+
+    fn jump_if_not_to(&mut self, cond: usize, label: u32) {
+        let ip = self.emit(Kind::JumpIfNot {
+            cond: Address::new(cond),
+            jump: usize::MAX,
+        });
+        self.pending_jumps.push((ip, label));
+    }
+
+    /// Resolve every pending jump to the instruction its label was placed at.
+    fn patch_jumps(&mut self) {
+        for (ip, label) in std::mem::take(&mut self.pending_jumps) {
+            let target = self
+                .labels
+                .iter()
+                .find(|(candidate, _)| *candidate == label)
+                .map(|(_, ip)| *ip)
+                .unwrap_or_else(|| panic!("label {label} was never placed"));
+
+            let kind = match self.unit.instruction_at(ip).unwrap().unwrap().0.kind {
+                Kind::Jump { .. } => Kind::Jump { jump: target },
+                Kind::JumpIf { cond, .. } => Kind::JumpIf { cond, jump: target },
+                Kind::JumpIfNot { cond, .. } => Kind::JumpIfNot { cond, jump: target },
+                Kind::JumpIfNull { cond, .. } => Kind::JumpIfNull { cond, jump: target },
+                other => panic!("cannot patch a non-jump instruction: {other:?}"),
+            };
+
+            self.unit.replace_instruction(ip, Inst::new(kind));
+        }
+
+        self.labels.clear();
+    }
+
+    fn store_bool(&mut self, value: bool, out_slot: usize) {
+        self.emit(Kind::Store {
+            value: InstValue::Bool(value),
+            out: Output::keep(Address::new(out_slot)),
+        });
     }
 
     fn alloc(&mut self) -> usize {
@@ -385,30 +643,40 @@ impl Compiler {
         slot
     }
 
-    fn emit(&mut self, opcode: OpCode) {
-        self.module.add_instruction(opcode);
+    /// Reserve `count` contiguous slots.
+    fn alloc_n(&mut self, count: usize) -> usize {
+        let first = self.next_slot;
+        self.next_slot += count;
+        first
     }
 
-    fn load_const(&mut self, value: Value, out_slot: usize) {
-        let index = self.module.add_constant(value);
-        self.emit(OpCode::LoadConst {
-            index,
-            out: Output::Stack(out_slot),
-        });
+    fn emit(&mut self, kind: Kind) -> usize {
+        let ip = self.unit.instructions_len();
+        let location = self.path.join(".");
+
+        self.unit.push_instruction(Inst::new(kind));
+        self.unit.set_location(ip, location);
+        ip
     }
 
-    fn load_string(&mut self, value: &str, out_slot: usize) {
-        self.load_const(Value::String(value.to_owned()), out_slot);
-    }
-}
+    fn load_literal(&mut self, literal: &LiteralKind, out_slot: usize) {
+        let out = Output::keep(Address::new(out_slot));
 
-fn literal_to_value(literal: &LiteralKind) -> Value {
-    match literal {
-        LiteralKind::String(value) | LiteralKind::Color(value) => Value::String(value.clone()),
-        LiteralKind::Number(NumberValue::Int(value)) => Value::Integer(*value),
-        LiteralKind::Number(NumberValue::Float(value)) => Value::Float(*value),
-        LiteralKind::Bool(value) => Value::Bool(*value),
-        LiteralKind::Null => Value::Null,
+        let value = match literal {
+            // A colour literal is carried as a string until the language has a
+            // colour type; this matches the old compiler's behaviour.
+            LiteralKind::String(value) | LiteralKind::Color(value) => {
+                let slot = self.unit.insert_string(value);
+                self.emit(Kind::String { slot, out });
+                return;
+            }
+            LiteralKind::Number(NumberValue::Int(value)) => InstValue::Signed(*value),
+            LiteralKind::Number(NumberValue::Float(value)) => InstValue::Float(*value),
+            LiteralKind::Bool(value) => InstValue::Bool(*value),
+            LiteralKind::Null => InstValue::Null,
+        };
+
+        self.emit(Kind::Store { value, out });
     }
 }
 
@@ -422,3 +690,8 @@ fn is_identifier(name: &str) -> bool {
 
     chars.all(|value| value.is_ascii_alphanumeric() || value == '_')
 }
+
+// The constant pool is part of the contract but the current lowering only needs
+// inline literals and static strings; this keeps the import honest until a
+// property needs a composite constant.
+const _: fn(ConstValue) = |_| {};

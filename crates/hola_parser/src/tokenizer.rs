@@ -33,6 +33,10 @@ pub enum TokenKind {
     Minus,          // -
     Star,           // *
     Slash,          // /
+    Percent,        // %
+    StarStar,       // **
+    Question,       // ?
+    In,             // in
     Bang,           // !
     Equal,          // =
     LParen,         // (
@@ -170,8 +174,18 @@ impl<'a> Tokenizer<'a> {
             }
             '+' => Some(self.make_token(TokenKind::Plus, "+".to_string(), start_pos)),
             '-' => Some(self.make_token(TokenKind::Minus, "-".to_string(), start_pos)),
-            '*' => Some(self.make_token(TokenKind::Star, "*".to_string(), start_pos)),
+            '*' => {
+                if self.peek_char() == Some(&'*') {
+                    self.advance_char();
+                    Some(self.make_token(TokenKind::StarStar, "**".to_string(), start_pos))
+                } else {
+                    Some(self.make_token(TokenKind::Star, "*".to_string(), start_pos))
+                }
+            }
             '/' => Some(self.make_token(TokenKind::Slash, "/".to_string(), start_pos)),
+            '%' => Some(self.make_token(TokenKind::Percent, "%".to_string(), start_pos)),
+            '?' => Some(self.make_token(TokenKind::Question, "?".to_string(), start_pos)),
+            ':' => Some(self.make_token(TokenKind::Colon, ":".to_string(), start_pos)),
             '(' => Some(self.make_token(TokenKind::LParen, "(".to_string(), start_pos)),
             ')' => Some(self.make_token(TokenKind::RParen, ")".to_string(), start_pos)),
             '[' => Some(self.make_token(TokenKind::LBracket, "[".to_string(), start_pos)),
@@ -265,6 +279,9 @@ impl<'a> Tokenizer<'a> {
         let kind = match value.as_str() {
             "true" | "false" => TokenKind::BoolLiteral,
             "null" => TokenKind::NullLiteral,
+            // `in` is an operator, but only inside an expression: a property
+            // may still be called `in`.
+            "in" if self.state == TokenizerState::InExpression => TokenKind::In,
             _ => {
                 if self.state == TokenizerState::Default && first.is_ascii_lowercase() {
                     TokenKind::PropertyName

@@ -1,5 +1,6 @@
+use hola_bytecode::inst::{InstArithmeticOp, Kind};
 use hola_compiler::compile_source;
-use hola_bytecode::OpCode;
+use hola_core::Hash;
 
 #[test]
 fn compiles_a_single_unnamed_program_with_a_warning() {
@@ -9,10 +10,13 @@ fn compiles_a_single_unnamed_program_with_a_warning() {
     assert_eq!(compiled.programs[0].name, None);
     assert_eq!(compiled.warnings.len(), 1);
     assert!(compiled.warnings[0].contains("cannot be selected with --program"));
-    assert!(matches!(
-        compiled.programs[0].module.instructions.last(),
-        Some(OpCode::Halt)
-    ));
+    let unit = &compiled.programs[0].unit;
+    let last = unit
+        .instruction_at(unit.instructions_len() - 1)
+        .unwrap()
+        .unwrap()
+        .0;
+    assert!(matches!(last.kind, Kind::ReturnUnit));
     assert!(compiled.select(None).is_ok());
 }
 
@@ -125,6 +129,60 @@ Program {
 }
 
 #[test]
+fn logical_operators_are_short_circuited() {
+    let compiled = compile_source(
+        r#"
+Program {
+    ConsoleOut { text: {{ false && (1 / 0) }} }
+}
+"#,
+    )
+    .unwrap();
+
+    let unit = &compiled.programs[0].unit;
+    let kinds = (0..unit.instructions_len())
+        .map(|ip| unit.instruction_at(ip).unwrap().unwrap().0.kind)
+        .collect::<Vec<_>>();
+
+    assert!(
+        kinds
+            .iter()
+            .any(|kind| matches!(kind, Kind::JumpIfNot { .. })),
+        "kinds: {kinds:?}"
+    );
+    assert!(
+        kinds.iter().any(|kind| matches!(kind, Kind::Jump { .. })),
+        "kinds: {kinds:?}"
+    );
+}
+
+#[test]
+fn instructions_carry_object_tree_locations() {
+    let compiled = compile_source(
+        r#"
+Program {
+    name: "home"
+    ConsoleOut { text: {{ locals.name }} }
+}
+"#,
+    )
+    .unwrap();
+
+    let unit = &compiled.programs[0].unit;
+    let locations = (0..unit.instructions_len())
+        .filter_map(|ip| unit.location_at(ip))
+        .collect::<Vec<_>>();
+
+    assert!(
+        locations
+            .iter()
+            .any(|location| *location == "Program.home.ConsoleOut.text"),
+        "locations: {locations:?}"
+    );
+    assert!(locations.iter().any(|location| *location == "Program.home"));
+}
+
+#[test]
 fn expressions_are_lowered_instead_of_kept_as_strings() {
     let compiled = compile_source(
         r#"
@@ -136,11 +194,19 @@ Program {
     )
     .unwrap();
 
-    let instructions = &compiled.programs[0].module.instructions;
-    assert!(instructions
-        .iter()
-        .any(|instruction| matches!(instruction, OpCode::Add { .. })));
-    assert!(instructions.iter().any(
-        |instruction| matches!(instruction, OpCode::CallHost { name, .. } if name == "ConsoleOut")
-    ));
+    let unit = &compiled.programs[0].unit;
+    let instructions = unit.iter_instructions().collect::<Vec<_>>();
+
+    assert!(instructions.iter().any(|(_, inst)| matches!(
+        inst.kind,
+        Kind::Arithmetic {
+            op: InstArithmeticOp::Add,
+            ..
+        }
+    )));
+
+    assert!(instructions.iter().any(|(_, inst)| matches!(
+        inst.kind,
+        Kind::Call { hash, .. } if hash == Hash::type_hash(["ConsoleOut"])
+    )));
 }

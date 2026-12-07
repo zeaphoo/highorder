@@ -9,3 +9,11 @@ repository = "https://github.com/highorder/hola_vm"
 
 [dependencies]
 hola_bytecode = { path = "../hola_bytecode" }
+hola_core = { path = "../hola_core" }
+
+[dev-dependencies]
+criterion = "0.5"
+
+[[bench]]
+name = "vm"
+harness = false

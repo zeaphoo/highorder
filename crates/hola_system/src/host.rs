@@ -1,126 +1,200 @@
-//! System object implementations exposed to the VM through `CallHost`.
+//! `ConsoleOut` and `ConsoleInput` as native functions.
+//!
+//! This is HOLA's counterpart of a rune module: it installs one
+//! [`FunctionHandler`] per system object into the [`RuntimeContext`] the VM
+//! runs against. A command in the unit is compiled to
+//! `Call { hash: type_hash(["ConsoleOut"]), .. }`, so the object name is the
+//! only thing the two sides share.
+//!
+//! The console itself is state, and HOLA has no macros to close over it, so the
+//! handler is installed with [`FunctionHandler::with_state`] over an
+//! `Rc<RefCell<C>>`. That keeps the console injectable (tests use
+//! [`MemoryConsole`](crate::MemoryConsole)) without a thread-local.
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::io;
+use std::rc::Rc;
 
-use hola_bytecode::{Host, HostError, Value};
+use hola_bytecode::error::{VmError, VmErrorKind};
+use hola_bytecode::handler::{FunctionHandler, RuntimeContext};
+use hola_bytecode::inst::Address;
+use hola_bytecode::stack::Stack;
+use hola_bytecode::value::{Object, Value};
 
 use crate::console::Console;
 
-/// Host that implements `ConsoleOut` and `ConsoleInput`.
-pub struct ConsoleHost<'a, C: Console> {
-    console: &'a mut C,
+/// Installs the `ConsoleOut` / `ConsoleInput` handlers.
+pub struct ConsoleHost<C> {
+    console: Rc<RefCell<C>>,
 }
 
-impl<'a, C: Console> ConsoleHost<'a, C> {
-    pub fn new(console: &'a mut C) -> Self {
+impl<C> ConsoleHost<C>
+where
+    C: Console + 'static,
+{
+    /// Construct a host over the given console.
+    pub fn new(console: Rc<RefCell<C>>) -> Self {
         Self { console }
     }
 
-    fn console_out(&mut self, args: &[Value]) -> Result<Value, HostError> {
-        let object = object_arg("ConsoleOut", args)?;
+    /// Install the system objects into a runtime context.
+    pub fn install(&self, context: &mut RuntimeContext) {
+        let console = Rc::clone(&self.console);
 
-        let text = object
-            .get("text")
-            .ok_or_else(|| host_error("ConsoleOut requires `text`"))?;
-        let text = stringify(text);
+        context.function(
+            ["ConsoleOut"],
+            FunctionHandler::with_state(
+                "ConsoleOut",
+                1,
+                console,
+                |console, stack, addr, _, out| {
+                    let (text, end) = {
+                        let argument = object_argument(stack, addr)?;
 
-        let end = match object.get("end") {
-            None => "\n".to_owned(),
-            Some(Value::String(end)) => end.clone(),
-            Some(other) => {
-                return Err(host_error(format!(
-                    "ConsoleOut.end must be a string, found {}",
-                    type_name(other)
-                )))
-            }
-        };
+                        let text = argument
+                            .get("text")
+                            .ok_or_else(|| host_error("ConsoleOut requires `text`"))?;
 
-        if let Some(mode) = object.get("mode") {
-            match mode {
-                Value::String(mode) if mode == "text" => {}
-                other => {
-                    return Err(host_error(format!(
-                        "ConsoleOut.mode `{}` is not supported yet",
-                        stringify(other)
-                    )))
-                }
-            }
-        }
+                        let text = stringify(text);
 
-        self.console
-            .write(&format!("{text}{end}"))
-            .map_err(io_error)?;
+                        let end = match argument.get("end") {
+                            None => "\n".to_owned(),
+                            Some(value) => match value.as_string() {
+                                Some(end) => end.as_str().to_owned(),
+                                None => {
+                                    return Err(host_error(format!(
+                                        "ConsoleOut.end must be a string, found {}",
+                                        type_name(value)
+                                    )))
+                                }
+                            },
+                        };
 
-        Ok(Value::Null)
-    }
+                        if let Some(mode) = argument.get("mode") {
+                            match mode.as_string() {
+                                Some(mode) if mode.as_str() == "text" => {}
+                                _ => {
+                                    return Err(host_error(format!(
+                                        "ConsoleOut.mode `{}` is not supported yet",
+                                        stringify(mode)
+                                    )))
+                                }
+                            }
+                        }
 
-    fn console_input(&mut self, args: &[Value]) -> Result<Value, HostError> {
-        let object = object_arg("ConsoleInput", args)?;
+                        (text, end)
+                    };
 
-        match object.get("into") {
-            Some(Value::String(into)) if !into.is_empty() => {}
-            Some(_) => return Err(host_error("ConsoleInput.into must be a string")),
-            None => return Err(host_error("ConsoleInput requires `into`")),
-        }
+                    console.write(&format!("{text}{end}")).map_err(io_error)?;
 
-        if let Some(prompt) = object.get("prompt") {
-            self.console.write(&stringify(prompt)).map_err(io_error)?;
-        }
+                    stack.store(out, Value::null()).map_err(VmError::from)?;
+                    Ok(())
+                },
+            ),
+        );
 
-        match self.console.read_line().map_err(io_error)? {
-            Some(line) => Ok(Value::String(line)),
-            None => Ok(Value::Null),
-        }
+        let console = Rc::clone(&self.console);
+
+        context.function(
+            ["ConsoleInput"],
+            FunctionHandler::with_state(
+                "ConsoleInput",
+                1,
+                console,
+                |console, stack, addr, _, out| {
+                    let prompt = {
+                        let argument = object_argument(stack, addr)?;
+
+                        match argument.get("into") {
+                            Some(into) => match into.as_string() {
+                                Some(into) if !into.is_empty() => {}
+                                _ => return Err(host_error("ConsoleInput.into must be a string")),
+                            },
+                            None => return Err(host_error("ConsoleInput requires `into`")),
+                        }
+
+                        argument.get("prompt").map(stringify)
+                    };
+
+                    if let Some(prompt) = prompt {
+                        console.write(&prompt).map_err(io_error)?;
+                    }
+
+                    let value = match console.read_line().map_err(io_error)? {
+                        Some(line) => Value::string(line),
+                        None => Value::null(),
+                    };
+
+                    stack.store(out, value).map_err(VmError::from)?;
+                    Ok(())
+                },
+            ),
+        );
     }
 }
 
-impl<C: Console> Host for ConsoleHost<'_, C> {
-    fn call(&mut self, name: &str, args: &[Value]) -> Result<Value, HostError> {
-        match name {
-            "ConsoleOut" => self.console_out(args),
-            "ConsoleInput" => self.console_input(args),
-            other => Err(host_error(format!("unknown system object `{other}`"))),
-        }
-    }
+fn object_argument<'a>(
+    stack: &'a Stack,
+    addr: Address,
+) -> Result<hola_bytecode::shared::Ref<'a, Object>, VmError> {
+    let value = stack.at(addr);
+
+    let object = value.as_object().ok_or_else(|| {
+        VmError::new(VmErrorKind::ExpectedType {
+            expected: "object",
+            actual: value.type_info(),
+        })
+    })?;
+
+    Ok(object)
 }
 
-fn object_arg<'a>(name: &str, args: &'a [Value]) -> Result<&'a HashMap<String, Value>, HostError> {
-    match args.first() {
-        Some(Value::Object(object)) => Ok(object),
-        _ => Err(host_error(format!("{name} expects an object argument"))),
-    }
+fn host_error(message: impl Into<String>) -> VmError {
+    VmError::new(VmErrorKind::Host {
+        message: message.into(),
+    })
 }
 
-fn host_error(message: impl Into<String>) -> HostError {
-    HostError::new(message)
-}
-
-fn io_error(error: std::io::Error) -> HostError {
-    HostError::new(error.to_string())
+fn io_error(error: io::Error) -> VmError {
+    VmError::new(VmErrorKind::Host {
+        message: error.to_string(),
+    })
 }
 
 fn stringify(value: &Value) -> String {
-    match value {
-        Value::String(value) => value.clone(),
-        Value::Integer(value) => value.to_string(),
-        Value::Float(value) => value.to_string(),
-        Value::Bool(value) => value.to_string(),
-        Value::Null => "null".to_owned(),
-        other => format!("{other}"),
+    if value.is_null() {
+        return "null".to_owned();
     }
+
+    if value.is_unit() {
+        return String::new();
+    }
+
+    if let Some(string) = value.as_string() {
+        return string.as_str().to_owned();
+    }
+
+    value.to_string()
 }
 
 fn type_name(value: &Value) -> &'static str {
-    match value {
-        Value::Null => "null",
-        Value::Bool(_) => "bool",
-        Value::Integer(_) | Value::Float(_) => "number",
-        Value::String(_) => "string",
-        Value::Array(_) => "list",
-        Value::Object(_) => "object",
-        Value::Tuple(_) => "tuple",
-        Value::Range(..) => "range",
-        Value::Function(_) => "function",
-        Value::Exception(..) => "exception",
+    if value.is_null() {
+        "null"
+    } else if value.is_bool() {
+        "bool"
+    } else if value.is_number() {
+        "number"
+    } else if value.is_string() {
+        "string"
+    } else if value.is_vec() {
+        "list"
+    } else if value.is_object() {
+        "object"
+    } else if value.is_tuple() {
+        "tuple"
+    } else if value.is_range() {
+        "range"
+    } else {
+        "value"
     }
 }
