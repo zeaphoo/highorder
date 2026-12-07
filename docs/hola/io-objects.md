@@ -29,7 +29,7 @@ runtime 只需提供三个对象：
 命令容器 `DataProcess` 也支持：按子对象顺序执行。
 
 编译器**不硬编码** `ConsoleOut` / `ConsoleInput`：每个命令对象都 lowering 为
-`CallHost { name, args }`，由 runtime 决定实现哪些对象。`DataProcess` 是
+`Call { hash, addr, args }`，由 runtime 决定实现哪些对象。`DataProcess` 是
 结构化命令容器，由编译器展开。
 
 ## 3. Program
@@ -238,10 +238,10 @@ highorder run file.hola
   ├─ 3. hola_compiler 编译每个 Program 为 hola_bytecode::Module
   │      ├─ locals 对象 → 字节码
   │      ├─ {{ ... }} → 字节码（Add / ObjectGet / IndexGet / ...）
-  │      └─ 每个命令对象 → CallHost { name, args }
+  │      └─ 每个命令对象 → Call { hash = type_hash([name]) }
   ├─ 4. 按名字选择 Program（见 3.1）
   ├─ 5. hola_vm::Vm 执行 Module
-  │      └─ CallHost → hola_system::ConsoleHost
+  │      └─ Call → hola_system::ConsoleHost 注册的 FunctionHandler
   │             ├─ ConsoleOut
   │             └─ ConsoleInput
   └─ 6. 返回退出码
@@ -253,7 +253,7 @@ highorder run file.hola
 |---|---|
 | 字节码格式、`Host` 契约 | `crates/hola_bytecode/src/{module,opcode,value,host}.rs` |
 | AST → 字节码、入口表 | `crates/hola_compiler/src/compiler.rs` |
-| `CallHost` 执行、`execute_with_host` | `crates/hola_vm/src/vm_core.rs` |
+| 执行循环、`Vm::execute` | `crates/hola_vm/src/vm.rs` |
 | 系统对象实现 | `crates/hola_system/src/host.rs` |
 | 控制台抽象 | `crates/hola_system/src/console.rs` |
 | `highorder run` | `crates/highorder_core/src/run.rs`、`crates/highorder/src/main.rs` |
@@ -294,7 +294,7 @@ Rune（`workspace/actforce/rune`）的分层可以直接借鉴，但建议**参�
 | `crates/rune/src/runtime/unit.rs` | `Unit`：指令、函数表、常量、静态字符串、调试信息 | Hola 的 `Unit` / `Module` 也应带入口表 |
 | `crates/rune/src/runtime/inst.rs` | 固定大小 `Inst`、`Address`、`Output` | 指令用栈地址/常量地址；结果可保留或丢弃 |
 | `crates/rune/src/runtime/vm.rs` | `Vm { ip, stack, call_frames, globals, context, unit }`、`run()`、`execute(name, args)` | 入口按名字解析；执行循环与宿主上下文分离 |
-| `crates/rune/src/runtime/runtime_context.rs` | hash → 原生函数处理器 | `hola_bytecode::Host` + `hola_system::ConsoleHost`，不写死在 VM |
+| `crates/rune/src/runtime/runtime_context.rs` | hash → 原生函数处理器 | `hola_bytecode::handler::RuntimeContext` + `hola_system::ConsoleHost`，不写死在 VM |
 | `crates/rune/src/runtime/vm_execution.rs` | `VmExecution` / `VmOutcome`、预算 | 可暂停、单步、限流，便于嵌入和测试 |
 | `crates/rune/src/cli/out.rs`、`modules/capture_io.rs` | `Io` 抽象、`CaptureIo` | 控制台读写走 trait；测试可注入内存输入/输出 |
 | `crates/rune/src/modules/io.rs` | `std::io` 由宿主安装，可禁用 | 系统对象由 runtime 提供，可按宿主裁剪 |
@@ -304,26 +304,34 @@ Rune（`workspace/actforce/rune`）的分层可以直接借鉴，但建议**参�
 建议的映射：
 
 - Hola `Program.name` → 编译期入口表的一项；`--program` 只是选择 key。
-- `ConsoleOut` / `ConsoleInput` → `hola_bytecode::Host` 的实现，由 `CallHost` 调用。
+- `ConsoleOut` / `ConsoleInput` → 注册进 `RuntimeContext` 的 `FunctionHandler`，由 `Call` 调用。
 - `locals` → 模块的固定栈槽；`into` → `ObjectSet` 写回 `locals`。
 - `{{ ... }}` → 编译成表达式指令，而不是运行时解析字符串。
-- 每个命令对象 → 一次 `CallHost`（对象类型 + 已求值属性对象）。
+- 每个命令对象 → 一次 `Call`（对象类型 hash + 已求值属性对象）。
 
 v0 已按这个方向落地：`hola_compiler` 对应 Rune 的编译层，`hola_bytecode::Module`
-对应 `Unit`，`CallHost` 对应原生函数调用，`hola_system::ConsoleHost`
+对应 `Unit`，`Call` 对应原生函数调用，`hola_system::ConsoleHost`
 对应 `RuntimeContext` 里的原生处理器。
 
-暂时不要照搬：async / generator / `select`、协议调用、结构体/枚举、宏系统，
-以及 Rune 完整的 70 条指令集。Hola v0 只需要算术、比较、跳转、调用、
-对象/列表和 `Store` / `Copy` / `Drop`。
+不照搬：结构体/枚举、宏系统、HIR/meta 编译期、`no_std`；语言层不引入
+`async` / `await` / `yield` 关键字。
 
-分阶段建议：
+**VM 层改为完整移植 Rune runtime**（含 `CallFrame`、帧相对栈、`VmHalt` 状态机、
+`Protocol` 派发、`Future` / `Stream` / `Generator` / `Select` / `VmExecution`）。
+详细契约与阶段见：
+
+- [`vm-architecture.md`](./vm-architecture.md)：分层、类型、指令集、语义契约、与 Rune 的 10 条偏离
+- [`vm-migration.md`](./vm-migration.md)：P0–P6 任务与验收
+- [`vm-async.md`](./vm-async.md)：无 async 语法时如何接入异步（待定稿）
+
+分阶段建议（与 `vm-migration.md` 对应）：
 
 | 阶段 | 做什么 |
 |---|---|
-| v0 ✅ | 编译器 + VM + `Host`；`Program` / 表达式 lowering 为字节码，命令 lowering 为 `CallHost` |
-| v1 | 函数调用与调用帧、更多指令、完整表达式语义（短路、切片、对象字面量） |
-| v2 | 加 `VmExecution`（暂停/单步/预算）和诊断栈 |
+| v0 ✅ | 编译器 + VM；`Program` / 表达式 lowering 为字节码，命令 lowering 为 `Call` |
+| v1（P0–P2） | 契约骨架、调用帧与函数表、`Panic`/`Try` 与结构化错误 |
+| v2（P3–P4） | 协议与对象系统、宿主 handler 注册、闭包 |
+| v3（P5–P6） | async 家族与 `VmExecution`、预算、诊断栈、语料与基准 |
 
 > Rune 是 MIT / Apache-2.0；如果复制代码，需要保留许可证。
 

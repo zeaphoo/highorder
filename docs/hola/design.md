@@ -31,7 +31,7 @@
   compiler 不依赖 vm，runtime 也不依赖 vm。
 - 通用程序入口用 `Program`，控制台输入输出用 `ConsoleOut` / `ConsoleInput`，
   详见 [io-objects.md](./io-objects.md)。
-- 命令对象统一 lowering 为 `CallHost { name, args }`；编译器不硬编码具体的
+- 命令对象统一 lowering 为 `Call { hash = type_hash([name]) }`；编译器不硬编码具体的
   系统对象，runtime 决定实现哪些对象。
 - 函数/脚本化表示仍在设计中，尚未纳入本版文档。
 - 执行顺序默认按对象子节点的文档顺序，不引入隐式并发。
