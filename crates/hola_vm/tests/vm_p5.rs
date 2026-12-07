@@ -55,15 +55,15 @@ fn await_host_unit() -> Unit {
 
 fn context_with_future<F>(future: F) -> RuntimeContext
 where
-    F: std::future::Future<Output = Result<Value, VmError>> + 'static,
+    F: std::future::Future<Output = Result<Value, VmError>> + Send + Sync + 'static,
 {
     // One handler per context, so the future is built inside it.
-    let future = std::rc::Rc::new(std::cell::RefCell::new(Some(future)));
+    let future = hola_bytecode::shared::Shared::new(Some(future));
 
     let mut context = RuntimeContext::new();
     context.function(
         ["host.future"],
-        FunctionHandler::with_state("host.future", 0, future, |future, stack, _, _, out| {
+        FunctionHandler::with_state("host.future", 0, future, |future: &mut Option<F>, stack, _, _, out, _host| {
             let future = future
                 .take()
                 .ok_or_else(|| VmError::host("the future was already taken"))?;
@@ -302,7 +302,8 @@ fn budget_limits_a_generator_body() {
     let value = vm.execute(["main"], []).unwrap();
     let mut stream = value.borrow_mut::<Stream>().expect("a stream");
 
-    let error = budget::with(20, || stream.next()).unwrap_err();
+    stream.set_budget(20);
+    let error = stream.next().unwrap_err();
     assert!(error.to_string().contains("limited"), "error: {error}");
 }
 
@@ -329,6 +330,7 @@ fn diagnostics_are_reported_from_async_bodies() {
         _: Address,
         _: usize,
         _: Output,
+        _: &dyn hola_bytecode::host::HostCtx,
     ) -> Result<(), VmError> {
         Ok(())
     }

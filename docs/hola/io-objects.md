@@ -251,13 +251,14 @@ highorder run file.hola
 
 | 组件 | 位置 |
 |---|---|
-| 字节码格式、`Host` 契约 | `crates/hola_bytecode/src/{module,opcode,value,host}.rs` |
+| 数据契约（`Inst`/`Unit`/`Value`/`Stack`/`VmError`/handler） | `crates/hola_bytecode/src/`，清单见 `vm-architecture.md` §1.1 |
 | AST → 字节码、入口表 | `crates/hola_compiler/src/compiler.rs` |
-| 执行循环、`Vm::execute` | `crates/hola_vm/src/vm.rs` |
+| 执行循环、`Vm::execute` | `crates/hola_vm/src/vm.rs`、`crates/hola_vm/src/vm/ops.rs` |
 | 系统对象实现 | `crates/hola_system/src/host.rs` |
 | 控制台抽象 | `crates/hola_system/src/console.rs` |
+| 装配（编译产物 + `RuntimeContext`，一次） | `crates/highorder_core/src/app.rs` |
 | `highorder run` | `crates/highorder_core/src/run.rs`、`crates/highorder/src/main.rs` |
-| 测试 | `hola_compiler/tests`、`hola_system/tests`、`hola_vm` 单元测试 |
+| 测试 | `crates/hola_vm/tests/`（按阶段 + 指令级）、各 crate 的 `#[cfg(test)]` |
 
 依赖方向：
 
@@ -320,9 +321,9 @@ v0 已按这个方向落地：`hola_compiler` 对应 Rune 的编译层，`hola_b
 `Protocol` 派发、`Future` / `Stream` / `Generator` / `Select` / `VmExecution`）。
 详细契约与阶段见：
 
-- [`vm-architecture.md`](./vm-architecture.md)：分层、类型、指令集、语义契约、与 Rune 的 10 条偏离
-- [`vm-migration.md`](./vm-migration.md)：P0–P6 任务与验收
-- [`vm-async.md`](./vm-async.md)：无 async 语法时如何接入异步（待定稿）
+- [`vm-architecture.md`](./vm-architecture.md)：运行时模型、分层、类型、指令集、语义契约、与 rune 的偏离清单（§6）
+- [`vm-migration.md`](./vm-migration.md)：P0–P8 任务与验收，以及风险决策（R1–R14）
+- [`vm-async.md`](./vm-async.md)：异步接入——§3 已定稿：无 `async` 语法，**并发由系统命令提供一个 `Future`**
 
 分阶段建议（与 `vm-migration.md` 对应）：
 
@@ -332,6 +333,9 @@ v0 已按这个方向落地：`hola_compiler` 对应 Rune 的编译层，`hola_b
 | v1（P0–P2） | 契约骨架、调用帧与函数表、`Panic`/`Try` 与结构化错误 |
 | v2（P3–P4） | 协议与对象系统、宿主 handler 注册、闭包 |
 | v3（P5–P6） | async 家族与 `VmExecution`、预算、诊断栈、语料与基准 |
+
+> 当前状态：P0–P5、P6-a/b/c、P7 已完成；P8（`Send` 化、去 TLS、`HostCtx`、
+> 取消、单执行 driver）进行中，见 `vm-migration.md`。
 
 > Rune 是 MIT / Apache-2.0；如果复制代码，需要保留许可证。
 

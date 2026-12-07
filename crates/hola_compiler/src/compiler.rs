@@ -208,6 +208,15 @@ impl Compiler {
             out: Output::keep(Address::new(result)),
         });
 
+        // Every command may be asynchronous — HOLA has no `async` syntax, so the
+        // wait is implicit (`docs/hola/vm-async.md` §3). `Await` means "wait if
+        // it is not ready": a command which returned a plain value costs one
+        // instruction, one which returned a `Future` suspends here.
+        self.emit(Kind::Await {
+            addr: Address::new(result),
+            out: Output::keep(Address::new(result)),
+        });
+
         if let Some(value) = node.properties.get("into") {
             let PropertyValue::Literal(LiteralKind::String(into)) = value else {
                 return Err(CompileError::new(format!(

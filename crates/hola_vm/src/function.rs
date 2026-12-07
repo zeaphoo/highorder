@@ -11,7 +11,6 @@
 use std::fmt;
 use std::sync::Arc;
 
-use hola_bytecode::depth;
 use hola_bytecode::dismantle::{Dismantle, Handover};
 use hola_bytecode::error::{VmError, VmErrorKind};
 use hola_bytecode::handler::{FunctionHandler, RuntimeContext};
@@ -163,16 +162,16 @@ impl Function {
 
     /// Call the function from a host.
     ///
-    /// This builds a machine of its own, so it works no matter which machine
-    /// the value came from (mirroring rune's `Function::call`).
+    /// This is a **host entry point**, not something a handler may use: it
+    /// builds a machine of its own, and a handler runs inside one, so calling
+    /// into it from there would nest native frames with no bound. The
+    /// capability a handler gets (`HostCtx`, P8.7) does not expose it, and the
+    /// machine keeps no ambient depth counter to catch the misuse.
     ///
-    /// Each nesting level costs native frames, so the nesting is bounded by
-    /// `depth::MAX_EXECUTION_DEPTH`: a host function which calls back into the
-    /// script reports [`VmErrorKind::MaxExecutionDepth`] rather than overflowing
-    /// the stack.
+    /// A value belongs to the unit which created it; a machine which runs a
+    /// different unit reports [`VmErrorKind::ForeignFunction`] rather than
+    /// building a second machine (`docs/hola/vm-architecture.md` §6 #30).
     pub fn call(&self, args: impl IntoIterator<Item = Value>) -> Result<Value, VmError> {
-        let _guard = depth::enter_execution()?;
-
         let args = args.into_iter().collect::<std::vec::Vec<_>>();
 
         match &self.inner {
@@ -191,7 +190,15 @@ impl Function {
                 }
 
                 let out = stack.push(Value::empty());
-                handler.call(&mut stack, Address::ZERO, handler.arity(), out.output())?;
+                // The handler runs outside any machine here, so it is given a
+                // host context which reaches nothing (`host::DetachedHost`).
+                handler.call(
+                    &mut stack,
+                    Address::ZERO,
+                    handler.arity(),
+                    out.output(),
+                    &hola_bytecode::host::DetachedHost,
+                )?;
 
                 Ok(stack.at(out).clone())
             }
@@ -227,7 +234,7 @@ impl Function {
     ) -> Result<Option<VmHalt>, VmError> {
         match &self.inner {
             Inner::Handler(handler) => {
-                handler.call(vm.stack_mut(), addr, args, out)?;
+                vm.call_handler_at(handler, addr, args, out)?;
                 Ok(None)
             }
             Inner::Offset(fn_offset) => {
@@ -275,24 +282,13 @@ impl Function {
             return Ok(None);
         }
 
-        // Slow path: build a machine for the function's own unit. That machine
-        // nests inside this one's native frame, so it is bounded like a host
-        // call is.
-        let _guard = depth::enter_execution()?;
-
-        let values = vm.stack().slice_at(addr, args)?.to_vec();
-
-        let mut nested = Vm::new(fn_offset.context.clone(), fn_offset.unit.clone())
-            .with_globals(fn_offset.globals.clone());
-
-        let value = nested.call_offset(
-            fn_offset.offset,
-            values,
-            environment.map(std::vec::Vec::clone),
-        )?;
-
-        vm.store(out, value)?;
-        Ok(None)
+        // One execution runs one unit. A value from another unit cannot be
+        // spliced in, and building a machine for it would nest native frames
+        // with no handle on the level below, so it is reported instead (see
+        // `docs/hola/vm-architecture.md` §6 #30).
+        Err(VmError::new(VmErrorKind::ForeignFunction {
+            hash: self.hash(),
+        }))
     }
 }
 
@@ -328,6 +324,7 @@ mod tests {
         _: Address,
         _: usize,
         _: Output,
+        _: &dyn hola_bytecode::host::HostCtx,
     ) -> Result<(), VmError> {
         Ok(())
     }

@@ -426,6 +426,7 @@ name = "hola_bytecode"
 version = "0.1.0"
 dependencies = [
  "hola_core",
+ "parking_lot",
 ]
 
 [[package]]

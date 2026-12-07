@@ -128,6 +128,9 @@ impl VmExecution<Vm> {
             VmOutcome::Limited => Err(VmError::new(VmErrorKind::Halted {
                 halt: HaltedInfo::Limited,
             })),
+            VmOutcome::Cancelled => Err(VmError::new(VmErrorKind::Halted {
+                halt: HaltedInfo::Cancelled,
+            })),
         }
     }
 
@@ -165,6 +168,8 @@ pub enum VmOutcome {
     Yielded(Value),
     /// The machine ran out of budget.
     Limited,
+    /// The machine was asked to stop by its host.
+    Cancelled,
 }
 
 impl VmOutcome {
@@ -178,6 +183,9 @@ impl VmOutcome {
             VmOutcome::Limited => Err(VmError::new(VmErrorKind::Halted {
                 halt: HaltedInfo::Limited,
             })),
+            VmOutcome::Cancelled => Err(VmError::new(VmErrorKind::Halted {
+                halt: HaltedInfo::Cancelled,
+            })),
         }
     }
 
@@ -188,6 +196,9 @@ impl VmOutcome {
             VmOutcome::Yielded(value) => Ok(GeneratorState::Yielded(value)),
             VmOutcome::Limited => Err(VmError::new(VmErrorKind::Halted {
                 halt: HaltedInfo::Limited,
+            })),
+            VmOutcome::Cancelled => Err(VmError::new(VmErrorKind::Halted {
+                halt: HaltedInfo::Cancelled,
             })),
         }
     }
@@ -327,6 +338,10 @@ fn poll_resume(
             VmHalt::Limited => {
                 execution.state = ExecutionState::Exited(None);
                 return Poll::Ready(Ok(VmOutcome::Limited));
+            }
+            VmHalt::Cancelled => {
+                execution.state = ExecutionState::Exited(None);
+                return Poll::Ready(Ok(VmOutcome::Cancelled));
             }
             VmHalt::Yielded(value, out) => {
                 execution.state = ExecutionState::Suspended(out);

@@ -14,11 +14,13 @@
 //! database handle, …) stores it in the host object and installs handlers
 //! which are closures over nothing — see `hola_system::ConsoleHost`.
 
-use std::cell::RefCell;
 use std::fmt;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use hola_core::{Hash, Map};
+
+use crate::host::HostCtx;
+use crate::shared::Shared;
 
 use crate::error::VmError;
 use crate::inst::{Address, Output};
@@ -28,12 +30,17 @@ use crate::stack::Stack;
 #[derive(Clone)]
 enum Call {
     /// A plain function pointer, for functions which need no state.
-    Plain(fn(&mut Stack, Address, usize, Output) -> Result<(), VmError>),
+    Plain(fn(&mut Stack, Address, usize, Output, &dyn HostCtx) -> Result<(), VmError>),
     /// A closure over host state, for functions which do (a console, a client,
     /// …). rune spells these as macros over a stateless handler; HOLA has no
-    /// macros, so a stateful handler carries a reference-counted closure
-    /// instead. See `docs/hola/vm-architecture.md` §6.
-    Stateful(Rc<dyn Fn(&mut Stack, Address, usize, Output) -> Result<(), VmError>>),
+    /// macros, so a stateful handler carries a shared closure instead. See
+    /// `docs/hola/vm-architecture.md` §6.
+    ///
+    /// `Send + Sync` because the context is shared by every execution of an
+    /// app, and an execution lives in a `tokio` task.
+    Stateful(
+        Arc<dyn Fn(&mut Stack, Address, usize, Output, &dyn HostCtx) -> Result<(), VmError> + Send + Sync>,
+    ),
 }
 
 /// A native function.
@@ -49,7 +56,7 @@ impl FunctionHandler {
     pub fn new(
         name: &'static str,
         arity: usize,
-        call: fn(&mut Stack, Address, usize, Output) -> Result<(), VmError>,
+        call: fn(&mut Stack, Address, usize, Output, &dyn HostCtx) -> Result<(), VmError>,
     ) -> Self {
         Self {
             name,
@@ -63,23 +70,41 @@ impl FunctionHandler {
     /// The state is shared with the caller, so the host can keep using it while
     /// the machine runs — which is how `hola_system::ConsoleHost` writes to the
     /// console it was handed.
-    pub fn with_state<S, F>(
-        name: &'static str,
-        arity: usize,
-        state: Rc<RefCell<S>>,
-        call: F,
-    ) -> Self
+    pub fn with_state<S, F>(name: &'static str, arity: usize, state: Shared<S>, call: F) -> Self
     where
-        S: 'static,
-        F: Fn(&mut S, &mut Stack, Address, usize, Output) -> Result<(), VmError> + 'static,
+        S: Send + Sync + 'static,
+        F: Fn(&mut S, &mut Stack, Address, usize, Output, &dyn HostCtx) -> Result<(), VmError>
+            + Send
+            + Sync
+            + 'static,
     {
         Self {
             name,
             arity,
-            call: Call::Stateful(Rc::new(move |stack, addr, args, out| {
-                let mut state = state.borrow_mut();
-                call(&mut state, stack, addr, args, out)
+            call: Call::Stateful(Arc::new(move |stack, addr, args, out, host| {
+                let mut state = state.borrow_mut().map_err(VmError::from)?;
+                call(&mut state, stack, addr, args, out, host)
             })),
+        }
+    }
+
+    /// Construct a handler from a closure which captures what it needs.
+    ///
+    /// This is what a system object uses when it has to hand part of its state
+    /// to a future (a console read which runs on a blocking thread), which
+    /// [`FunctionHandler::with_state`] cannot express because it borrows the
+    /// state for the length of the call.
+    pub fn with_shared<F>(name: &'static str, arity: usize, call: F) -> Self
+    where
+        F: Fn(&mut Stack, Address, usize, Output, &dyn HostCtx) -> Result<(), VmError>
+            + Send
+            + Sync
+            + 'static,
+    {
+        Self {
+            name,
+            arity,
+            call: Call::Stateful(Arc::new(call)),
         }
     }
 
@@ -105,6 +130,7 @@ impl FunctionHandler {
         addr: Address,
         args: usize,
         out: Output,
+        host: &dyn HostCtx,
     ) -> Result<(), VmError> {
         if args != self.arity {
             return Err(VmError::new(crate::error::VmErrorKind::BadArgumentCount {
@@ -114,8 +140,8 @@ impl FunctionHandler {
         }
 
         match &self.call {
-            Call::Plain(call) => call(stack, addr, args, out),
-            Call::Stateful(call) => call(stack, addr, args, out),
+            Call::Plain(call) => call(stack, addr, args, out, host),
+            Call::Stateful(call) => call(stack, addr, args, out, host),
         }
     }
 }
@@ -209,9 +235,16 @@ impl fmt::Debug for RuntimeContext {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::host::DetachedHost;
     use crate::value::Value;
 
-    fn echo(stack: &mut Stack, addr: Address, _: usize, out: Output) -> Result<(), VmError> {
+    fn echo(
+        stack: &mut Stack,
+        addr: Address,
+        _: usize,
+        out: Output,
+        _: &dyn HostCtx,
+    ) -> Result<(), VmError> {
         let value = stack.at(addr).clone();
         stack.store(out, value)?;
         Ok(())
@@ -219,14 +252,12 @@ mod tests {
 
     #[test]
     fn stateful_handlers_reach_their_state() {
-        use std::rc::Rc;
-
-        let state = Rc::new(std::cell::RefCell::new(0i64));
+        let state = Shared::new(0i64);
 
         let mut context = RuntimeContext::new();
         context.function(
             ["Count"],
-            FunctionHandler::with_state("Count", 0, state.clone(), |state, stack, _, _, out| {
+            FunctionHandler::with_state("Count", 0, state.clone(), |state, stack, _, _, out, _| {
                 *state += 1;
                 stack.store(out, Value::integer(*state))?;
                 Ok(())
@@ -238,13 +269,13 @@ mod tests {
         stack.resize(1).unwrap();
 
         handler
-            .call(&mut stack, Address::ZERO, 0, Address::ZERO.output())
+            .call(&mut stack, Address::ZERO, 0, Address::ZERO.output(), &DetachedHost)
             .unwrap();
         handler
-            .call(&mut stack, Address::ZERO, 0, Address::ZERO.output())
+            .call(&mut stack, Address::ZERO, 0, Address::ZERO.output(), &DetachedHost)
             .unwrap();
 
-        assert_eq!(*state.borrow(), 2);
+        assert_eq!(*state.borrow().unwrap(), 2);
         assert_eq!(stack.at(Address::ZERO), &Value::integer(2));
     }
 
@@ -274,7 +305,7 @@ mod tests {
         stack.resize(2).unwrap();
 
         let error = handler
-            .call(&mut stack, Address::ZERO, 2, Address::ZERO.output())
+            .call(&mut stack, Address::ZERO, 2, Address::ZERO.output(), &DetachedHost)
             .unwrap_err();
         assert!(error.to_string().contains("expected 1 arguments, got 2"));
     }

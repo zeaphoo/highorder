@@ -1,16 +1,17 @@
 //! `highorder run`: read, compile, select and execute a Hola file.
 
-use std::cell::RefCell;
 use std::fmt;
 use std::fs;
 use std::path::Path;
-use std::rc::Rc;
 use std::sync::Arc;
 
-use hola_bytecode::handler::RuntimeContext;
+use hola_bytecode::shared::Shared;
 use hola_compiler::compile_source;
 use hola_system::{Console, ConsoleHost, StdConsole};
-use hola_vm::Vm;
+use hola_vm::CancelFlag;
+
+use crate::app::App;
+use crate::execute::{execute, Limits};
 
 /// Options for one `highorder run` invocation.
 pub struct RunOptions<'a> {
@@ -53,14 +54,18 @@ impl fmt::Display for RunError {
 impl std::error::Error for RunError {}
 
 /// Run a file using the process stdin/stdout console.
-pub fn run_file(options: RunOptions<'_>) -> Result<i32, RunError> {
-    run_file_with_console(options, Rc::new(RefCell::new(StdConsole)))
+///
+/// This is `async` because a command may be asynchronous (a console read runs
+/// off the worker, a network command waits): the execution is driven by the one
+/// driver in [`crate::execute`].
+pub async fn run_file(options: RunOptions<'_>) -> Result<i32, RunError> {
+    run_file_with_console(options, Shared::new(StdConsole)).await
 }
 
 /// Run a file with an injected console. Useful for tests and embedding.
-pub fn run_file_with_console<C: Console + 'static>(
+pub async fn run_file_with_console<C: Console + Send + Sync + 'static>(
     options: RunOptions<'_>,
-    console: Rc<RefCell<C>>,
+    console: Shared<C>,
 ) -> Result<i32, RunError> {
     let display = options.file.display();
 
@@ -74,17 +79,15 @@ pub fn run_file_with_console<C: Console + 'static>(
         eprintln!("warning: {display}: {warning}");
     }
 
-    let program = compiled
-        .select(options.program)
-        .map_err(|error| RunError::compile(format!("{display}: {error}")))?;
+    // The app is assembled once: the unit is moved (not copied) into it and the
+    // context is built here, so an execution only allocates a `Vm`.
+    let app = App::from_file(compiled, options.program, |context| {
+        ConsoleHost::new(console.clone()).install(context);
+    })
+    .map_err(|error| RunError::compile(format!("{display}: {error}")))?;
 
-    let mut context = RuntimeContext::new();
-    ConsoleHost::new(Rc::clone(&console)).install(&mut context);
-
-    let unit = Arc::new(program.unit.clone());
-    let mut vm = Vm::new(Arc::new(context), unit);
-
-    vm.execute([program.entry()], [])
+    execute(Arc::new(app), CancelFlag::new(), Limits::default())
+        .await
         .map_err(|error| RunError::runtime(format!("{display}: {error}")))?;
 
     Ok(0)
@@ -102,28 +105,29 @@ mod tests {
         path
     }
 
-    #[test]
-    fn runs_a_single_program() {
+    #[tokio::test]
+    async fn runs_a_single_program() {
         let path = temp_file("hello", r#"Program { ConsoleOut { text: "Hello" } }"#);
-        let console = Rc::new(RefCell::new(MemoryConsole::new()));
+        let console = Shared::new(MemoryConsole::new());
 
         let code = run_file_with_console(
             RunOptions {
                 file: &path,
                 program: None,
             },
-            Rc::clone(&console),
+            console.clone(),
         )
+        .await
         .expect("program should run");
 
         assert_eq!(code, 0);
-        assert_eq!(console.borrow().output(), "Hello\n");
+        assert_eq!(console.borrow().unwrap().output(), "Hello\n");
 
         let _ = fs::remove_file(path);
     }
 
-    #[test]
-    fn selects_a_named_program() {
+    #[tokio::test]
+    async fn selects_a_named_program() {
         let path = temp_file(
             "multi",
             r#"
@@ -138,25 +142,26 @@ Program {
 }
 "#,
         );
-        let console = Rc::new(RefCell::new(MemoryConsole::new()));
+        let console = Shared::new(MemoryConsole::new());
 
         let code = run_file_with_console(
             RunOptions {
                 file: &path,
                 program: Some("bye"),
             },
-            Rc::clone(&console),
+            console.clone(),
         )
+        .await
         .expect("program should run");
 
         assert_eq!(code, 0);
-        assert_eq!(console.borrow().output(), "bye\n");
+        assert_eq!(console.borrow().unwrap().output(), "bye\n");
 
         let _ = fs::remove_file(path);
     }
 
-    #[test]
-    fn multiple_programs_without_a_selector_is_a_compile_error() {
+    #[tokio::test]
+    async fn multiple_programs_without_a_selector_is_a_compile_error() {
         let path = temp_file(
             "multi-no-selector",
             r#"
@@ -171,15 +176,16 @@ Program {
 }
 "#,
         );
-        let console = Rc::new(RefCell::new(MemoryConsole::new()));
+        let console = Shared::new(MemoryConsole::new());
 
         let error = run_file_with_console(
             RunOptions {
                 file: &path,
                 program: None,
             },
-            Rc::clone(&console),
+            console.clone(),
         )
+        .await
         .unwrap_err();
 
         assert_eq!(error.code, 2);
@@ -188,18 +194,19 @@ Program {
         let _ = fs::remove_file(path);
     }
 
-    #[test]
-    fn runtime_errors_name_the_object_location() {
+    #[tokio::test]
+    async fn runtime_errors_name_the_object_location() {
         let path = temp_file("boom", r#"Program { ConsoleOut { text: {{ 1 / 0 }} } }"#);
-        let console = Rc::new(RefCell::new(MemoryConsole::new()));
+        let console = Shared::new(MemoryConsole::new());
 
         let error = run_file_with_console(
             RunOptions {
                 file: &path,
                 program: None,
             },
-            Rc::clone(&console),
+            console.clone(),
         )
+        .await
         .unwrap_err();
 
         assert_eq!(error.code, 1);
@@ -222,8 +229,8 @@ Program {
         let _ = fs::remove_file(path);
     }
 
-    #[test]
-    fn expression_operators_evaluate() {
+    #[tokio::test]
+    async fn expression_operators_evaluate() {
         let source = r#"
 Program {
     ConsoleOut { text: {{ 7 % 4 }} }
@@ -239,19 +246,20 @@ Program {
 "#;
 
         let path = temp_file("operators", source);
-        let console = Rc::new(RefCell::new(MemoryConsole::new()));
+        let console = Shared::new(MemoryConsole::new());
 
         run_file_with_console(
             RunOptions {
                 file: &path,
                 program: None,
             },
-            Rc::clone(&console),
+            console.clone(),
         )
+        .await
         .expect("operators should evaluate");
 
         assert_eq!(
-            console.borrow().output(),
+            console.borrow().unwrap().output(),
             "3
 1024
 0.5
@@ -267,8 +275,8 @@ then
         let _ = fs::remove_file(path);
     }
 
-    #[test]
-    fn the_new_operators_are_lazy() {
+    #[tokio::test]
+    async fn the_new_operators_are_lazy() {
         // `1 / 0` would fail if either branch were evaluated eagerly.
         let source = r#"
 Program {
@@ -279,19 +287,20 @@ Program {
 "#;
 
         let path = temp_file("operators-lazy", source);
-        let console = Rc::new(RefCell::new(MemoryConsole::new()));
+        let console = Shared::new(MemoryConsole::new());
 
         run_file_with_console(
             RunOptions {
                 file: &path,
                 program: None,
             },
-            Rc::clone(&console),
+            console.clone(),
         )
+        .await
         .expect("lazy operators must not evaluate the untaken branch");
 
         assert_eq!(
-            console.borrow().output(),
+            console.borrow().unwrap().output(),
             "ok
 left
 false
@@ -301,55 +310,58 @@ false
         let _ = fs::remove_file(path);
     }
 
-    #[test]
-    fn logical_operators_short_circuit() {
+    #[tokio::test]
+    async fn logical_operators_short_circuit() {
         // `1 / 0` would fail if it were evaluated, so the right-hand side must
         // not run when the left-hand side decides the result.
         let path = temp_file(
             "short-circuit-and",
             r#"Program { ConsoleOut { text: {{ false && (1 / 0) }} } }"#,
         );
-        let console = Rc::new(RefCell::new(MemoryConsole::new()));
+        let console = Shared::new(MemoryConsole::new());
 
         run_file_with_console(
             RunOptions {
                 file: &path,
                 program: None,
             },
-            Rc::clone(&console),
+            console.clone(),
         )
+        .await
         .expect("short-circuiting `&&` should not evaluate the right-hand side");
 
-        assert_eq!(console.borrow().output(), "false\n");
+        assert_eq!(console.borrow().unwrap().output(), "false\n");
         let _ = fs::remove_file(path);
 
         let path = temp_file(
             "short-circuit-or",
             r#"Program { ConsoleOut { text: {{ true || (1 / 0) }} } }"#,
         );
-        let console = Rc::new(RefCell::new(MemoryConsole::new()));
+        let console = Shared::new(MemoryConsole::new());
 
         run_file_with_console(
             RunOptions {
                 file: &path,
                 program: None,
             },
-            Rc::clone(&console),
+            console.clone(),
         )
+        .await
         .expect("short-circuiting `||` should not evaluate the right-hand side");
 
-        assert_eq!(console.borrow().output(), "true\n");
+        assert_eq!(console.borrow().unwrap().output(), "true\n");
         let _ = fs::remove_file(path);
     }
 
-    #[test]
-    fn missing_file_is_a_compile_error() {
+    #[tokio::test]
+    async fn missing_file_is_a_compile_error() {
         let path = std::env::temp_dir().join("highorder-does-not-exist.hola");
 
         let error = run_file(RunOptions {
             file: &path,
             program: None,
         })
+        .await
         .unwrap_err();
 
         assert_eq!(error.code, 2);

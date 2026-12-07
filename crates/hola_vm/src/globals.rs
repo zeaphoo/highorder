@@ -8,23 +8,21 @@
 //! expression rules say a missing value propagates as `null`
 //! (`docs/hola/expressions.md` §5.2).
 
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use hola_bytecode::error::{VmError, VmErrorKind};
+use hola_bytecode::shared::Shared;
 use hola_bytecode::value::Value;
 
 /// A handle to the unit's static slots.
 #[derive(Debug, Clone)]
 pub struct Globals {
-    values: Rc<RefCell<Vec<Value>>>,
+    values: Shared<Vec<Value>>,
 }
 
 impl Globals {
     /// Construct storage for `len` slots.
     pub fn new(len: usize) -> Self {
         Self {
-            values: Rc::new(RefCell::new(vec![Value::empty(); len])),
+            values: Shared::new(vec![Value::empty(); len]),
         }
     }
 
@@ -35,7 +33,7 @@ impl Globals {
 
     /// The number of slots.
     pub fn len(&self) -> usize {
-        self.values.borrow().len()
+        self.values.borrow().map(|values| values.len()).unwrap_or(0)
     }
 
     /// Test if there are no slots.
@@ -45,8 +43,9 @@ impl Globals {
 
     /// Read a slot.
     pub fn get(&self, slot: usize) -> Result<Value, VmError> {
-        self.values
-            .borrow()
+        let values = self.values.borrow().map_err(VmError::from)?;
+
+        values
             .get(slot)
             .cloned()
             .ok_or(VmError::new(VmErrorKind::MissingGlobal { slot }))
@@ -54,7 +53,7 @@ impl Globals {
 
     /// Write a slot.
     pub fn set(&self, slot: usize, value: Value) -> Result<(), VmError> {
-        let mut values = self.values.borrow_mut();
+        let mut values = self.values.borrow_mut().map_err(VmError::from)?;
 
         let slot = values
             .get_mut(slot)
@@ -66,7 +65,7 @@ impl Globals {
 
     /// Test if two handles refer to the same storage.
     pub fn is_same(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.values, &other.values)
+        self.values.ptr_eq(&other.values)
     }
 }
 

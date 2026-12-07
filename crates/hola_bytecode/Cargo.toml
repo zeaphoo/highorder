@@ -7,3 +7,5 @@ description = "Hola bytecode format: values, instructions, modules and the host 
 
 [dependencies]
 hola_core = { path = "../hola_core" }
+# SPIKE (R14): compare against std::sync::RwLock; revert if not adopted.
+parking_lot = { version = "0.12", default-features = false }

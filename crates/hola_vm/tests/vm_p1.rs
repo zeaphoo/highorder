@@ -427,6 +427,7 @@ fn host_functions_receive_frame_arguments() {
         addr: Address,
         _: usize,
         out: Output,
+        _: &dyn hola_bytecode::host::HostCtx,
     ) -> Result<(), hola_bytecode::error::VmError> {
         let value = stack.at(addr).clone();
         let doubled = Value::integer(value.as_signed().unwrap() * 2);
@@ -518,10 +519,10 @@ fn budget_limits_execution() {
     let mut unit = asm.finish();
     unit.insert_entry(Hash::type_hash(["main"]), main);
 
-    let mut vm = Vm::without_runtime(Arc::new(unit));
-    let error = budget::with(100, || vm.execute(["main"], [])).unwrap_err();
+    let mut vm = Vm::without_runtime(Arc::new(unit)).with_budget(100);
+    let error = vm.execute(["main"], []).unwrap_err();
     assert!(matches!(error.kind(), VmErrorKind::BudgetExhausted));
-    assert_eq!(budget::remaining(), None);
+    assert_eq!(vm.budget().remaining(), Some(0));
 }
 
 #[test]
@@ -638,4 +639,118 @@ fn units_can_be_shared_by_several_machines() {
         second.call(fib, vec![Value::integer(7)]).unwrap(),
         Value::integer(13)
     );
+}
+
+#[test]
+fn a_handler_reaches_only_the_capabilities_it_is_given() {
+    use hola_bytecode::host::HostCtx;
+
+    // What a handler can see: the globals of the execution, its budget and its
+    // cancellation flag — and nothing else (`docs/hola/vm-architecture.md` §2.5).
+    fn probe(
+        stack: &mut hola_bytecode::stack::Stack,
+        _: Address,
+        _: usize,
+        out: Output,
+        host: &dyn HostCtx,
+    ) -> Result<(), hola_bytecode::error::VmError> {
+        // Slot 0 is declared by the unit below; slot 9 is not.
+        let absent = host.global_get(9).is_none() && !host.global_set(9, Value::integer(0));
+
+        let written = host.global_set(0, Value::string("from the host"));
+        let read_back = host.global_get(0).and_then(|value| value.as_string().map(|s| s.len()));
+
+        let spent = host.consume(5);
+        let leftover = host.consume(10_000);
+
+        let cancelled = host.is_cancelled();
+
+        stack
+            .store(
+                out,
+                Value::tuple(vec![
+                    Value::bool(absent),
+                    Value::bool(written),
+                    Value::integer(read_back.unwrap_or(0) as i64),
+                    Value::bool(spent && !leftover),
+                    Value::bool(cancelled),
+                ]),
+            )
+            .map_err(Into::into)
+    }
+
+    let mut asm = Asm::new();
+    let main = asm.function("main", 0, Call::Immediate);
+    asm.allocate(2);
+    asm.emit(Kind::Call {
+        hash: Hash::type_hash(["probe"]),
+        addr: Address::ZERO,
+        args: 0,
+        out: Output::keep(Address::ZERO),
+    });
+    asm.ret(0);
+    asm.entry_named("main", main);
+
+    let mut unit = asm.finish();
+    unit.declare_global(Hash::type_hash(["g"]), None);
+
+    let mut context = RuntimeContext::new();
+    context.function(
+        ["probe"],
+        FunctionHandler::new("probe", 0, probe),
+    );
+
+    let mut vm = Vm::new(Arc::new(context), Arc::new(unit)).with_budget(100);
+    let value = vm.execute(["main"], []).unwrap();
+
+    let tuple = value.borrow_ref::<hola_bytecode::value::Tuple>().unwrap();
+    let flags: Vec<bool> = tuple
+        .iter()
+        .map(|value| value.as_bool().unwrap_or(false))
+        .collect();
+
+    // slot 9 missing; slot 0 written; 13 bytes read back; budget spent then
+    // refused; and the flag was not raised.
+    assert!(flags[0], "an undeclared slot is not reachable");
+    assert!(flags[1], "a declared slot is writable");
+    assert_eq!(tuple.get(2).unwrap().as_signed(), Some(13));
+    assert!(flags[3], "the budget was consumed and then refused");
+    assert!(!flags[4], "nothing asked the machine to stop");
+}
+
+#[test]
+fn a_cancelled_machine_stops_and_says_so() {
+    use hola_bytecode::error::HaltedInfo;
+    use hola_vm::{CancelFlag, VmOutcome};
+
+    let (unit, main) = fib_unit();
+
+    // A flag raised before the machine starts is seen by the very first
+    // checkpoint, with no instruction run.
+    let flag = CancelFlag::new();
+    flag.cancel();
+
+    let mut vm = Vm::without_runtime(Arc::new(unit.clone())).with_cancel(flag.clone());
+    let error = vm.call(main, vec![Value::integer(5)]).unwrap_err();
+
+    assert!(
+        matches!(error.kind(), VmErrorKind::Halted { halt: HaltedInfo::Cancelled }),
+        "error: {error}"
+    );
+
+    // The driver sees it as its own outcome, not as an exhausted budget: a host
+    // reports "the client went away" differently from "this page ran too long".
+    let mut execution = VmExecution::new(
+        Vm::without_runtime(Arc::new(unit))
+            .with_cancel(flag.clone()),
+    );
+    execution.vm_mut().push_entry_frame(0);
+
+    let outcome = block_on(execution.resume()).unwrap();
+    assert!(matches!(outcome, VmOutcome::Cancelled), "outcome: {outcome:?}");
+
+    // A machine which was never cancelled runs normally.
+    let mut vm = Vm::without_runtime(Arc::new(fib_unit().0));
+    let value = vm.call(main, vec![Value::integer(5)]).unwrap();
+    assert_eq!(value, Value::integer(5));
 }

@@ -1,9 +1,8 @@
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use hola_bytecode::error::VmError;
 use hola_bytecode::handler::{FunctionHandler, RuntimeContext};
 use hola_bytecode::inst::{Address, Output};
+use hola_bytecode::host::{BlockingWork, HostCtx, HostFuture};
+use hola_bytecode::shared::Shared;
 use hola_bytecode::stack::Stack;
 use hola_bytecode::value::{Object, Value};
 use hola_bytecode::Hash;
@@ -25,6 +24,39 @@ fn handler<'a>(context: &'a RuntimeContext, name: &str) -> &'a FunctionHandler {
         .unwrap_or_else(|| panic!("`{name}` should be installed"))
 }
 
+/// A host context which has no machine behind it.
+///
+/// It runs blocking work inline and cannot build futures, which is the contract
+/// of `DetachedHost` plus the one thing the system objects need: somewhere for a
+/// blocking read to happen.
+struct TestHost;
+
+impl HostCtx for TestHost {
+    fn global_get(&self, _: usize) -> Option<Value> {
+        None
+    }
+
+    fn global_set(&self, _: usize, _: Value) -> bool {
+        false
+    }
+
+    fn consume(&self, _: usize) -> bool {
+        true
+    }
+
+    fn is_cancelled(&self) -> bool {
+        false
+    }
+
+    fn future(&self, _: HostFuture) -> Option<Value> {
+        None
+    }
+
+    fn blocking(&self, work: BlockingWork) -> Option<Value> {
+        work().ok()
+    }
+}
+
 /// Call a handler with the given arguments, returning what it stored.
 fn call(context: &RuntimeContext, name: &str, args: Vec<Value>) -> Result<Value, VmError> {
     let handler = handler(context, name);
@@ -37,11 +69,17 @@ fn call(context: &RuntimeContext, name: &str, args: Vec<Value>) -> Result<Value,
     let out = Address::new(args.len());
     stack.resize(args.len() + 1).unwrap();
 
-    handler.call(&mut stack, Address::ZERO, args.len(), Output::keep(out))?;
+    handler.call(
+        &mut stack,
+        Address::ZERO,
+        args.len(),
+        Output::keep(out),
+        &TestHost,
+    )?;
     Ok(stack.at(out).clone())
 }
 
-fn install(console: Rc<RefCell<MemoryConsole>>) -> RuntimeContext {
+fn install(console: Shared<MemoryConsole>) -> RuntimeContext {
     let mut context = RuntimeContext::new();
     ConsoleHost::new(console).install(&mut context);
     context
@@ -49,8 +87,8 @@ fn install(console: Rc<RefCell<MemoryConsole>>) -> RuntimeContext {
 
 #[test]
 fn console_out_writes_text_and_default_newline() {
-    let console = Rc::new(RefCell::new(MemoryConsole::new()));
-    let context = install(Rc::clone(&console));
+    let console = Shared::new(MemoryConsole::new());
+    let context = install(console.clone());
 
     let value = call(
         &context,
@@ -60,13 +98,13 @@ fn console_out_writes_text_and_default_newline() {
     .unwrap();
 
     assert!(value.is_null());
-    assert_eq!(console.borrow().output(), "Hello\n");
+    assert_eq!(console.borrow().unwrap().output(), "Hello\n");
 }
 
 #[test]
 fn console_out_end_can_disable_the_newline() {
-    let console = Rc::new(RefCell::new(MemoryConsole::new()));
-    let context = install(Rc::clone(&console));
+    let console = Shared::new(MemoryConsole::new());
+    let context = install(console.clone());
 
     call(
         &context,
@@ -78,13 +116,13 @@ fn console_out_end_can_disable_the_newline() {
     )
     .unwrap();
 
-    assert_eq!(console.borrow().output(), "a");
+    assert_eq!(console.borrow().unwrap().output(), "a");
 }
 
 #[test]
 fn console_out_binary_mode_is_not_supported_yet() {
-    let console = Rc::new(RefCell::new(MemoryConsole::new()));
-    let context = install(Rc::clone(&console));
+    let console = Shared::new(MemoryConsole::new());
+    let context = install(console.clone());
 
     let error = call(
         &context,
@@ -101,8 +139,8 @@ fn console_out_binary_mode_is_not_supported_yet() {
 
 #[test]
 fn console_input_writes_prompt_and_returns_line() {
-    let console = Rc::new(RefCell::new(MemoryConsole::with_input(["hi"])));
-    let context = install(Rc::clone(&console));
+    let console = Shared::new(MemoryConsole::with_input(["hi"]));
+    let context = install(console.clone());
 
     let value = call(
         &context,
@@ -115,13 +153,13 @@ fn console_input_writes_prompt_and_returns_line() {
     .unwrap();
 
     assert_eq!(value, Value::string("hi"));
-    assert_eq!(console.borrow().output(), "type something: ");
+    assert_eq!(console.borrow().unwrap().output(), "type something: ");
 }
 
 #[test]
 fn console_input_at_eof_returns_null() {
-    let console = Rc::new(RefCell::new(MemoryConsole::new()));
-    let context = install(Rc::clone(&console));
+    let console = Shared::new(MemoryConsole::new());
+    let context = install(console.clone());
 
     let value = call(
         &context,
@@ -135,8 +173,8 @@ fn console_input_at_eof_returns_null() {
 
 #[test]
 fn console_input_requires_into() {
-    let console = Rc::new(RefCell::new(MemoryConsole::new()));
-    let context = install(Rc::clone(&console));
+    let console = Shared::new(MemoryConsole::new());
+    let context = install(console.clone());
 
     let error = call(&context, "ConsoleInput", vec![object(&[])]).unwrap_err();
     assert!(error.to_string().contains("requires `into`"));
@@ -144,8 +182,8 @@ fn console_input_requires_into() {
 
 #[test]
 fn handlers_check_their_argument_count() {
-    let console = Rc::new(RefCell::new(MemoryConsole::new()));
-    let context = install(Rc::clone(&console));
+    let console = Shared::new(MemoryConsole::new());
+    let context = install(console.clone());
 
     let error = call(&context, "ConsoleOut", vec![]).unwrap_err();
     assert!(error.to_string().contains("expected 1 arguments, got 0"));
@@ -153,8 +191,8 @@ fn handlers_check_their_argument_count() {
 
 #[test]
 fn a_command_needs_a_non_object_argument() {
-    let console = Rc::new(RefCell::new(MemoryConsole::new()));
-    let context = install(Rc::clone(&console));
+    let console = Shared::new(MemoryConsole::new());
+    let context = install(console.clone());
 
     let error = call(&context, "ConsoleOut", vec![Value::integer(1)]).unwrap_err();
     assert!(error.to_string().contains("expected `object`"));

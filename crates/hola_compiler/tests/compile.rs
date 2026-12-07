@@ -210,3 +210,40 @@ Program {
         Kind::Call { hash, .. } if hash == Hash::type_hash(["ConsoleOut"])
     )));
 }
+
+#[test]
+fn a_command_is_followed_by_an_implicit_await() {
+    // HOLA has no `async` syntax: every command may be asynchronous, so the
+    // compiler puts an `Await` after the call, which the machine treats as
+    // "wait if it is not ready" (`docs/hola/vm-async.md` §3).
+    let compiled = compile_source(r#"Program { ConsoleOut { text: "Hello" } }"#).unwrap();
+    let unit = &compiled.programs[0].unit;
+
+    let kinds: Vec<Kind> = unit
+        .iter_instructions()
+        .map(|(_, inst)| inst.kind)
+        .collect();
+
+    let call = kinds
+        .iter()
+        .position(|kind| matches!(kind, Kind::Call { .. }))
+        .expect("the command is lowered to a call");
+
+    assert!(
+        matches!(kinds[call + 1], Kind::Await { .. }),
+        "the instruction after the call is the await: {:?}",
+        kinds[call + 1]
+    );
+
+    // The await writes back into the slot the call produced, so everything
+    // which follows reads the awaited value.
+    let Kind::Call { out, .. } = kinds[call] else {
+        unreachable!()
+    };
+    let Kind::Await { addr, out: into } = kinds[call + 1] else {
+        unreachable!()
+    };
+
+    assert_eq!(addr, out.as_addr().expect("the call keeps a value"));
+    assert_eq!(into, out);
+}

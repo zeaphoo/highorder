@@ -126,10 +126,10 @@ fn environment_instruction_builds_a_capture_tuple() {
 }
 
 #[test]
-fn closures_are_called_on_another_machine() {
-    // A closure belongs to the unit that created it. Calling it from a machine
-    // running a different unit must build a nested machine for that unit rather
-    // than running the wrong instructions.
+fn a_function_from_another_unit_is_reported() {
+    // A closure belongs to the unit that created it. One execution runs one
+    // unit (docs/hola/vm-architecture.md §6 #30), so a machine running a
+    // different unit reports the value instead of building a second machine.
     let (unit, _) = adder_unit();
 
     let mut creator = Vm::without_runtime(Arc::new(unit));
@@ -152,12 +152,17 @@ fn closures_are_called_on_another_machine() {
 
     let mut caller = Vm::without_runtime(Arc::new(asm.unit));
 
-    assert_eq!(
-        caller
-            .execute(["main"], [closure, Value::integer(41)])
-            .unwrap(),
-        Value::integer(42)
+    let error = caller
+        .execute(["main"], [closure, Value::integer(41)])
+        .unwrap_err();
+
+    assert!(
+        matches!(error.kind(), hola_vm::VmErrorKind::ForeignFunction { .. }),
+        "error: {error}"
     );
+
+    // The machine is left usable afterwards.
+    assert!(caller.execute(["main"], [Value::empty(), Value::integer(1)]).is_err());
 }
 
 #[test]
@@ -168,6 +173,7 @@ fn a_host_can_call_a_function_it_was_given() {
         addr: Address,
         _: usize,
         out: Output,
+        _: &dyn hola_bytecode::host::HostCtx,
     ) -> Result<(), hola_vm::VmError> {
         let function = stack.at(addr).clone();
         let function = function.borrow_ref::<Function>()?.clone();
@@ -219,6 +225,7 @@ fn captured_values_are_shared_with_the_closure() {
         addr: Address,
         _: usize,
         out: Output,
+        _: &dyn hola_bytecode::host::HostCtx,
     ) -> Result<(), hola_vm::VmError> {
         let environment = stack.at(addr).clone();
         let captured = environment

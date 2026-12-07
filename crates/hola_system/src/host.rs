@@ -7,17 +7,17 @@
 //! only thing the two sides share.
 //!
 //! The console itself is state, and HOLA has no macros to close over it, so the
-//! handler is installed with [`FunctionHandler::with_state`] over an
-//! `Rc<RefCell<C>>`. That keeps the console injectable (tests use
-//! [`MemoryConsole`](crate::MemoryConsole)) without a thread-local.
+//! handler is installed with [`FunctionHandler::with_state`] over a
+//! `Shared<C>`. That keeps the console injectable (tests use
+//! [`MemoryConsole`](crate::MemoryConsole)) without a thread-local, and shared
+//! between every execution of an app.
 
-use std::cell::RefCell;
 use std::io;
-use std::rc::Rc;
 
 use hola_bytecode::error::{VmError, VmErrorKind};
 use hola_bytecode::handler::{FunctionHandler, RuntimeContext};
 use hola_bytecode::inst::Address;
+use hola_bytecode::shared::Shared;
 use hola_bytecode::stack::Stack;
 use hola_bytecode::value::{Object, Value};
 
@@ -25,29 +25,25 @@ use crate::console::Console;
 
 /// Installs the `ConsoleOut` / `ConsoleInput` handlers.
 pub struct ConsoleHost<C> {
-    console: Rc<RefCell<C>>,
+    console: Shared<C>,
 }
 
 impl<C> ConsoleHost<C>
 where
-    C: Console + 'static,
+    C: Console + Send + Sync + 'static,
 {
     /// Construct a host over the given console.
-    pub fn new(console: Rc<RefCell<C>>) -> Self {
+    pub fn new(console: Shared<C>) -> Self {
         Self { console }
     }
 
     /// Install the system objects into a runtime context.
     pub fn install(&self, context: &mut RuntimeContext) {
-        let console = Rc::clone(&self.console);
+        let console = self.console.clone();
 
         context.function(
             ["ConsoleOut"],
-            FunctionHandler::with_state(
-                "ConsoleOut",
-                1,
-                console,
-                |console, stack, addr, _, out| {
+            FunctionHandler::with_shared("ConsoleOut", 1, move |stack, addr, _, out, _host| {
                     let (text, end) = {
                         let argument = object_argument(stack, addr)?;
 
@@ -85,23 +81,22 @@ where
                         (text, end)
                     };
 
-                    console.write(&format!("{text}{end}")).map_err(io_error)?;
+                    console
+                        .borrow_mut()
+                        .map_err(VmError::from)?
+                        .write(&format!("{text}{end}"))
+                        .map_err(io_error)?;
 
                     stack.store(out, Value::null()).map_err(VmError::from)?;
                     Ok(())
-                },
-            ),
+                }),
         );
 
-        let console = Rc::clone(&self.console);
+        let console = self.console.clone();
 
         context.function(
             ["ConsoleInput"],
-            FunctionHandler::with_state(
-                "ConsoleInput",
-                1,
-                console,
-                |console, stack, addr, _, out| {
+            FunctionHandler::with_shared("ConsoleInput", 1, move |stack, addr, _, out, host| {
                     let prompt = {
                         let argument = object_argument(stack, addr)?;
 
@@ -117,18 +112,39 @@ where
                     };
 
                     if let Some(prompt) = prompt {
-                        console.write(&prompt).map_err(io_error)?;
+                        console
+                            .borrow_mut()
+                            .map_err(VmError::from)?
+                            .write(&prompt)
+                            .map_err(io_error)?;
                     }
 
-                    let value = match console.read_line().map_err(io_error)? {
-                        Some(line) => Value::string(line),
-                        None => Value::null(),
-                    };
+                    // Reading a line blocks, so it runs where the host says
+                    // blocking work goes — and the machine waits for the value
+                    // (`HostCtx::blocking`). The program is unaware: the
+                    // compiler put an `Await` after every command.
+                    let console = console.clone();
+
+                    let work = Box::new(move || {
+                        let line = console
+                            .borrow_mut()
+                            .map_err(VmError::from)?
+                            .read_line()
+                            .map_err(io_error)?;
+
+                        Ok(match line {
+                            Some(line) => Value::string(line),
+                            None => Value::null(),
+                        })
+                    });
+
+                    let value = host
+                        .blocking(work)
+                        .ok_or_else(|| host_error("this execution cannot wait for a value"))?;
 
                     stack.store(out, value).map_err(VmError::from)?;
                     Ok(())
-                },
-            ),
+                }),
         );
     }
 }

@@ -25,6 +25,7 @@ fn point_add(
     addr: Address,
     _: usize,
     out: Output,
+    _: &dyn hola_bytecode::host::HostCtx,
 ) -> Result<(), hola_vm::VmError> {
     let a = stack.at(addr).clone();
     let b = stack.at(Address::new(addr.offset() + 1)).clone();

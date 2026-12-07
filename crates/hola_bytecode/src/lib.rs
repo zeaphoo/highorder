@@ -22,6 +22,7 @@
 //! | [`stack`] | the value stack, partitioned into call frames |
 //! | [`error`] | `VmError`/`VmErrorKind` |
 //! | [`handler`] | native functions + `RuntimeContext` |
+//! | [`host`] | `HostCtx`, the capabilities a native function is given |
 //! | [`shared`] | shared ownership with checked borrowing |
 //! | [`dismantle`] | taking a graph of values apart without recursing |
 //! | [`depth`] | bounds on how deeply values and executions may nest |
@@ -32,6 +33,7 @@ pub mod depth;
 pub mod dismantle;
 pub mod error;
 pub mod handler;
+pub mod host;
 pub mod inst;
 pub mod panic;
 pub mod protocol_impl;

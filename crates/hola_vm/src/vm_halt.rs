@@ -17,6 +17,13 @@ pub enum VmHalt {
     Exited(Option<Address>),
     /// The machine ran out of execution budget.
     Limited,
+    /// The machine was asked to stop (`Vm::cancel`).
+    ///
+    /// This is a different outcome from [`VmHalt::Limited`] even though both
+    /// stop the machine: a budget is deterministic and a cancellation is not,
+    /// and a host reports them differently (a warning per page vs a request
+    /// which went away).
+    Cancelled,
     /// The machine yielded a value, and the given output is where the value a
     /// resume supplies will be stored.
     Yielded(Value, Output),

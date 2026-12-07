@@ -64,6 +64,25 @@ pub fn compile_root(root: &AstRoot) -> Result<CompiledFile, CompileError> {
 impl CompiledFile {
     /// Select the program to run. `requested` is `--program`, if provided.
     pub fn select(&self, requested: Option<&str>) -> Result<&CompiledProgram, CompileError> {
+        let index = self.select_index(requested)?;
+        Ok(&self.programs[index])
+    }
+
+    /// Select the program to run, taking ownership of it.
+    ///
+    /// Used when an app is assembled once and every execution borrows it
+    /// (`highorder_core::App`), so the bytecode is moved rather than copied.
+    pub fn into_selected(
+        mut self,
+        requested: Option<&str>,
+    ) -> Result<CompiledProgram, CompileError> {
+        let index = self.select_index(requested)?;
+        Ok(self.programs.remove(index))
+    }
+
+    /// The index the selection rules pick, which both selectors share so the
+    /// borrowed and the owned form can never disagree.
+    fn select_index(&self, requested: Option<&str>) -> Result<usize, CompileError> {
         if self.programs.is_empty() {
             return Err(CompileError::new(
                 "no Program entry found; use `highorder serve` for Page-based apps",
@@ -74,16 +93,14 @@ impl CompiledFile {
             let program = &self.programs[0];
 
             return match (requested, program.name.as_deref()) {
-                (Some(requested), Some(name)) if requested == name => Ok(program),
-                (Some(requested), Some(name)) => {
-                    Err(CompileError::new(format!(
-                        "program `{requested}` not found; available: {name}"
-                    )))
-                }
+                (Some(requested), Some(name)) if requested == name => Ok(0),
+                (Some(requested), Some(name)) => Err(CompileError::new(format!(
+                    "program `{requested}` not found; available: {name}"
+                ))),
                 (Some(requested), None) => Err(CompileError::new(format!(
                     "this file has a single unnamed Program; run without `--program` (requested `{requested}`)"
                 ))),
-                (None, _) => Ok(program),
+                (None, _) => Ok(0),
             };
         }
 
@@ -102,7 +119,7 @@ impl CompiledFile {
 
         self.programs
             .iter()
-            .find(|program| program.name.as_deref() == Some(requested))
+            .position(|program| program.name.as_deref() == Some(requested))
             .ok_or_else(|| {
                 CompileError::new(format!(
                     "program `{requested}` not found; available: {available}"
@@ -132,3 +149,66 @@ impl fmt::Display for CompileError {
 }
 
 impl std::error::Error for CompileError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hola_bytecode::unit::Unit;
+
+    /// A file with one empty unit per name; selection only reads the names.
+    fn file(names: &[Option<&str>]) -> CompiledFile {
+        CompiledFile {
+            programs: names
+                .iter()
+                .map(|name| CompiledProgram {
+                    name: name.map(str::to_owned),
+                    unit: Unit::new(),
+                })
+                .collect(),
+            warnings: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_owned_selector_picks_the_same_program_as_the_borrowed_one() {
+        let borrowed = file(&[Some("hello"), Some("bye")])
+            .select(Some("bye"))
+            .expect("select")
+            .name
+            .clone();
+
+        let owned = file(&[Some("hello"), Some("bye")])
+            .into_selected(Some("bye"))
+            .expect("into_selected")
+            .name;
+
+        assert_eq!(borrowed, owned);
+        assert_eq!(owned.as_deref(), Some("bye"));
+    }
+
+    #[test]
+    fn the_owned_selector_reports_the_same_errors() {
+        let borrowed = file(&[Some("hello"), Some("bye")])
+            .select(Some("nope"))
+            .expect_err("unknown program")
+            .message;
+
+        let owned = file(&[Some("hello"), Some("bye")])
+            .into_selected(Some("nope"))
+            .expect_err("unknown program")
+            .message;
+
+        assert_eq!(borrowed, owned);
+    }
+
+    #[test]
+    fn the_owned_selector_keeps_the_single_unnamed_rules() {
+        assert!(file(&[None]).into_selected(None).is_ok());
+
+        let error = file(&[None])
+            .into_selected(Some("hello"))
+            .expect_err("a single unnamed program cannot be selected by name");
+
+        assert!(error.message.contains("unnamed"), "{}", error.message);
+    }
+}

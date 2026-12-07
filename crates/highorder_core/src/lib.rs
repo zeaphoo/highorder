@@ -4,11 +4,15 @@
 //! the `run` pipeline. Command line front-ends (see the `highorder` crate) are
 //! thin wrappers around this crate.
 
+pub mod app;
 pub mod config;
+pub mod execute;
 pub mod router;
 pub mod run;
 pub mod server;
 
+pub use app::{App, AppError};
+pub use execute::{execute, ExecError, Limits};
 pub use config::ServerConfig;
 pub use router::router;
 pub use run::{run_file, run_file_with_console, RunError, RunOptions};

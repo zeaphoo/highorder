@@ -38,6 +38,9 @@ impl Generator {
             VmOutcome::Limited => Err(VmError::new(VmErrorKind::Halted {
                 halt: HaltedInfo::Limited,
             })),
+            VmOutcome::Cancelled => Err(VmError::new(VmErrorKind::Halted {
+                halt: HaltedInfo::Cancelled,
+            })),
         }
     }
 
@@ -60,6 +63,17 @@ impl Generator {
             VmOutcome::Limited => Err(VmError::new(VmErrorKind::Halted {
                 halt: HaltedInfo::Limited,
             })),
+            VmOutcome::Cancelled => Err(VmError::new(VmErrorKind::Halted {
+                halt: HaltedInfo::Cancelled,
+            })),
+        }
+    }
+
+    /// Replace the instruction budget of the machine it drives; see
+    /// [`Stream::set_budget`](crate::Stream::set_budget).
+    pub fn set_budget(&mut self, limit: usize) {
+        if let Some(execution) = self.execution.as_mut() {
+            execution.vm_mut().set_budget(limit);
         }
     }
 

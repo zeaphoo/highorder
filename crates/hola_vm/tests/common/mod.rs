@@ -612,7 +612,8 @@ pub fn run_budgeted(
     name: &str,
     args: Vec<Value>,
 ) -> Result<Value, VmError> {
-    hola_vm::budget::with(budget, || run_named(unit, name, args))
+    let mut vm = Vm::new(Arc::new(RuntimeContext::new()), Arc::new(unit)).with_budget(budget);
+    vm.execute([name], args)
 }
 
 /// Poll a future to completion.

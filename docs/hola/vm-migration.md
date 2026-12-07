@@ -23,11 +23,19 @@
 | P6-b Miri（197 个用例零 UB）+ `scripts/miri.sh` + CI | ✅ |
 | P6-c 属性测试（8 个属性）+ criterion 基准（7 个用例，基线已建） | ✅ |
 | P7 值语义：容器相等/对象键序/IEEE 754 + `try_equal`；`depth.rs` 的两个上限（值遍历 64、执行嵌套 32）；`in` 走机器相等 | ✅ |
+| **P8 Send 化 + 去 TLS + `HostCtx` + 取消 + driver** | ⬜ **下一轮** |
+
+> **下一轮做什么**：只做 P8（下方 §P8）。它不新增语言能力，只把 VM 从“可嵌入的
+> 同步解释器”改成“tokio 任务的执行引擎”——`Send`、零 TLS、预算/取消属于执行、
+> 一处 async driver。依据：`vm-architecture.md` §0。P8 完成前不要开新的语言特性。
 
 实现期间确认的细节（与本文的差异都已回写 `vm-architecture.md` 或代码注释）：
 
-- `Shared` 用 `Rc<RefCell>`（`!Send`），对外语义与 rune 的守卫一致；切到原子版是
-  `shared.rs` 的局部改动。
+- `Shared` 用 `Rc<RefCell>`（`!Send`），对外语义与 rune 的守卫一致。
+  **此决定已被 P8.1 推翻**：宿主是 tokio 多线程 runtime，`Value` 必须 `Send`
+  （见 `vm-architecture.md` §0）。注意它**不是** `shared.rs` 的局部替换——
+  `AnyObj` 存的是 `Shared<dyn Any>`，`Ref<'_, T>` 守卫要跟着锁一起改，
+  具体形状（已验证可在 stable 上无 `unsafe` 实现）见 **R14**。
 - `Stack::at` 越界返回 `Value::empty()`，需要一个 `static`；用 `AssertSync` 包装
   （rune 同款），`Value` 变成 `Sync` 后删除。
 - `AnyObj` 无宏：`AnyObj::new::<T>` 要求 `T: Dismantle`，自动安装析构钩子；
@@ -49,6 +57,7 @@ P1 期间确认的新增偏离（已回写 `vm-architecture.md` §6）：
 - `VmHalt` 先只有 `Exited`/`Limited`，P5 再加 `Yielded`/`Awaited`/`VmCall`。
 - `Stack::store`（宿主、就地覆盖）与 `Stack::store_with`（VM、经 worklist）分开。
 - `FunctionHandler::with_state`：无宏条件下让宿主状态（console）可被 handler 访问。
+  **P8.2/P8.7 移除**：改为 `HostCtx` 参数（能力），注册时只捕获进程级依赖。
 - 编译器为每个函数补 `Allocate` 前导（帧大小在编译完才知道，用 patch 回填）。
 
 P2 完成情况：
@@ -271,18 +280,51 @@ P5 新增偏离（已回写 `vm-architecture.md` §6）：
 - 基准：`benches/{fib,loop,object}.rs`，记录 P1/P3/P5 前后数据。
 - 一致性：`docs/hola/expressions.md` §5 语义表逐条对应一个测试。
 
+## P8 Send 化、去 TLS、宿主能力接口（下一轮）
+
+> 依据 `vm-architecture.md` §0（运行时模型）。这一轮**不新增语言能力**，只把 VM
+> 从“可嵌入的同步解释器”改成“tokio 任务的执行引擎”。
+> 前置约束：P8.1–P8.3 完成后才能落 P8.9（driver），否则 future 拿不到 `Send`。
+
+| # | 任务 | 文件 | 验收 |
+|---|---|---|---|
+| **P8.0** ✅ | `Shared` 路线：**(b) 安全 Rust** 已实现（`Arc<RwLock>` + 投影守卫，`parking_lot`），数据见 R14 | `hola_bytecode/src/{shared,any_obj}.rs` | 公开 API 与今天一致；`Value` 仍 `!Send`（`dyn Any` 未加 `Send` 界）——这正是 P8.1/P8.2 要接的后半段；`cargo test --workspace` 全绿；bench 数据见 R14 |
+| **P8.1** ✅ | `Shared<T> = Arc<RwLock<T>>`（`parking_lot`）+ 投影守卫 `Ref`/`Mut`；擦除类型改为 `dyn Any + Send + Sync`；`AnyObj::new`/`Value::with_type_info` 加 `Send + Sync` 界 | `hola_bytecode/src/{shared,any_obj,value/mod}.rs` | `const _: () = assert_send::<Value>()` 编进库里；借用冲突仍报 `AccessError`；`cargo test` 全绿（85 个 bytecode 用例含 5 个新并发用例） |
+| **P8.2** ✅ | `Globals` = `Shared<Vec<Value>>`；`Call::Stateful` = `Arc<dyn Fn + Send + Sync>`；`FunctionHandler::with_state` 从 `Rc<RefCell<S>>` 改成 `Shared<S>`（`S: Send + Sync`）；`ConsoleHost` 同步跟进 | `hola_vm/src/globals.rs`、`hola_bytecode/src/handler.rs`、`hola_system/src/host.rs` | `assert_send_sync::<RuntimeContext>()`/`<Globals>()` 编进库里；`hola_system`/`highorder_core` 的用例改用 `Shared` |
+| **P8.3** ✅ | `Future::from_host` 要求 `Send`，host future 包一层 `Mutex` 使 `Future: Sync`；`VmDiagnostics: Send`（诊断器的借用要跟着执行跨线程）；`Vm`/`VmExecution`/`Stream`/`Generator`/`Select` 断言 `Send` | `hola_vm/src/{future,vm_diagnostics,lib}.rs` | `tokio::spawn` 里跑完整一次执行的多线程用例（`highorder_core::app`）；bench 与 P8.0 持平：`object` 2.467ms / `iter` 28.9µs / `arith` 1.370ms |
+| **P8.4** ✅ | `Budget` 变成 `Arc<AtomicUsize>` 句柄放进 `Vm`：`with_budget`/`budget`/`set_budget`；`spawn_vm` **克隆同一句柄**（嵌套机器不能绕过配额）；`Stream`/`Generator`/`Future` 加 `set_budget`；删 `budget.rs` 的 TLS | `hola_vm/src/{vm,budget,stream,generator,future}.rs` | 预算随 `VmExecution` 跨 `await` 保持；嵌套机器共享配额；bench 不变（`arith` 1.366ms）；测试改 `with_budget`/`set_budget` |
+| **P8.5** ✅ | 值遍历去 TLS：`Displayer{value,depth}` 承担 `Display`，`Value::try_equal_at`/容器 `try_equal_at` 承担比较；删 `VALUE_DEPTH`/`enter_value`/`value_depth` | `hola_bytecode/src/value/{mod,vec,tuple,object,opt}.rs`、`depth.rs` | 64 层内可比、第 65 层报 `MaxValueDepth`（属性测试覆盖）；格式化在第 65 层读作 `…` 且括号仍闭合 |
+| **P8.6** ✅ | 删 `EXECUTION_DEPTH`/`enter_execution`/`MaxExecutionDepth`；跨 unit 的 `Function` 值报 `VmErrorKind::ForeignFunction`（慢路径不再建嵌套机器）；`depth.rs` 只剩 `MAX_VALUE_DEPTH` | `hola_vm/src/function.rs`、`hola_bytecode/src/{depth,error}.rs` | `rg thread_local crates` **为空**；`vm_p4` 的跨机用例改成断言报错；两个「执行深度归零」的旧用例被删/改写（属性已由构造保证） |
+| **P8.7** ✅ | `HostCtx`（`global_get`/`global_set`/`consume`/`is_cancelled`，全 `&self`）+ `DetachedHost`；`FunctionHandler::call` 末尾加 `&dyn HostCtx`；`Vm` 侧用 `VmHost`（按字段拆分借用）+ 唯一入口 `call_handler_at`；顺带把 `CancelFlag`（`Arc<AtomicBool>`）放进 `Vm` | `hola_bytecode/src/{host,handler}.rs`、`hola_vm/src/{vm,cancel}.rs`、`hola_system/src/host.rs` | `vm_p1::a_handler_reaches_only_the_capabilities_it_is_given`：声明过的槽可读写、未声明不可达、`consume` 能扣且会拒、取消标志可见；`hola_system` 仍不依赖 `hola_vm` |
+| **P8.8** ✅ | `VmHalt::Cancelled` + `HaltedInfo::Cancelled` + `VmOutcome::Cancelled`；run loop 与预算同一检查点看 `Vm.cancel`；`Vm::complete`/`Stream`/`Generator`/`VmExecution::complete` 全部接上 | `hola_vm/src/{vm,vm_halt,vm_execution,stream,generator}.rs`、`hola_bytecode/src/error.rs` | `vm_p1::a_cancelled_machine_stops_and_says_so`：`Vm::call` 报 `Halted{Cancelled}`、驱动看到 `VmOutcome::Cancelled`、未取消的机器照常跑完；`Cancelled` 与 `Limited` 是两个错误 |
+| **P8.9** ✅ | 唯一 async driver：`highorder_core::execute(Arc<App>, CancelFlag, Limits)`（**只驱动一个执行**），把 `Awaited` 的 `.await` 循环收敛成一处；`ExecError::{Vm,Budget,Cancelled,Unsupported}` | `crates/highorder_core/src/execute.rs` | 多线程 tokio 用例覆盖：正常跑完、预算为 0 报 `Budget`、预置取消报 `Cancelled`、另一线程置位也能被看到；`cargo tree -p hola_vm \| grep tokio` **为零** |
+| **P8.10** ✅ | 方案 A 落地：命令 `Call` 后编译器固定插一条 `Kind::Await`（写回同一槽）；VM 的 `op_await` 改成「**按需等待**」——非 `Future` 原样写回，是 `Future` 才挂起/拼接 | `hola_compiler/src/compiler.rs`、`hola_vm/src/vm.rs` | 编译器用例断言 `Call` 之后是 `Await` 且 `addr`/`out` 同一槽；VM 用例断言非 Future 透传；**端到端**：一个返回 `Future` 的 `Fake` 命令经 `into:` 写入 `locals`，`ConsoleOut` 打出 `async!` |
+| **P8.11** ✅ | `HostCtx` 加两个能力：`future(HostFuture)`（构造可等待的值）与 `blocking(BlockingWork)`（把阻塞工作交给执行器）；`BlockingExecutor` trait 由驱动安装（`Vm::with_blocking`）；`highorder_core::TokioBlocking` 用 `spawn_blocking` 实现；`ConsoleInput` 改成返回一个在阻塞池上读行的 `Future`，`ConsoleOut` 保持同步。`FunctionHandler::with_shared` 让 handler 直接捕获 `Shared<C>` 交给 future | `hola_bytecode/src/{host,handler}.rs`、`hola_vm/src/{vm,future}.rs`、`hola_system/src/host.rs`、`highorder_core/src/execute.rs` | `worker_threads = 1` 下：一个 `host.blocking(100ms)` 的命令执行期间，另一个 ticker 任务**仍在跑**（证明工作离开了 worker）；`run_file`/`run_file_with_console` 改成 async 走真实 driver；`examples/echo.hola` 端到端仍正确 |
+| P8.12 | 批量并发命令的接口形状（名字待定，如 `Fetch { sources: [...] }`）：handler 内部 `join_all`，对外返回**一个** `Future` | `hola_system/src/*`、`docs/hola/io-objects.md` | 5 个源并行取数只需**一次**等待；限流/超时在 handler 里；编译器**不产出** `Inst::Select` |
+| P8.13 | `Vm` 池化：复用 `Vm::clear()` + `Stack` 容量，每请求不重新分配 | `crates/highorder_core/src/{execute,pool}.rs` | 冷启动与复用路径的基准对比；池满时降级为新建 |
+
+**P8 完成判据**：`rg thread_local` 为零；`static_assert(Vm: Send, Value: Send,
+RuntimeContext: Send + Sync)`；一个请求可以在 `tokio::spawn` 里跑完并支持中途取消；
+`hola_vm` 的依赖表里没有 tokio/futures-util。
 ## 风险与待决策
 
 | # | 风险/决策 | 影响 | 建议 |
 |---|---|---|---|
-| R1 | `Value` 的 `Send/Sync`：rune 是 `!Send` + `VmSendExecution` | P5 的 `Future` 能否跨线程；wasm 侧是否需要 | 先照 rune 走 `!Send`，需要时再加 `VmSendExecution` 包装 |
+| R1 | `Value` 的 `Send/Sync` | 整个执行能否进 `tokio::spawn` | ✅ **已决策：必须 `Send`**（P8.1–P8.3），不做 `VmSendExecution` |
 | R2 | `Object` key 用 `String` 还是 `Hash` | 性能 vs JSON/UI 友好 | `String` + `StaticString` 去重；热点后加 intern |
 | R3 | `Unit` 是否 `serde` | 浏览器端预编译字节码 | `Inst`/`Logic` 全部 `#[derive(Serialize)]` 代价低，先加 |
 | R4 | 整数 `/` 的 HOLA 语义（int/int → float）与 rune（int/int → int）冲突 | 编译器是否插 `As` | **VM 保持 rune 语义**，编译器把 `/` 降成 `Div` + `As{float}` |
 | R5 | `null` 传播由编译器 lowering（`JumpIfNull`×N）还是 VM 特判 | 指令数 vs 纯度 | 编译器 lowering，VM 保持 rune 纯语义 |
 | R6 | 旧 `OpCode` legacy 层保留多久 | 维护成本 | P3 结束删（P0.7 起就只给旧测试用） |
-| R7 | `budget` 在 wasm 下 thread-local 是否可用 | 无原子操作环境 | 单线程 wasm 用 `Cell` 即可；原生用 `Cell` |
+| R7 | `budget` 的实现方式 | 无原子操作环境 | ✅ **已决策：TLS 删除，预算进 `Vm.budget`**（rune 的 `Cell` 方案作废） |
 | R8 | 字符串 `len`/切片按字节还是字符 | HOLA 规范未定 | 统一按 `char`（`Vec<char>` 语义），`ByteLen` 另设方法 |
+| R9 | `HostCtx` 里 `globals` 用槽位还是 `&Globals` | 槽位需把命令的 `into` 编译成槽位立即数 vs 把 `Globals` 搬进契约层 | 先槽位（契约层保持无执行类型）；命令槽位由编译器给出 |
+| R10 | 取消时已经发生的副作用 | 外部语义（原子/幂等/补偿） | VM 只保证“下一个检查点停下”，语义写进对象文档 |
+| R11 | `Foreach` 是编译器 lowering 还是宿主解释 | 后者需 `HostCtx` 回调脚本，且引入逐元素重入 | ✅ **按 `IterNext` lowering 进 unit**（偏离 #15）；宿主只提供数据源 |
+| R12 | 值遍历去 TLS 的代价 | `Display` 需 `Displayer` 打包器 | ✅ 可接受（只改两个私有函数，公共 API 不变） |
+| **R15** | `Function::call` 仍是宿主入口，机器里没有环境能判断「我是不是被 handler 叫起来的」 | 若 handler 拿到函数值并回调，会重新出现无界的原生帧嵌套 | 约定 + 能力收窄：P8.7 的 `HostCtx` **不暴露**「起机器」的能力；我们自己的模块不回调脚本。若将来要放开，就在 `HostCtx` 上带 `depth` 并复检 |
+| R13 | 是否做纤维/多任务 VM（一台 `Vm` 内 N 条共享堆的执行流） | 能做，但要拆 `Vm` 状态、共享 `Globals` 与借用守卫相冲、`locals` 变为调度相关 | ❌ **不做**：并发由系统命令的一个 `Future` 提供；扣掉 `spawn`/task/抢占调度（`vm-architecture.md` §7） |
+| **R14** | `Value` 如何做到 `Send`（P8.1 的真实成本） | 整个执行能否进 `tokio::spawn`；也决定 P8.2/P8.3 的全部后续改动 | **已做原型验证（stable 1.97），不是「局部替换」。**三条路线：<br>**(b) 安全 Rust（已实现并测过）**：`Shared<T> = Arc<RwLock<T>>`；unsizing 可用；`Ref<'_, T>`/`Mut<'_, T>` 改成持有锁守卫的打包器、在 `Deref` 里 downcast（`MappedRwLockReadGuard` 虽仍 unstable，但不需要它）→ **零 `unsafe`**，且 `Ref`/`Mut` 因此 `!Send`，把「守卫不能跨 await」变成编译期错误。<br>**实测代价**（同一台机器相邻两次 `cargo bench`，基线 = `RefCell`）：<br>`object/read-write` 2.197ms → 2.457ms（**+11.8%**，`std::sync::RwLock` 是 +27%）；<br>`iter/list-100` 24.83µs → 28.38µs（**+14.3%**，`std` 是 +20.6%）；<br>`index` +4.5%、`string` +1.6%、`call` 0%、`arith` −0.7%。<br>即：**借用密集路径 +12~15%，纯算术零成本**，锁选 `parking_lot`（`std` 慢一倍）。<br>**未命中的风险**：`try_read` 在「有写者排队」时可能直接失败（写者优先，平台相关）——已加跨线程用例观察，目前未复现。<br>**(a) rune 式**：`UnsafeCell<T>` + 原子借用状态位 + 手写守卫，性能与今天持平，但需约 200 行 `unsafe` + Miri 审计，与 §6 #21「不用 unsafe」相冲。<br>**(c) 不改**：保持 `!Send`，服务端「VM 线程 + channel」，请求跨线程搬运 |
 
 ## 里程碑检查点
 
@@ -290,4 +332,7 @@ P5 新增偏离（已回写 `vm-architecture.md` §6）：
 - **M1**（P1 完成）：`hola` 语言能跑函数/递归，编译器与 VM 全部走新路径。
 - **M2**（P3 完成）：VM 内无硬编码类型分派，宿主可注册任意对象。
 - **M3**（P5 完成）：async/stream/generator/select 在 VM 层可用，语言层接入
-  方案（`vm-async.md` §4）定稿。
+  方案已定：`vm-async.md` §3 定稿（A + 默认串行 + 显式 `Select`）。
+- **M4**（P8 完成）：VM 可进 tokio 任务（`Send`、零 TLS、可取消、预算随执行），
+  之后才提语言层的新能力。并发形态已定：**一个命令 = 一个 `Future`**，
+  每请求一个 task、各自一台 `Vm`；不做纤维/`spawn`/抢占调度。

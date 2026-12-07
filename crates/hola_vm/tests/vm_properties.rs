@@ -387,11 +387,6 @@ fn nesting_is_bounded_exactly_at_the_documented_depth() {
             a.try_equal(&b).is_ok_and(|equal| equal),
             "nesting {levels} levels compares equal"
         );
-        assert_eq!(
-            hola_bytecode::depth::value_depth(),
-            0,
-            "balanced at {levels}"
-        );
     }
 
     let past = hola_bytecode::depth::MAX_VALUE_DEPTH + 1;
@@ -400,10 +395,5 @@ fn nesting_is_bounded_exactly_at_the_documented_depth() {
     assert!(
         a.try_equal(&b).is_err(),
         "one level past the bound reports the bound"
-    );
-    assert_eq!(
-        hola_bytecode::depth::value_depth(),
-        0,
-        "balanced after failing"
     );
 }

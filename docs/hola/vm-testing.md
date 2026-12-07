@@ -85,7 +85,7 @@ context/预算/异步时用 `run_in`/`run_budgeted`/`run_as_future`。
 | 值相等（容器内容、对象键序、IEEE 754） | `vm_values.rs::containers_compare_by_content` / `objects_compare_by_key_and_value_whatever_the_order` / `floats_follow_ieee_754` |
 | 值遍历深度上限（`MaxValueDepth`） | `vm_values.rs::a_deeply_nested_value_reports_the_depth_bound` / `the_machine_reports_the_depth_bound_when_comparing` |
 | 格式化深度上限（读到 `…`） | `vm_values.rs::formatting_a_deeply_nested_value_stops_at_the_bound` |
-| 执行嵌套上限（`MaxExecutionDepth`） | `vm_values.rs::nested_host_calls_report_the_execution_bound` |
+| 跨 unit 的函数值（`ForeignFunction`） | `vm_p4.rs::a_function_from_another_unit_is_reported` |
 | `in` 走机器相等（宿主可覆盖 `PARTIAL_EQ`） | `vm_values.rs::membership_uses_the_machine_equality` |
 | `JumpIfNull`、`Not`、`Neg`、真值 | `null_checks_negation_and_truthiness` |
 | `CallOffset`（已知偏移、回填） | `calling_a_known_offset_skips_the_lookup` |

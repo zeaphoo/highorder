@@ -71,7 +71,7 @@ fn try_reraises_a_panic_value() {
     let mut context = hola_bytecode::handler::RuntimeContext::new();
     context.function(
         ["host.panic"],
-        hola_bytecode::handler::FunctionHandler::new("host.panic", 0, |stack, _, _, out| {
+        hola_bytecode::handler::FunctionHandler::new("host.panic", 0, |stack, _, _, out, _host| {
             let value = Value::any(AnyObj::new(Panic::from_reason(PanicReason::Unreachable)));
             stack
                 .store(out, value)
@@ -215,7 +215,7 @@ fn errors_inside_hosts_are_unwound_the_same_way() {
     let mut context = hola_bytecode::handler::RuntimeContext::new();
     context.function(
         ["fail"],
-        hola_bytecode::handler::FunctionHandler::new("fail", 0, |_, _, _, _| {
+        hola_bytecode::handler::FunctionHandler::new("fail", 0, |_, _, _, _, _| {
             Err(hola_bytecode::error::VmError::host("host said no"))
         }),
     );

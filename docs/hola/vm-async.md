@@ -1,8 +1,9 @@
 # Hola VM 的 async / stream / generator / select
 
-> **状态（P5 已完成）**：本文 §1 的组件与 §2 的三种来源都已实现并有测试
-> （`crates/hola_vm/tests/vm_p5.rs`）；§3 的语言层接入（A/B/C）仍未定稿，
-> 这是唯一剩下的 async 议题。实现细节见 `vm-migration.md` 的 P5 一节。
+> **状态（P5 已完成，§3 已定稿）**：本文 §1 的组件与 §2 的三种来源都已实现并有
+> 测试（`crates/hola_vm/tests/vm_p5.rs`）。§3 的语言层接入**已定：方案 A；
+> 并发一律由系统命令的一个 `Future` 表达（无 `spawn`/fiber/`Select` 语法）**，
+> 见下方「§3 定稿」。实现细节见 `vm-migration.md` 的 P5 与 P8 两节。
 
 > 前提：**VM 与字节码层完整支持 rune 的异步机制**，但 HOLA 语言层不会出现
 > `async`/`await`/`yield` 关键字。本文说明两件事：
@@ -77,8 +78,57 @@ VM 侧三种方案完全相同，区别只在**编译器在哪儿插 `Inst::Awai
 - 不插 await；任何算子/索引/协议遇到 `Future` 值就“消耗即等待”。
 - 等价于 A 但插点分散在几十个算子里，错误位置更差，不推荐。
 
-**建议**：VM 先按 rune 全量落地；语言层用 A 作为默认，把 B 的 `For`/`Foreach`
-对象用于**并行/多路（select）**场景。A 与 B 可共存（A 管单个等待，B 管组合）。
+**建议**：VM 先按 rune 全量落地；语言层用 A 作为默认。B 里的 `For`/`Foreach`
+不再承担“并行”职责——并行改为**一个系统命令内部的 `join`**（见下）。
+
+### §3 定稿（P8 起执行）
+
+**方案 A 是唯一入口**，并配三条硬规则：
+
+1. **编译器在每个命令 `Call` 后固定插一条 `Await`**（不按被调方区分——语言层
+   没有 async 标记，任何命令都可能返回未就绪的值）。VM 侧 `op_await` 是
+   **「按需等待」**：非 `Future` 原样写回、`Future` 才挂起或 splice。
+   代价是每条命令多一条指令（同步命令上是一次 `store`），换来零语法负担。
+2. **一次 `run()` 内严格串行**：`await` 只让出，不并发。**driver 层禁止用
+   `join!`/`select!` 偷偷并发**，否则 `design.md` §3 的「按对象子节点顺序执行」
+   就不成立了。
+3. **并发不是语言概念，而是系统命令的内部实现**：语言层没有 `spawn`/`task`/
+   `Race` 语法，编译器**不产出** `Inst::Select`。要并行做事就写一个命令
+   （如 `Fetch { sources: [...] }`），它的 handler 里 `join_all`，对外返回
+   **一个** `Future` —— VM 只等一次，`locals` 的可见性不变。
+   `Select`/`Inst::Select`/`Awaited::Select` **保留为 VM 能力**（已实现、有测试），
+   但当前没有语言层消费者；若长期无人使用可删（见 §6 A8）。
+
+### 并发去哪了：一个命令 = 一个 Future
+
+| 写法 | 语言层看到的 | 实际发生 |
+|---|---|---|
+| `HttpGet { url: ... }` × 5，逐个写 | 5 次等待 | 串行，延迟相加 |
+| `Fetch { sources: [ ... ] }` | **1** 次等待 | handler 内部 `join_all`，5 个请求并行 |
+
+好处是两件事同时成立：**文档顺序仍是执行顺序**（`design.md` §3 不变），
+**并发度是系统模块可调的实现细节**（限流、重试、超时都在 handler 里，与 VM 无关）。
+
+> **不做的反例**：把 `Parallel { ... }`/`Race { ... }` 对象 lowering 成
+> `Inst::Select`。那会把并发变成语言语义，重新引入「两条流同时写 `locals`」
+> 与「结果依赖调度顺序」的问题（`vm-architecture.md` §6 #31）。
+
+配套契约（与 `vm-architecture.md` §0 一致）：
+
+```rust
+// highorder_core::execute —— 全项目唯一的 async driver（P8.9 已落地）
+pub async fn execute(app: Arc<App>, cancel: CancelFlag, limits: Limits) -> Result<Value, ExecError>
+//   内部：VmExecution::resume().await —— resume 自己就是那个
+//   run() → Awaited → .await → run() 的循环
+//   Exited → 值；Limited → ExecError::Budget；Cancelled → ExecError::Cancelled
+```
+
+- **预算不包在 driver 外面**：它是 `Vm.budget` 字段，随 `VmExecution` 跨
+  `await` 存活。任何「`budget::with(n, || async { … })`」的写法都是 bug。
+- **取消**：外部（axum 断连 / `timeout` / 关停）通过 `Vm.cancel` 置位；
+  指令循环与原生循环在同一个检查点看到它，返回 `VmHalt::Cancelled`。
+- **阻塞命令不能占 worker**：`ConsoleInput`/文件/同步 DB 驱动必须在 `hola_system`
+  里用 `spawn_blocking` 或 async 版本，返回一个 `Future` 值。
 
 ### `yield` 的语法制面
 
@@ -88,23 +138,26 @@ VM 侧三种方案完全相同，区别只在**编译器在哪儿插 `Inst::Awai
 - 是否允许用户写惰性序列、以及 `yield` 用什么对象表达，**属于语言设计议题**，
   与 VM 无关，可后议。
 
-### `select` 的来源
+### `select` 的来源（VM 能力，当前无语言层消费者）
 
-- `Inst::Select` 需要栈上已备好 futures 数组；由 `Select { futures: [...] }`
-  对象或宿主函数（`task.race`）产生。
-- HOLA 更自然的形态是对象：`Race { tasks: [...] }` / `Any { ... }`；VM 侧照抄
-  `Select` + `SelectFuture`，谁完成就把对应下标写回（`Inst::Select` 的
-
-  `(usize, Value)` 结果 → 用于跳转/取值）。
+- `Inst::Select` 需要栈上已备好 futures 数组。**语言层不产出它**（§3 定稿）；
+  保留给未来的宿主能力（例如一个系统命令需要“先完成者胜”时，可自行在
+  handler 里做，或用 `Select` 值）。
+- 语义仍按 rune：谁完成就把对应下标写回（`Inst::Select` 的 `(usize, Value)`
+  结果 → 用于跳转/取值），第一个完成者胜。
+- 若长期无人使用，可连同 `Select`/`Awaited::Select` 一起删（§6 A8）。
 
 ## 4. 三种驱动方式
 
 | 宿主 | API | 行为 |
 |---|---|---|
+| **服务端（默认）** | `highorder_core::execute(Arc<App>, CancelFlag, Limits)` | 唯一的 tokio driver；`Awaited` → `.await` → 再 `run()`；把 `Limited`/`Cancelled` 分成两个 `ExecError` |
 | 同步（CLI/测试） | `Vm::complete()` | 遇到 `Awaited` 报 `VmErrorKind::Halted{Awaited}`；纯同步脚本正常跑 |
-| 有 executor 的原生宿主 | `VmExecution::async_complete().await`（先 `push_entry_frame` 启动入口） | 需要 `block_on` 或内置 executor；也可挂 tokio |
-| JS/WASM 宿主 | `VmExecution::resume().poll(cx)` | JS 侧逐次 poll，天然对接 Promise；`VmSendExecution` 视 R1 决定 |
+| WASM / 自定 executor | `VmExecution::resume().poll(cx)` | 逐次 poll；`VmResume` 只实现 `std::future::Future`，`hola_vm` 不依赖 tokio |
 | 流式消费 | `Stream::next()` / `Generator::next()` | 同步拉取；内部 `resume().complete()` |
+
+> `Vm::async_complete()` 保留给测试与嵌入场景；生产路径走第一行的 driver，
+> 因为只有它知道该把取消令牌、租户配额和 trace span 装进哪里。
 
 ## 5. 与现有 HOLA 规范的两处冲突（必须先解决）
 
@@ -119,10 +172,11 @@ VM 侧三种方案完全相同，区别只在**编译器在哪儿插 `Inst::Awai
 
 | # | 问题 | 备选 | 默认倾向 |
 |---|---|---|---|
-| A1 | 语言层消费方式 | A / B / A+B | A + B（`Race`/`Foreach`） |
-| A2 | `Await` 对非 Future 是否透传 | 透传 / 报错 | 透传（方案 A 前提） |
+| A1 | 语言层消费方式 | A / B / A+B | ✅ **A 是唯一入口；B 不再承担并行职责**（§3 定稿） |
+| A2 | `Await` 对非 Future 是否透传 | 透传 / 报错 | ✅ 透传（方案 A 前提） |
 | A3 | 表达式层是否允许副作用 async | 允许只读 / 全禁 / 全允许 | 允许只读 |
 | A4 | 是否需要用户可写 `yield`（惰性序列） | 需要 / 不需要 | 不需要，`Stream` 由 host 提供 |
 | A5 | `select` 的语义：返回首个完成值 / 全部结果 | 首个 / 全部 | 首个（rune 语义） |
-| A6 | WASM 下是否需要 `Send` 的 VM | 需要 / 不需要 | 不需要，单线程 poll |
-| A7 | 取消/超时（rune 无内建） | host 层实现 / VM 内建 | host 层（`Future` 自带 drop 语义） |
+| A6 | WASM 下是否需要 `Send` 的 VM | 需要 / 不需要 | ✅ **需要**：`Vm`/`Value` 一律 `Send`（`vm-architecture.md` §0） |
+| A7 | 取消/超时（rune 无内建） | host 层实现 / VM 内建 | ✅ **VM 内建检查点**：`Vm.cancel` + `VmHalt::Cancelled`（drop 作为兜底） |
+| A8 | 是否需要 fiber / `spawn` / task 句柄 | 需要 / 不需要 | ❌ **不做**：并发由系统命令的一个 `Future` 提供；`Inst::Select` 保留但无语言层消费者 |

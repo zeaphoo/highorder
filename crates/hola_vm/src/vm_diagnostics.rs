@@ -10,7 +10,12 @@ use hola_bytecode::handler::RuntimeContext;
 use hola_core::Hash;
 
 /// Hooks the machine calls while it runs.
-pub trait VmDiagnostics {
+///
+/// `Send` is part of the contract: the driver hands one to a
+/// [`VmResume`](crate::VmResume) which is awaited inside a request task, so the
+/// borrow of the diagnostics has to cross thread boundaries with it
+/// (`docs/hola/vm-architecture.md` §0).
+pub trait VmDiagnostics: Send {
     /// A function was called.
     fn function_used(
         &mut self,

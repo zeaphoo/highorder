@@ -75,7 +75,7 @@ where
 /// A type-erased shared value.
 pub struct AnyObj {
     type_info: TypeInfo,
-    value: Shared<dyn Any>,
+    value: Shared<dyn Any + Send + Sync>,
     dismantle: DismantleFn,
 }
 
@@ -83,7 +83,7 @@ impl AnyObj {
     /// Construct a new type-erased value.
     pub fn new<T>(value: T) -> Self
     where
-        T: 'static + Dismantle,
+        T: Any + Send + Sync + Dismantle,
     {
         Self {
             type_info: TypeInfo::of::<T>(),
@@ -98,7 +98,7 @@ impl AnyObj {
     /// e.g. `["ConsoleOut"]`, instead of the bare Rust type name.
     pub fn with_type_info<T>(type_info: TypeInfo, value: T) -> Self
     where
-        T: 'static + Dismantle,
+        T: Any + Send + Sync + Dismantle,
     {
         Self {
             type_info,
@@ -131,16 +131,14 @@ impl AnyObj {
     pub fn borrow_ref<T: 'static>(&self) -> Result<Ref<'_, T>, AccessError> {
         let value = self.value.borrow()?;
 
-        Ref::filter_map(value, |value| value.downcast_ref::<T>())
-            .map_err(|_| AccessError::type_mismatch(self.type_info.name))
+        Ref::downcast(value).ok_or_else(|| AccessError::type_mismatch(self.type_info.name))
     }
 
     /// Borrow the value as `T` mutably.
     pub fn borrow_mut<T: 'static>(&self) -> Result<Mut<'_, T>, AccessError> {
         let value = self.value.borrow_mut()?;
 
-        Mut::filter_map(value, |value| value.downcast_mut::<T>())
-            .map_err(|_| AccessError::type_mismatch(self.type_info.name))
+        Mut::downcast(value).ok_or_else(|| AccessError::type_mismatch(self.type_info.name))
     }
 
     /// Test if this is the only handle to the value.

@@ -18,6 +18,7 @@ use hola_bytecode::dismantle::Worklist;
 use hola_bytecode::error::{HaltedInfo, TraceFrame, VmError, VmErrorKind};
 use hola_bytecode::handler::FunctionHandler;
 use hola_bytecode::handler::RuntimeContext;
+use hola_bytecode::host::{BlockingExecutor, BlockingWork, HostCtx, HostFuture};
 use hola_bytecode::inst::{Address, Inst, Kind, Output};
 use hola_bytecode::panic::Panic;
 use hola_bytecode::stack::Stack;
@@ -26,7 +27,8 @@ use hola_bytecode::value::{Inline, Object, Opt, Range, Tuple, Value};
 use hola_core::{Hash, Protocol, ToTypeHash, Type};
 
 use crate::awaited::Awaited;
-use crate::budget;
+use crate::budget::Budget;
+use crate::cancel::CancelFlag;
 use crate::format;
 use crate::function::Function;
 use crate::future::Future;
@@ -72,6 +74,9 @@ pub struct Vm {
     call_frames: Vec<CallFrame>,
     globals: Globals,
     worklist: Worklist,
+    budget: Budget,
+    cancel: CancelFlag,
+    blocking: Option<Arc<dyn BlockingExecutor>>,
 }
 
 impl Vm {
@@ -86,6 +91,9 @@ impl Vm {
             stack: Stack::new(),
             call_frames: Vec::new(),
             worklist: Worklist::new(),
+            budget: Budget::unlimited(),
+            cancel: CancelFlag::new(),
+            blocking: None,
         }
     }
 
@@ -106,6 +114,110 @@ impl Vm {
     pub fn with_globals(mut self, globals: Globals) -> Self {
         self.globals = globals;
         self
+    }
+
+    /// Use the given instruction budget.
+    ///
+    /// A budget is per *execution*: pass a clone of the same handle to the
+    /// machines it nests, which is what [`Vm::spawn_vm`] does.
+    #[must_use]
+    pub fn with_budget(mut self, budget: impl Into<Budget>) -> Self {
+        self.budget = budget.into();
+        self
+    }
+
+    /// The instruction budget.
+    #[inline]
+    pub fn budget(&self) -> &Budget {
+        &self.budget
+    }
+
+    /// Replace the limit of the budget.
+    ///
+    /// Used by a driver which reuses a machine, and by the host when it drives
+    /// a stream or a generator of its own.
+    #[inline]
+    pub fn set_budget(&mut self, limit: usize) {
+        self.budget.set(limit);
+    }
+
+    /// Use the given cancellation flag, so a handle outside the machine can ask
+    /// it to stop.
+    #[must_use]
+    pub fn with_cancel(mut self, cancel: CancelFlag) -> Self {
+        self.cancel = cancel;
+        self
+    }
+
+    /// The cancellation flag of this machine.
+    #[inline]
+    pub fn cancel_flag(&self) -> &CancelFlag {
+        &self.cancel
+    }
+
+    /// Use the given blocking executor for work a host must not run on this
+    /// thread (a console read, a synchronous database driver).
+    ///
+    /// The executor belongs to whoever drives the execution, the same way the
+    /// cancellation flag does: the VM does not own a thread pool.
+    #[must_use]
+    pub fn with_blocking(mut self, blocking: Arc<dyn BlockingExecutor>) -> Self {
+        self.blocking = Some(blocking);
+        self
+    }
+
+    /// Ask the machine to stop.
+    ///
+    /// The run loop checks this with the same checkpoint that takes budget, and
+    /// reports [`VmHalt::Cancelled`].
+    #[inline]
+    pub fn cancel(&self) {
+        self.cancel.cancel();
+    }
+
+    /// Split the machine into the stack a handler writes to, and the
+    /// capabilities it reads.
+    ///
+    /// A handler gets both at once, so the borrow has to be taken field by
+    /// field: `&mut self` cannot produce an `&mut Stack` and an `&Self` at the
+    /// same time.
+    #[inline]
+    fn handler_parts(&mut self) -> (&mut Stack, VmHost<'_>) {
+        let Self {
+            stack,
+            globals,
+            budget,
+            cancel,
+            blocking,
+            ..
+        } = self;
+
+        (
+            stack,
+            VmHost {
+                globals,
+                budget,
+                cancel,
+                blocking: blocking.as_ref(),
+            },
+        )
+    }
+
+    /// Call a native handler with the arguments already on the stack.
+    ///
+    /// This is the only place a handler is entered, so it is the only place
+    /// which has to split the borrow between the stack it writes and the
+    /// capabilities it reads.
+    #[inline]
+    pub(crate) fn call_handler_at(
+        &mut self,
+        handler: &FunctionHandler,
+        addr: Address,
+        args: usize,
+        out: Output,
+    ) -> Result<(), VmError> {
+        let (stack, host) = self.handler_parts();
+        handler.call(stack, addr, args, out, &host)
     }
 
     /// The stack.
@@ -320,6 +432,9 @@ impl Vm {
                 None => Value::unit(),
             }),
             VmHalt::Limited => Err(VmError::new(VmErrorKind::BudgetExhausted)),
+            VmHalt::Cancelled => Err(VmError::new(VmErrorKind::Halted {
+                halt: HaltedInfo::Cancelled,
+            })),
             VmHalt::Yielded(..) => Err(VmError::new(VmErrorKind::Halted {
                 halt: HaltedInfo::Yielded,
             })),
@@ -342,8 +457,15 @@ impl Vm {
         diagnostics: &mut Option<&mut dyn VmDiagnostics>,
     ) -> Result<VmHalt, VmError> {
         loop {
-            if !budget::take() {
+            if !self.budget.take() {
                 return Ok(VmHalt::Limited);
+            }
+
+            // The same checkpoint as the budget: a machine which is asking to
+            // stop is reported as `Cancelled`, not as `Limited`, so a host can
+            // tell "this page ran too long" from "the client went away".
+            if self.cancel.is_cancelled() {
+                return Ok(VmHalt::Cancelled);
             }
 
             let ip = self.ip;
@@ -801,20 +923,34 @@ impl Vm {
     /// frame (rune's optimisation), so awaiting an async call costs no nested
     /// machine. Anything else halts with `VmHalt::Awaited` and the driver polls
     /// it.
+    /// `await` a value, or pass it through when it is already a value.
+    ///
+    /// This is the one deliberate HOLA dialect choice in the instruction set
+    /// (`docs/hola/vm-async.md` §3): the language has no `async`/`await`, so the
+    /// compiler puts an `Await` after every command and the instruction means
+    /// **"wait if it is not ready"**. A command which returned a plain value
+    /// costs one instruction and stores it again; a command which returned a
+    /// `Future` suspends here.
     fn op_await(&mut self, addr: Address, out: Output) -> Result<Option<VmHalt>, VmError> {
         let value = self.stack.at(addr).clone();
 
-        let mut future = match value.as_any() {
+        // A scalar, a container, a function — anything which is not a future is
+        // already the answer.
+        let taken = match value.as_any() {
             Some(object) => match object.borrow_mut::<Future>() {
-                Ok(mut future) => match future.take() {
-                    Some(future) => future,
-                    None => {
-                        return Err(VmError::new(VmErrorKind::expected("future", &value)));
-                    }
-                },
-                Err(..) => return Err(VmError::new(VmErrorKind::expected("future", &value))),
+                Ok(mut future) => future.take(),
+                Err(..) => None,
             },
-            None => return Err(VmError::new(VmErrorKind::expected("future", &value))),
+            None => None,
+        };
+
+        let Some(mut future) = taken else {
+            // Not a future, or a `Future` handle which was already taken (there
+            // is nothing to wait for and nothing to pass through — the latter
+            // cannot be told apart from a plain value here, so it passes
+            // through, which is what a program would want anyway).
+            self.store(out, value)?;
+            return Ok(None);
         };
 
         if let Some(nested) = future.take_unstarted_vm() {
@@ -882,8 +1018,11 @@ impl Vm {
     fn spawn_vm(&self, offset: usize, addr: Address, args: usize) -> Result<Vm, VmError> {
         let values = self.stack.slice_at(addr, args)?.to_vec();
 
-        let mut vm =
-            Vm::new(self.context.clone(), self.unit.clone()).with_globals(self.globals.clone());
+        let mut vm = Vm::new(self.context.clone(), self.unit.clone())
+            .with_globals(self.globals.clone())
+            // The machines one execution nests draw from the same permits, so a
+            // program cannot escape the bound by nesting (`budget` module docs).
+            .with_budget(self.budget.clone());
 
         for value in values {
             vm.stack.push(value);
@@ -993,7 +1132,7 @@ impl Vm {
         }
 
         if let Some(handler) = self.context.get(&hash).cloned() {
-            handler.call(self.stack_mut(), addr, args, out)?;
+            self.call_handler_at(&handler, addr, args, out)?;
             return Ok(None);
         }
 
@@ -1480,7 +1619,7 @@ impl Vm {
 
         let out = self.stack.push(Value::empty());
 
-        let result = handler.call(self.stack_mut(), base, 1 + args.len(), out.output());
+        let result = self.call_handler_at(&handler, base, 1 + args.len(), out.output());
         let value = self.stack.at(out).clone();
 
         self.stack.dismantle_to(base, &mut self.worklist);
@@ -1498,5 +1637,59 @@ impl Drop for Vm {
         self.dismantle_clear();
         self.call_frames.clear();
         self.globals = Globals::empty();
+    }
+}
+
+/// The capabilities a handler gets while a machine is running.
+///
+/// This is the whole of what a native function may do to the execution: reach
+/// the global slots, take budget, observe cancellation. It cannot touch the
+/// instruction pointer, the frames or the unit, which is what keeps a buggy
+/// host from corrupting the machine (`docs/hola/io-objects.md` §8).
+struct VmHost<'a> {
+    globals: &'a Globals,
+    budget: &'a Budget,
+    cancel: &'a CancelFlag,
+    blocking: Option<&'a Arc<dyn BlockingExecutor>>,
+}
+
+impl HostCtx for VmHost<'_> {
+    #[inline]
+    fn global_get(&self, slot: usize) -> Option<Value> {
+        self.globals.get(slot).ok()
+    }
+
+    #[inline]
+    fn global_set(&self, slot: usize, value: Value) -> bool {
+        self.globals.set(slot, value).is_ok()
+    }
+
+    #[inline]
+    fn consume(&self, units: usize) -> bool {
+        self.budget.consume(units)
+    }
+
+    #[inline]
+    fn is_cancelled(&self) -> bool {
+        self.cancel.is_cancelled()
+    }
+
+    #[inline]
+    fn future(&self, future: HostFuture) -> Option<Value> {
+        Some(Value::any(AnyObj::new(crate::future::Future::from_host_future(
+            future,
+        ))))
+    }
+
+    fn blocking(&self, work: BlockingWork) -> Option<Value> {
+        // Without an executor the work still has to happen: the machine is
+        // being driven synchronously (a CLI, a test), so running it here is the
+        // only thing that can be done — and it is what the caller asked for.
+        let future = match self.blocking {
+            Some(executor) => executor.spawn(work),
+            None => HostFuture::new(async move { work() }),
+        };
+
+        self.future(future)
     }
 }

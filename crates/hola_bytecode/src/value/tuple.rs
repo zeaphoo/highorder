@@ -104,12 +104,17 @@ impl Tuple {
     ///
     /// Fails when the elements nest deeper than `depth::MAX_VALUE_DEPTH`.
     pub fn try_equal(&self, other: &Tuple) -> Result<bool, crate::error::VmError> {
+        self.try_equal_at(other, 0)
+    }
+
+    /// Compare by content, carrying how deeply the walk has descended.
+    pub fn try_equal_at(&self, other: &Tuple, depth: usize) -> Result<bool, crate::error::VmError> {
         if self.inner.len() != other.inner.len() {
             return Ok(false);
         }
 
         for (a, b) in self.inner.iter().zip(other.inner.iter()) {
-            if !a.try_equal(b)? {
+            if !a.try_equal_at(b, depth)? {
                 return Ok(false);
             }
         }

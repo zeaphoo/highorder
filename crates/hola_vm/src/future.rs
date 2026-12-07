@@ -18,6 +18,7 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 use hola_bytecode::error::VmError;
+use hola_bytecode::host::HostFuture;
 use hola_bytecode::value::Value;
 
 use crate::vm::Vm;
@@ -32,8 +33,9 @@ enum Inner {
     /// Drives a machine to completion.
     Vm(Box<VmFuture>),
     /// A host future.
-    Host(Pin<Box<dyn StdFuture<Output = Result<Value, VmError>>>>),
+    Host(HostFuture),
 }
+
 
 struct VmFuture {
     execution: VmExecution<Vm>,
@@ -71,16 +73,31 @@ impl Future {
     /// Construct a future from a host async block.
     pub fn from_host<F>(future: F) -> Self
     where
-        F: StdFuture<Output = Result<Value, VmError>> + 'static,
+        F: StdFuture<Output = Result<Value, VmError>> + Send + 'static,
     {
+        Self::from_host_future(HostFuture::new(future))
+    }
+
+    /// Construct a future from a host future the execution was handed
+    /// (`HostCtx::future`), rather than one built here.
+    pub fn from_host_future(future: HostFuture) -> Self {
         Self {
-            inner: Some(Inner::Host(Box::pin(future))),
+            inner: Some(Inner::Host(future)),
         }
     }
 
     /// Construct a future which is already complete with the given value.
     pub fn from_value(value: Value) -> Self {
         Self::from_host(async move { Ok(value) })
+    }
+
+    /// Replace the instruction budget of the machine it drives.
+    ///
+    /// Does nothing for a host future, which is not driven by a machine.
+    pub fn set_budget(&mut self, limit: usize) {
+        if let Some(Inner::Vm(future)) = &mut self.inner {
+            future.execution.vm_mut().set_budget(limit);
+        }
     }
 
     /// Test if the future has been taken or completed.
@@ -122,7 +139,7 @@ impl StdFuture for Future {
 
         match &mut this.inner {
             Some(Inner::Vm(future)) => Pin::new(future.as_mut()).poll(cx),
-            Some(Inner::Host(future)) => future.as_mut().poll(cx),
+            Some(Inner::Host(future)) => Pin::new(future).poll(cx),
             None => Poll::Ready(Err(VmError::unimplemented("polling a completed future"))),
         }
     }

@@ -39,6 +39,20 @@ impl Stream {
             VmOutcome::Limited => Err(VmError::new(VmErrorKind::Halted {
                 halt: HaltedInfo::Limited,
             })),
+            VmOutcome::Cancelled => Err(VmError::new(VmErrorKind::Halted {
+                halt: HaltedInfo::Cancelled,
+            })),
+        }
+    }
+
+    /// Replace the instruction budget of the machine it drives.
+    ///
+    /// A stream is a machine of its own, so a host which pulls from one needs a
+    /// way to bound it; the budget it inherits from the caller is the starting
+    /// point, not a guarantee (see the `budget` module).
+    pub fn set_budget(&mut self, limit: usize) {
+        if let Some(execution) = self.execution.as_mut() {
+            execution.vm_mut().set_budget(limit);
         }
     }
 

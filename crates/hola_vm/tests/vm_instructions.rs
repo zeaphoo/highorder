@@ -807,7 +807,13 @@ fn diagnostics_see_plain_calls() {
         }
     }
 
-    fn host_noop(_: &mut Stack, _: Address, _: usize, _: Output) -> Result<(), VmError> {
+    fn host_noop(
+        _: &mut Stack,
+        _: Address,
+        _: usize,
+        _: Output,
+        _: &dyn hola_bytecode::host::HostCtx,
+    ) -> Result<(), VmError> {
         Ok(())
     }
 
@@ -903,4 +909,25 @@ fn a_list_can_be_built_from_an_empty_range_of_slots() {
             Value::integer(3)
         ])
     );
+}
+
+#[test]
+fn await_passes_a_value_through() {
+    // `Await` means "wait if it is not ready": a command which returned a plain
+    // value stores it again and costs one instruction.
+    let mut asm = Asm::new();
+    let main = asm.function("main", 0, Call::Immediate);
+
+    asm.allocate(2);
+    asm.store_int(7, 0);
+    asm.emit(Kind::Await {
+        addr: Address::ZERO,
+        out: Output::keep(Address::new(1)),
+    });
+    asm.ret(1);
+    asm.entry_named("main", main);
+
+    let result = run(asm.finish(), vec![]).unwrap();
+
+    assert_eq!(result, Value::integer(7));
 }

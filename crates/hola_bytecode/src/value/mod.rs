@@ -21,6 +21,15 @@ use crate::error::VmError;
 use crate::inst::InstValue;
 use crate::shared::{Mut, Ref};
 
+/// `Value` has to be `Send`: one machine is driven inside a `tokio` task, and
+/// its stack is moved into the execution future (see
+/// `docs/hola/vm-architecture.md` §0). This fails the build if a payload type
+/// stops being `Send + Sync`.
+const _: () = {
+    const fn assert_send<T: Send>() {}
+    assert_send::<Value>();
+};
+
 pub mod iter;
 pub mod object;
 pub mod opt;
@@ -234,7 +243,7 @@ impl Value {
     /// A type-erased shared value with explicit type information.
     pub fn with_type_info<T>(type_info: TypeInfo, value: T) -> Self
     where
-        T: 'static + Dismantle,
+        T: std::any::Any + Send + Sync + Dismantle,
     {
         Self::any(AnyObj::with_type_info(type_info, value))
     }
@@ -492,9 +501,19 @@ impl Value {
     /// recursing further would overflow the stack, which aborts the process
     /// instead of raising an error a program can catch.
     pub fn try_equal(&self, other: &Value) -> Result<bool, VmError> {
+        self.try_equal_at(other, 0)
+    }
+
+    /// Test if two values are equal, carrying how deeply the walk has descended.
+    ///
+    /// The depth is an argument rather than a counter in a thread local (which
+    /// is what rune uses) because the machine has no ambient state at all: see
+    /// `docs/hola/vm-architecture.md` §0 and §5.1. Public entry points start at
+    /// zero through [`Self::try_equal`].
+    pub fn try_equal_at(&self, other: &Value, depth: usize) -> Result<bool, VmError> {
         match (&self.repr, &other.repr) {
             (Repr::Inline(a), Repr::Inline(b)) => Ok(a == b),
-            (Repr::Any(a), Repr::Any(b)) => any_try_equal(a, b),
+            (Repr::Any(a), Repr::Any(b)) => any_try_equal(a, b, depth),
             _ => Ok(false),
         }
     }
@@ -510,7 +529,7 @@ impl Value {
     }
 }
 
-fn any_try_equal(a: &AnyObj, b: &AnyObj) -> Result<bool, VmError> {
+fn any_try_equal(a: &AnyObj, b: &AnyObj, depth: usize) -> Result<bool, VmError> {
     if a.ptr_eq(b) {
         return Ok(true);
     }
@@ -529,23 +548,30 @@ fn any_try_equal(a: &AnyObj, b: &AnyObj) -> Result<bool, VmError> {
         return Ok(*a == *b);
     }
 
-    // Everything below holds values, so each level of the descent is counted.
-    let _guard = depth::enter_value()?;
+    // Everything below holds values, so each level of the descent is counted
+    // and the walk stops before it would overflow the stack.
+    if depth >= depth::MAX_VALUE_DEPTH {
+        return Err(VmError::new(crate::error::VmErrorKind::MaxValueDepth {
+            max: depth::MAX_VALUE_DEPTH,
+        }));
+    }
+
+    let depth = depth + 1;
 
     if let (Ok(a), Ok(b)) = (a.borrow_ref::<Vec>(), b.borrow_ref::<Vec>()) {
-        return a.try_equal(&b);
+        return a.try_equal_at(&b, depth);
     }
 
     if let (Ok(a), Ok(b)) = (a.borrow_ref::<Tuple>(), b.borrow_ref::<Tuple>()) {
-        return a.try_equal(&b);
+        return a.try_equal_at(&b, depth);
     }
 
     if let (Ok(a), Ok(b)) = (a.borrow_ref::<Object>(), b.borrow_ref::<Object>()) {
-        return a.try_equal(&b);
+        return a.try_equal_at(&b, depth);
     }
 
     if let (Ok(a), Ok(b)) = (a.borrow_ref::<Opt>(), b.borrow_ref::<Opt>()) {
-        return a.try_equal(&b);
+        return a.try_equal_at(&b, depth);
     }
 
     // A type the runtime does not know the contents of. Two distinct instances
@@ -627,7 +653,31 @@ impl From<ConstValue> for Value {
 
 impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.repr {
+        Displayer { value: self, depth: 0 }.fmt(f)
+    }
+}
+
+/// Writes a value, carrying how deeply the walk into containers has descended.
+///
+/// `Display` has no room for an extra argument, so the depth travels in this
+/// wrapper instead of a thread local (rune uses a counter in its environment).
+/// A graph built at runtime can be arbitrarily deep and formatting cannot fail
+/// with a `VmError`, so past the bound the value reads as `…`.
+struct Displayer<'a> {
+    value: &'a Value,
+    depth: usize,
+}
+
+impl fmt::Display for Displayer<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.depth >= depth::MAX_VALUE_DEPTH {
+            return write!(f, "…");
+        }
+
+        let child = self.depth + 1;
+        let this = self.value;
+
+        match &this.repr {
             Repr::Inline(Inline::Empty) => write!(f, "<empty>"),
             Repr::Inline(Inline::Unit) => write!(f, "()"),
             Repr::Inline(Inline::Null) => write!(f, "null"),
@@ -639,19 +689,11 @@ impl fmt::Display for Value {
             Repr::Inline(Inline::Type(value)) => value.fmt(f),
             Repr::Inline(Inline::Hash(value)) => write!(f, "{value:?}"),
             Repr::Any(..) => {
-                if let Some(string) = self.as_string() {
+                if let Some(string) = this.as_string() {
                     return write!(f, "{string:?}");
                 }
 
-                // Writing a container descends into the values it holds, and a
-                // graph built at runtime can be arbitrarily deep. Formatting
-                // cannot fail with a `VmError`, so a graph past the bound reads
-                // as `…` instead of overflowing the stack (see `depth`).
-                let Ok(_guard) = depth::enter_value() else {
-                    return write!(f, "…");
-                };
-
-                if let Some(vec) = self.as_vec() {
+                if let Some(vec) = this.as_vec() {
                     write!(f, "[")?;
 
                     for (index, value) in vec.iter().enumerate() {
@@ -659,13 +701,13 @@ impl fmt::Display for Value {
                             write!(f, ", ")?;
                         }
 
-                        value.fmt(f)?;
+                        Displayer { value, depth: child }.fmt(f)?;
                     }
 
                     return write!(f, "]");
                 }
 
-                if let Some(tuple) = self.as_tuple() {
+                if let Some(tuple) = this.as_tuple() {
                     write!(f, "(")?;
 
                     for (index, value) in tuple.iter().enumerate() {
@@ -673,13 +715,13 @@ impl fmt::Display for Value {
                             write!(f, ", ")?;
                         }
 
-                        value.fmt(f)?;
+                        Displayer { value, depth: child }.fmt(f)?;
                     }
 
                     return write!(f, ")");
                 }
 
-                if let Some(object) = self.as_object() {
+                if let Some(object) = this.as_object() {
                     write!(f, "{{")?;
 
                     for (index, (key, value)) in object.iter().enumerate() {
@@ -687,28 +729,28 @@ impl fmt::Display for Value {
                             write!(f, ", ")?;
                         }
 
-                        write!(f, "{key:?}: {value}")?;
+                        write!(f, "{key:?}: {}", Displayer { value, depth: child })?;
                     }
 
                     return write!(f, "}}");
                 }
 
-                if let Some(range) = self.as_range() {
+                if let Some(range) = this.as_range() {
                     return range.fmt(f);
                 }
 
-                if let Some(opt) = self.as_opt() {
+                if let Some(opt) = this.as_opt() {
                     return opt.fmt(f);
                 }
 
-                if let Some(iter) = self
+                if let Some(iter) = this
                     .as_any()
                     .and_then(|object| object.borrow_ref::<Iter>().ok())
                 {
                     return iter.fmt(f);
                 }
 
-                write!(f, "<{}>", self.type_name())
+                write!(f, "<{}>", this.type_name())
             }
         }
     }

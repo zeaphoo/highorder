@@ -237,6 +237,8 @@ impl From<BadJump> for VmError {
 pub enum HaltedInfo {
     /// Execution ran out of budget.
     Limited,
+    /// Execution was asked to stop by its host.
+    Cancelled,
     /// Execution yielded a value.
     Yielded,
     /// Execution is waiting on a future.
@@ -247,6 +249,7 @@ impl fmt::Display for HaltedInfo {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             HaltedInfo::Limited => "limited",
+            HaltedInfo::Cancelled => "cancelled",
             HaltedInfo::Yielded => "yielded",
             HaltedInfo::Awaited => "awaited",
         })
@@ -272,6 +275,12 @@ pub enum VmErrorKind {
     IpOutOfBounds { ip: usize },
     /// A function was not in the unit or the context.
     MissingFunction { hash: Hash },
+    /// A function value belongs to a unit other than the one the machine runs.
+    ///
+    /// One execution runs one unit: a value from another unit cannot be spliced
+    /// in, and building a machine for it would nest native frames without a
+    /// handle on the level below (`docs/hola/vm-architecture.md` §6 #30).
+    ForeignFunction { hash: Hash },
     /// A constant was not in the unit's constant pool.
     MissingConstant { hash: Hash },
     /// A static string slot was not in the unit.
@@ -318,8 +327,6 @@ pub enum VmErrorKind {
     /// A value graph nested deeper than the bound allows.
     MaxValueDepth { max: usize },
     /// Executions nested deeper than the bound allows.
-    MaxExecutionDepth { max: usize },
-
     // -- numeric --------------------------------------------------------
     /// Division or remainder by zero.
     DivideByZero,
@@ -359,6 +366,9 @@ impl fmt::Display for VmErrorKind {
                 write!(f, "instruction pointer {ip} is out of bounds")
             }
             VmErrorKind::MissingFunction { hash } => write!(f, "missing function {hash:?}"),
+            VmErrorKind::ForeignFunction { hash } => {
+                write!(f, "function {hash:?} belongs to another unit")
+            }
             VmErrorKind::MissingConstant { hash } => write!(f, "missing constant {hash:?}"),
             VmErrorKind::MissingStaticString { slot } => {
                 write!(f, "missing static string in slot {slot}")
@@ -401,9 +411,7 @@ impl fmt::Display for VmErrorKind {
             VmErrorKind::MaxValueDepth { max } => {
                 write!(f, "value is nested deeper than the maximum of {max}")
             }
-            VmErrorKind::MaxExecutionDepth { max } => {
-                write!(f, "executions are nested deeper than the maximum of {max}")
-            }
+
             VmErrorKind::DivideByZero => write!(f, "divide by zero"),
             VmErrorKind::Overflow => write!(f, "arithmetic overflow"),
             VmErrorKind::Underflow => write!(f, "arithmetic underflow"),

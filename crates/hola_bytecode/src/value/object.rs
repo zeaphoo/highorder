@@ -152,6 +152,11 @@ impl Object {
     /// two unequal. Fails when the values nest deeper than
     /// `depth::MAX_VALUE_DEPTH`.
     pub fn try_equal(&self, other: &Object) -> Result<bool, crate::error::VmError> {
+        self.try_equal_at(other, 0)
+    }
+
+    /// Compare by content, carrying how deeply the walk has descended.
+    pub fn try_equal_at(&self, other: &Object, depth: usize) -> Result<bool, crate::error::VmError> {
         if self.inner.len() != other.inner.len() {
             return Ok(false);
         }
@@ -161,7 +166,7 @@ impl Object {
                 return Ok(false);
             };
 
-            if !a.try_equal(b)? {
+            if !a.try_equal_at(b, depth)? {
                 return Ok(false);
             }
         }

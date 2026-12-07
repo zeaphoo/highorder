@@ -58,7 +58,7 @@ async fn main() -> anyhow::Result<()> {
                 program: program.as_deref(),
             };
 
-            match highorder_core::run_file(options) {
+            match highorder_core::run_file(options).await {
                 Ok(0) => Ok(()),
                 Ok(code) => std::process::exit(code),
                 Err(error) => {

@@ -11,7 +11,6 @@ mod common;
 use common::*;
 use hola_bytecode::depth;
 
-use std::cell::RefCell;
 
 /// A list nested `levels` deep, with an integer at the bottom.
 fn nested_list(levels: usize) -> Value {
@@ -105,9 +104,6 @@ fn a_deeply_nested_value_reports_the_depth_bound() {
 
     // The total form cannot fail, so it answers "not equal" instead.
     assert!(!a.equal(&b));
-
-    // Every level was left again, including the one which failed.
-    assert_eq!(depth::value_depth(), 0);
 }
 
 #[test]
@@ -145,7 +141,6 @@ fn formatting_a_deeply_nested_value_stops_at_the_bound() {
     // bound with an ellipsis and the enclosing brackets still close.
     assert!(text.contains('…'), "text: {text}");
     assert!(text.ends_with(']'), "text: {text}");
-    assert_eq!(depth::value_depth(), 0);
 }
 
 #[test]
@@ -172,7 +167,7 @@ fn membership_uses_the_machine_equality() {
 
     context.install(
         hash,
-        FunctionHandler::new("always_equal", 2, |stack, addr, _, out| {
+        FunctionHandler::new("always_equal", 2, |stack, addr, _, out, _host| {
             let _ = stack.at(addr);
             let _ = stack.at(Address::new(addr.offset() + 1));
             stack.store(out, Value::bool(true))?;
@@ -215,45 +210,14 @@ fn membership_still_compares_structurally_without_a_handler() {
 }
 
 #[test]
-fn nested_host_calls_report_the_execution_bound() {
-    // A host function which calls itself through `Function::call`: the nesting
-    // is what a callback-heavy program does, and it has to be bounded because
-    // each level costs native frames.
-    // The function has to reach itself and a stateful handler holds its state
-    // borrowed for the length of the call, which a nested call cannot take
-    // again. A thread local is the same scope the bound is counted in, and the
-    // stored function is cloned out before recursing.
-    thread_local! {
-        static RECURSE: RefCell<Option<Function>> = const { RefCell::new(None) };
-    }
-
-    let handler = FunctionHandler::new("recurse", 0, |stack, _, _, out| {
-        let function = RECURSE
-            .with(|slot| slot.borrow().clone())
-            .expect("installed");
-        let value = function.call(std::iter::empty())?;
-        stack.store(out, value)?;
-        Ok(())
-    });
-
-    let function = Function::from_handler(handler, Hash::type_hash(["recurse"]));
-    RECURSE.with(|slot| *slot.borrow_mut() = Some(function.clone()));
-
-    let error = function.call(std::iter::empty()).unwrap_err();
-
-    assert!(matches!(
-        error.kind(),
-        VmErrorKind::MaxExecutionDepth { max } if *max == depth::MAX_EXECUTION_DEPTH
-    ));
-
-    // Every level was left again as the error propagated.
-    assert_eq!(depth::execution_depth(), 0);
-}
-
-#[test]
-fn a_host_call_leaves_the_depth_where_it_was() {
+fn a_host_entry_runs_a_function_value_once() {
+    // `Function::call` is the host entry point: it builds the only machine
+    // involved, so there is no nesting to bound. Nesting is prevented by
+    // construction instead — a value from another unit reports
+    // `ForeignFunction` (see `vm_p4`), and handlers are not given the
+    // capability.
     let function = Function::from_handler(
-        FunctionHandler::new("ident", 1, |stack, addr, _, out| {
+        FunctionHandler::new("ident", 1, |stack, addr, _, out, _host| {
             let value = stack.at(addr).clone();
             stack.store(out, value)?;
             Ok(())
@@ -261,10 +225,7 @@ fn a_host_call_leaves_the_depth_where_it_was() {
         Hash::type_hash(["ident"]),
     );
 
-    assert_eq!(depth::execution_depth(), 0);
-
     let value = function.call([Value::integer(7)]).unwrap();
 
     assert_eq!(value, Value::integer(7));
-    assert_eq!(depth::execution_depth(), 0);
 }
