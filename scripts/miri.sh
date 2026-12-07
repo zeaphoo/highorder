@@ -38,7 +38,7 @@ run -p hola_bytecode -- --skip dismantles_nested_values
 # The VM's own tests: library + every integration target, minus the deep
 # recursion case which is about stack depth rather than memory safety.
 run -p hola_vm --lib
-for target in vm_p1 vm_p2 vm_p3 vm_p4 vm_p5; do
+for target in vm_p1 vm_p2 vm_p3 vm_p4 vm_p5 vm_values; do
     run -p hola_vm --test "$target"
 done
 run -p hola_vm --test vm_instructions -- --skip deep_recursion_keeps_frames_separate

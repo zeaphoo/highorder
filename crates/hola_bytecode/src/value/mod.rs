@@ -15,7 +15,9 @@ use hola_core::{Hash, Type};
 
 use crate::any_obj::{AnyObj, TypeInfo};
 use crate::const_value::ConstValue;
+use crate::depth;
 use crate::dismantle::{Dismantle, Handover};
+use crate::error::VmError;
 use crate::inst::InstValue;
 use crate::shared::{Mut, Ref};
 
@@ -481,49 +483,75 @@ impl Value {
     }
 
     /// Test if two values are equal, comparing containers by content.
-    pub fn equal(&self, other: &Value) -> bool {
+    ///
+    /// Numbers compare numerically across representations (`1 == 1.0`) and
+    /// floats follow IEEE 754 (`NaN != NaN`, `-0.0 == 0.0`), which is what
+    /// Rust's `PartialEq` does.
+    ///
+    /// Fails when the two graphs nest deeper than [`depth::MAX_VALUE_DEPTH`]:
+    /// recursing further would overflow the stack, which aborts the process
+    /// instead of raising an error a program can catch.
+    pub fn try_equal(&self, other: &Value) -> Result<bool, VmError> {
         match (&self.repr, &other.repr) {
-            (Repr::Inline(a), Repr::Inline(b)) => a == b,
-            (Repr::Any(a), Repr::Any(b)) => any_equal(a, b),
-            _ => false,
+            (Repr::Inline(a), Repr::Inline(b)) => Ok(a == b),
+            (Repr::Any(a), Repr::Any(b)) => any_try_equal(a, b),
+            _ => Ok(false),
         }
+    }
+
+    /// Test if two values are equal, comparing containers by content.
+    ///
+    /// This is the total form of [`Self::try_equal`]: a graph nested deeper
+    /// than the bound compares *unequal* rather than reporting the bound. The
+    /// machine always compares through `try_equal`, so a program sees the error;
+    /// this form exists for `PartialEq` and for hosts, which cannot fail.
+    pub fn equal(&self, other: &Value) -> bool {
+        self.try_equal(other).unwrap_or(false)
     }
 }
 
-fn any_equal(a: &AnyObj, b: &AnyObj) -> bool {
+fn any_try_equal(a: &AnyObj, b: &AnyObj) -> Result<bool, VmError> {
     if a.ptr_eq(b) {
-        return true;
+        return Ok(true);
     }
 
     if a.type_hash() != b.type_hash() {
-        return false;
+        return Ok(false);
     }
 
     if let (Ok(a), Ok(b)) = (a.borrow_ref::<String>(), b.borrow_ref::<String>()) {
-        return *a == *b;
+        return Ok(*a == *b);
     }
 
+    // Ranges are scalars, so comparing them does not descend into a graph and
+    // does not need a level.
+    if let (Ok(a), Ok(b)) = (a.borrow_ref::<Range>(), b.borrow_ref::<Range>()) {
+        return Ok(*a == *b);
+    }
+
+    // Everything below holds values, so each level of the descent is counted.
+    let _guard = depth::enter_value()?;
+
     if let (Ok(a), Ok(b)) = (a.borrow_ref::<Vec>(), b.borrow_ref::<Vec>()) {
-        return *a == *b;
+        return a.try_equal(&b);
     }
 
     if let (Ok(a), Ok(b)) = (a.borrow_ref::<Tuple>(), b.borrow_ref::<Tuple>()) {
-        return *a == *b;
+        return a.try_equal(&b);
     }
 
     if let (Ok(a), Ok(b)) = (a.borrow_ref::<Object>(), b.borrow_ref::<Object>()) {
-        return *a == *b;
-    }
-
-    if let (Ok(a), Ok(b)) = (a.borrow_ref::<Range>(), b.borrow_ref::<Range>()) {
-        return *a == *b;
+        return a.try_equal(&b);
     }
 
     if let (Ok(a), Ok(b)) = (a.borrow_ref::<Opt>(), b.borrow_ref::<Opt>()) {
-        return *a == *b;
+        return a.try_equal(&b);
     }
 
-    false
+    // A type the runtime does not know the contents of. Two distinct instances
+    // are not equal: a host type which wants value equality implements
+    // `Protocol::PARTIAL_EQ`, which the machine consults before reaching here.
+    Ok(false)
 }
 
 impl PartialEq for Value {
@@ -614,6 +642,14 @@ impl fmt::Display for Value {
                 if let Some(string) = self.as_string() {
                     return write!(f, "{string:?}");
                 }
+
+                // Writing a container descends into the values it holds, and a
+                // graph built at runtime can be arbitrarily deep. Formatting
+                // cannot fail with a `VmError`, so a graph past the bound reads
+                // as `…` instead of overflowing the stack (see `depth`).
+                let Ok(_guard) = depth::enter_value() else {
+                    return write!(f, "…");
+                };
 
                 if let Some(vec) = self.as_vec() {
                     write!(f, "[")?;

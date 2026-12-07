@@ -363,3 +363,47 @@ fn object_fields_round_trip() {
         assert_eq!(actual, Value::integer(number), "case {case}: key {key}");
     }
 }
+
+/// A list nested `levels` deep, with an integer at the bottom.
+fn nested_list(levels: usize) -> Value {
+    let mut value = Value::integer(1);
+
+    for _ in 0..levels {
+        value = Value::vec(vec![value]);
+    }
+
+    value
+}
+
+/// Nesting is bounded exactly where the documentation says: the bound itself
+/// compares, one level past it reports the bound rather than overflowing the
+/// stack.
+#[test]
+fn nesting_is_bounded_exactly_at_the_documented_depth() {
+    for levels in 0..=hola_bytecode::depth::MAX_VALUE_DEPTH {
+        let a = nested_list(levels);
+        let b = nested_list(levels);
+        assert!(
+            a.try_equal(&b).is_ok_and(|equal| equal),
+            "nesting {levels} levels compares equal"
+        );
+        assert_eq!(
+            hola_bytecode::depth::value_depth(),
+            0,
+            "balanced at {levels}"
+        );
+    }
+
+    let past = hola_bytecode::depth::MAX_VALUE_DEPTH + 1;
+    let a = nested_list(past);
+    let b = nested_list(past);
+    assert!(
+        a.try_equal(&b).is_err(),
+        "one level past the bound reports the bound"
+    );
+    assert_eq!(
+        hola_bytecode::depth::value_depth(),
+        0,
+        "balanced after failing"
+    );
+}

@@ -298,6 +298,28 @@ Await Select Yield YieldUnit
 | 预算 | 每条指令 `budget::take()`；`Limited` 是正常 halt 而不是错误 |
 | 诊断 | `VmDiagnostics::function_used(context, hash, at)`，仅在标记弃用时回调 |
 | 隔离 | `Isolated` 决定内部调用还是宿主重入，宿主回调 VM 用 `Vm::with`/`with_mut` |
+| 值相等 | 容器按内容递归比较；数值跨表示（`1 == 1.0`）由机器在协商标量前处理；浮点遵循 IEEE 754（`NaN != NaN`、`-0.0 == 0.0`） |
+| 值遍历上限 | 比较/格式化下行最多 `depth::MAX_VALUE_DEPTH`（64）层容器：恰好 64 层可比，第 65 层报 `MaxValueDepth`；格式化不可失败，读作 `…` |
+| 执行嵌套上限 | 宿主回调建嵌套机器最多 `depth::MAX_EXECUTION_DEPTH`（32）层，超出报 `MaxExecutionDepth` |
+
+### 5.1 值语义与资源上限
+
+`Value` 的递归只有三处：相等（`try_equal`）、格式化（`Display`）、`dismantle`
+（后者用 worklist，不递归）。前两处都过 `depth::enter_value()`，因为值图是运行期
+构造的，深度与源码无关：
+
+```text
+[[[[…]]]]           ← 三行 HOLA 就能造出一万层
+```
+
+栈溢出在 Rust 里是 abort，不是 `VmError`，所以上限必须先于递归检查。计数放在
+**线程本地**而不是遍历器或机器里：比较可能穿到宿主实现的协议函数（新的 native
+帧），宿主 native 函数回调脚本会另起一台机器（新的执行层），局部变量在那条边界上
+会归零。
+
+同一套计数还负责**嵌套执行**（`MAX_EXECUTION_DEPTH`）：这是 rune 的
+`env.rs` 与 `VM` 之外最容易漏的一处 —— `Function::call` 与「跨单元慢路径」都会
+新开一台机器，每层吃掉 native 栈帧。
 
 ## 6. 有意偏离 rune（唯一允许的差异清单）
 
@@ -326,6 +348,8 @@ Await Select Yield YieldUnit
 | 21 | `Future` 的表示 | 裸指针 + vtable | `Box<dyn Future>` / `Box<VmFuture>` | 不用 unsafe |
 | 22 | `**` 的落地 | 编译成原生函数调用 | `InstArithmeticOp::Pow`（整数幂 / 负指数转 float） | 表达式规范要求 `**`，不值得为它引一个宿主函数 |
 | 23 | `in` 的落地 | 无（用迭代器/`contains`） | `InstOp::In`（列表/元组/对象 key/子串，`null` → false） | 表达式规范要求 `in` |
+| 24 | 深度上限的位置 | `env.rs`：上限与「当前环境」一起放在线程本地，比较/格式化/嵌套执行都从那里取 | `depth.rs`：只放两个线程本地计数器，不放 context/unit（我们没有 ambient context，见第 5 条以外的设计） | 我们自己不注册环境，只需要计数；省掉 5 处 `unsafe` |
+| 25 | 超限时的格式化 | 报错向上冒泡 | `Display` 读到 `…`，`try_equal` 报错 | 格式化不能返回 `VmError`；但比较可以，所以只有比较报错 |
 
 ## 7. 明确不做
 

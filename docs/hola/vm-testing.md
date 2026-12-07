@@ -10,13 +10,13 @@
 | 层 | rune | HOLA 现状 | 跑法 |
 |---|---|---|---|
 | 契约/数据单测 | `runtime/tests.rs` | `hola_bytecode` 77 个（`Inst`/`Unit`/`Stack`/`Value`/`Shared`/`AnyObj`/`Dismantle`/`ConstValue`/`protocol_impl`） | `cargo test` |
-| 指令级（独立于编译器） | `src/tests/*.rs` 的 `rune!` 片段 | **`crates/hola_vm/tests/`**：`common/` + `vm_instructions.rs`(27) + `vm_p1..p5.rs`(58) | `cargo test -p hola_vm` |
+| 指令级（独立于编译器） | `src/tests/*.rs` 的 `rune!` 片段 | **`crates/hola_vm/tests/`**：`common/` + `vm_instructions.rs`(27) + `vm_p1..p5.rs`(58) + `vm_values.rs`(12) | `cargo test -p hola_vm` |
 | 编译器单测 | `src/tests/compiler_*.rs` | `hola_compiler/tests/compile.rs` 10 个 | `cargo test` |
 | 端到端（编译→VM→宿主） | `rune test` + `.rn` 语料 | `highorder_core` 的 `run` 测试 12 个（`MemoryConsole`） | `cargo test` |
 | 语言语料（golden） | `crates/rune/tests/*.rn` | **待建**（语言还在设计，见 §5） | — |
 | 编译失败 | `tests/ui` + trybuild | 待做（AST 无 span，见 §8） | — |
-| Miri | CI job | ✅ `scripts/miri.sh` + CI job，197 个用例零 UB（§5） | `scripts/miri.sh` |
-| 属性测试 | `hegel_tests/`（8 文件） | ✅ `vm_properties.rs`（7 个属性，确定性 PRNG，§6） | `cargo test` |
+| Miri | CI job | ✅ `scripts/miri.sh` + CI job，213 个用例零 UB（§5） | `scripts/miri.sh` |
+| 属性测试 | `hegel_tests/`（8 文件） | ✅ `vm_properties.rs`（8 个属性，确定性 PRNG，§6） | `cargo test` |
 | 基准 | `benches/`（criterion） | ✅ `crates/hola_vm/benches/vm.rs`（7 个用例，§7） | `cargo bench -p hola_vm --bench vm` |
 
 ## 2. `crates/hola_vm/tests/common` —— 统一装配器
@@ -81,6 +81,12 @@ context/预算/异步时用 `run_in`/`run_budgeted`/`run_as_future`。
 | `Op{Eq,Is,IsNot,As,And}` | `comparisons_casts_and_type_tests` |
 | `Arithmetic{Pow}`、`Op{In}` | `power_and_membership_operators` |
 | 属性：幂与 checked/`powf` 对照 | `vm_properties.rs::powers_match_the_rust_operations` |
+| 属性：嵌套边界（64 可比 / 65 报错） | `vm_properties.rs::nesting_is_bounded_exactly_at_the_documented_depth` |
+| 值相等（容器内容、对象键序、IEEE 754） | `vm_values.rs::containers_compare_by_content` / `objects_compare_by_key_and_value_whatever_the_order` / `floats_follow_ieee_754` |
+| 值遍历深度上限（`MaxValueDepth`） | `vm_values.rs::a_deeply_nested_value_reports_the_depth_bound` / `the_machine_reports_the_depth_bound_when_comparing` |
+| 格式化深度上限（读到 `…`） | `vm_values.rs::formatting_a_deeply_nested_value_stops_at_the_bound` |
+| 执行嵌套上限（`MaxExecutionDepth`） | `vm_values.rs::nested_host_calls_report_the_execution_bound` |
+| `in` 走机器相等（宿主可覆盖 `PARTIAL_EQ`） | `vm_values.rs::membership_uses_the_machine_equality` |
 | `JumpIfNull`、`Not`、`Neg`、真值 | `null_checks_negation_and_truthiness` |
 | `CallOffset`（已知偏移、回填） | `calling_a_known_offset_skips_the_lookup` |
 | 未实现指令的报错文案 | `unimplemented_instructions_name_the_feature` |
@@ -109,12 +115,13 @@ context/预算/异步时用 `run_in`/`run_budgeted`/`run_as_future`。
 | 目标 | 用例数 | 说明 |
 |---|---|---|
 | `hola_core` | 10 | 纯 Hash/Protocol，无 unsafe |
-| `hola_bytecode` | 76 | `Shared`/`AnyObj`/`AssertSync`/`Dismantle`（跳过 1 个大用例） |
+| `hola_bytecode` | 79 | `Shared`/`AnyObj`/`AssertSync`/`Dismantle`/`depth`（跳过 1 个大用例） |
 | `hola_vm` lib | 20 | `Waker::from_raw`、`Pin::get_unchecked_mut`、`VmResume` |
 | `hola_vm` `vm_p1..p5` | 21 + 6 + 12 + 8 + 11 | 帧/栈/闭包/async 机器 |
+| `hola_vm` `vm_values` | 12 | 相等/格式化/成员判定的值与深度边界 |
 | `hola_vm` `vm_instructions` | 26 | 全部 55 条指令（跳过 1 个大用例） |
-| `hola_vm` `vm_properties` | 7 | 属性测试也过一遍 Miri（约 2 分钟） |
-| **合计** | **197** | 全绿，零 UB |
+| `hola_vm` `vm_properties` | 8 | 属性测试也过一遍 Miri（约 3 分钟） |
+| **合计** | **213** | 全绿，零 UB |
 
 跳过两个“故意很大”的用例（5 万层 `dismantle`、300 层递归）：它们是栈深度测试，
 不是 UB 测试，Miri 下要跑几小时。CI 的 `miri` job 直接调用该脚本。整轮约 3 分钟
@@ -133,6 +140,7 @@ context/预算/异步时用 `run_in`/`run_budgeted`/`run_as_future`。
 | `string_concatenation_is_the_sum_of_its_parts` | 长度/内容（200 例） |
 | `object_fields_round_trip` | 写入→读回（100 例） |
 | `powers_match_the_rust_operations` | `checked_pow`（非负整数指数）/ `powf`（负指数、浮点）（300 例） |
+| `nesting_is_bounded_exactly_at_the_documented_depth` | 0..=64 层容器可比，65 层报 `MaxValueDepth` |
 
 ## 7. 基准（`benches/vm.rs`）
 

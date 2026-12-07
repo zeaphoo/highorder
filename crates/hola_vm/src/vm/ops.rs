@@ -308,7 +308,7 @@ pub(crate) fn binary(
         InstOp::As => cast(a, b),
         InstOp::Is => Ok(Value::bool(is_type(&a, &b)?)),
         InstOp::IsNot => Ok(Value::bool(!is_type(&a, &b)?)),
-        InstOp::In => membership(&a, &b),
+        InstOp::In => membership(caller, a, b),
     }
 }
 
@@ -316,17 +316,26 @@ pub(crate) fn binary(
 ///
 /// `null` is never a member (`expressions.md` §5.4), which is what makes
 /// `{{ value in it.tags }}` behave on a missing list.
-fn membership(needle: &Value, haystack: &Value) -> Result<Value, VmError> {
+///
+/// Membership compares with the machine's equality rather than structurally, so
+/// a type which implements `PARTIAL_EQ` is a member when it says it is, and a
+/// graph nested past the depth bound reports the bound instead of comparing
+/// quietly unequal.
+fn membership(
+    caller: &mut dyn ProtocolCaller,
+    needle: Value,
+    haystack: Value,
+) -> Result<Value, VmError> {
     if haystack.is_null() {
         return Ok(Value::bool(false));
     }
 
     if let Some(list) = haystack.as_vec() {
-        return Ok(Value::bool(list.iter().any(|item| needle.equal(item))));
+        return contains(caller, &needle, list.iter());
     }
 
     if let Some(tuple) = haystack.as_tuple() {
-        return Ok(Value::bool(tuple.iter().any(|item| needle.equal(item))));
+        return contains(caller, &needle, tuple.iter());
     }
 
     if let Some(object) = haystack.as_object() {
@@ -347,6 +356,21 @@ fn membership(needle: &Value, haystack: &Value) -> Result<Value, VmError> {
         lhs: needle.type_info(),
         rhs: haystack.type_info(),
     }))
+}
+
+/// Test whether any of `items` equals `needle`, using machine equality.
+fn contains<'a>(
+    caller: &mut dyn ProtocolCaller,
+    needle: &Value,
+    items: impl Iterator<Item = &'a Value>,
+) -> Result<Value, VmError> {
+    for item in items {
+        if equality(caller, needle.clone(), item.clone(), false)?.as_bool() == Some(true) {
+            return Ok(Value::bool(true));
+        }
+    }
+
+    Ok(Value::bool(false))
 }
 
 fn equality(

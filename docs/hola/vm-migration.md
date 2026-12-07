@@ -21,7 +21,8 @@
 | P5 async 家族（future/stream/generator/select + `VmExecution`） | ✅ |
 | P6-a VM 测试框架（`tests/common`）+ 指令级独立测试（26 个） | ✅ |
 | P6-b Miri（197 个用例零 UB）+ `scripts/miri.sh` + CI | ✅ |
-| P6-c 属性测试（7 个属性）+ criterion 基准（7 个用例，基线已建） | ✅ |
+| P6-c 属性测试（8 个属性）+ criterion 基准（7 个用例，基线已建） | ✅ |
+| P7 值语义：容器相等/对象键序/IEEE 754 + `try_equal`；`depth.rs` 的两个上限（值遍历 64、执行嵌套 32）；`in` 走机器相等 | ✅ |
 
 实现期间确认的细节（与本文的差异都已回写 `vm-architecture.md` 或代码注释）：
 

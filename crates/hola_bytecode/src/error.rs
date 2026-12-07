@@ -314,6 +314,12 @@ pub enum VmErrorKind {
     /// A field was not present on an object.
     MissingField { target: TypeInfo, field: String },
 
+    // -- resource limits ------------------------------------------------
+    /// A value graph nested deeper than the bound allows.
+    MaxValueDepth { max: usize },
+    /// Executions nested deeper than the bound allows.
+    MaxExecutionDepth { max: usize },
+
     // -- numeric --------------------------------------------------------
     /// Division or remainder by zero.
     DivideByZero,
@@ -391,6 +397,12 @@ impl fmt::Display for VmErrorKind {
             }
             VmErrorKind::MissingField { target, field } => {
                 write!(f, "`{target}` has no field `{field}`")
+            }
+            VmErrorKind::MaxValueDepth { max } => {
+                write!(f, "value is nested deeper than the maximum of {max}")
+            }
+            VmErrorKind::MaxExecutionDepth { max } => {
+                write!(f, "executions are nested deeper than the maximum of {max}")
             }
             VmErrorKind::DivideByZero => write!(f, "divide by zero"),
             VmErrorKind::Overflow => write!(f, "arithmetic overflow"),

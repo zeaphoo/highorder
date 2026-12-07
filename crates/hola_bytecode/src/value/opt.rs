@@ -77,6 +77,19 @@ impl fmt::Display for Opt {
     }
 }
 
+impl Opt {
+    /// Test two options for equality.
+    ///
+    /// Fails when the values nest deeper than `depth::MAX_VALUE_DEPTH`.
+    pub fn try_equal(&self, other: &Opt) -> Result<bool, crate::error::VmError> {
+        match (&self.value, &other.value) {
+            (std::option::Option::Some(a), std::option::Option::Some(b)) => a.try_equal(b),
+            (std::option::Option::None, std::option::Option::None) => Ok(true),
+            _ => Ok(false),
+        }
+    }
+}
+
 impl Dismantle for Opt {
     fn dismantle(&mut self, out: &mut Handover<'_>) {
         if let std::option::Option::Some(value) = self.value.take() {

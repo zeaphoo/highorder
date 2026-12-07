@@ -11,6 +11,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+use hola_bytecode::depth;
 use hola_bytecode::dismantle::{Dismantle, Handover};
 use hola_bytecode::error::{VmError, VmErrorKind};
 use hola_bytecode::handler::{FunctionHandler, RuntimeContext};
@@ -164,7 +165,14 @@ impl Function {
     ///
     /// This builds a machine of its own, so it works no matter which machine
     /// the value came from (mirroring rune's `Function::call`).
+    ///
+    /// Each nesting level costs native frames, so the nesting is bounded by
+    /// `depth::MAX_EXECUTION_DEPTH`: a host function which calls back into the
+    /// script reports [`VmErrorKind::MaxExecutionDepth`] rather than overflowing
+    /// the stack.
     pub fn call(&self, args: impl IntoIterator<Item = Value>) -> Result<Value, VmError> {
+        let _guard = depth::enter_execution()?;
+
         let args = args.into_iter().collect::<std::vec::Vec<_>>();
 
         match &self.inner {
@@ -267,7 +275,11 @@ impl Function {
             return Ok(None);
         }
 
-        // Slow path: build a machine for the function's own unit.
+        // Slow path: build a machine for the function's own unit. That machine
+        // nests inside this one's native frame, so it is bounded like a host
+        // call is.
+        let _guard = depth::enter_execution()?;
+
         let values = vm.stack().slice_at(addr, args)?.to_vec();
 
         let mut nested = Vm::new(fn_offset.context.clone(), fn_offset.unit.clone())

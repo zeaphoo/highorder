@@ -137,6 +137,25 @@ impl fmt::Debug for Vec {
     }
 }
 
+impl Vec {
+    /// Test two lists for equality, element by element.
+    ///
+    /// Fails when the elements nest deeper than `depth::MAX_VALUE_DEPTH`.
+    pub fn try_equal(&self, other: &Vec) -> Result<bool, crate::error::VmError> {
+        if self.inner.len() != other.inner.len() {
+            return Ok(false);
+        }
+
+        for (a, b) in self.inner.iter().zip(other.inner.iter()) {
+            if !a.try_equal(b)? {
+                return Ok(false);
+            }
+        }
+
+        Ok(true)
+    }
+}
+
 impl Dismantle for Vec {
     fn dismantle(&mut self, out: &mut Handover<'_>) {
         // `take` leaves the list empty, so the elements are moved out in one

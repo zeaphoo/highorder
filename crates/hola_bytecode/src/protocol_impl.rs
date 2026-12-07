@@ -46,7 +46,10 @@ pub fn call_builtin(
             return Ok(None);
         };
 
-        return Ok(Some(Value::bool(target.equal(other))));
+        // `try_equal` reports a graph nested past the depth bound instead of
+        // overflowing the stack; a host handler for the protocol is consulted
+        // before this builtin, so a type with its own equality never gets here.
+        return Ok(Some(Value::bool(target.try_equal(other)?)));
     }
 
     if protocol == &Protocol::LT
