@@ -6,7 +6,6 @@
     "build:codemirror": "pnpm --filter @highorder/codemirror-hola build",
     "test:codemirror": "pnpm --filter @highorder/codemirror-hola test",
     "build:wasm": "scripts/build-wasm.sh --copy",
-    "test:hola-compiler": "pnpm --filter hola-compiler exec vitest run",
     "dev:element": "pnpm --filter @highorder/webclient-element dev",
     "build:element": "pnpm --filter @highorder/webclient-element build",
     "test:element": "pnpm --filter @highorder/webclient-element test",
@@ -16,6 +15,6 @@
     "test:react": "pnpm --filter @highorder/webclient-react test",
     "dev:webapp": "pnpm --filter @highorder/webapp dev",
     "build:webapp": "pnpm --filter @highorder/webapp build",
-    "test": "pnpm test:core && pnpm test:react && pnpm test:element && pnpm test:hola-compiler && pnpm test:codemirror"
+    "test": "pnpm test:core && pnpm test:react && pnpm test:element && pnpm test:codemirror"
   }
 }

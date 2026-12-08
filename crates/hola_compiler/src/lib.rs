@@ -51,16 +51,99 @@ pub struct CompiledFile {
     pub warnings: Vec<String>,
 }
 
-/// Compile a source string into a [`CompiledFile`].
-pub fn compile_source(source: &str) -> Result<CompiledFile, CompileError> {
-    let mut parser = Parser::new(source);
-    let root = parser.parse().map_err(CompileError::from)?;
-    compile(&root)
+/// Everything a program is allowed to call.
+///
+/// A call site is checked against this list while compiling, so a command or
+/// function nobody implements is an error where it is written rather than a
+/// failure the first time that line runs. The list is built from the same
+/// declarations the host installs from ([`hola_system::NAMES`],
+/// [`hola_http::NAMES`], [`hola_bytecode::builtins::names`]), which is what
+/// keeps the check and the installation from disagreeing.
+///
+/// This crate cannot build it: it must not depend on the host modules. The
+/// caller which assembles an app does (`highorder_core::functions`).
+#[derive(Debug, Clone, Default)]
+pub struct FunctionRegistry {
+    names: std::collections::BTreeSet<String>,
+    /// Whether the check is switched off (`FunctionRegistry::unchecked`).
+    permissive: bool,
 }
 
-/// Compile an already parsed [`AstRoot`].
+impl FunctionRegistry {
+    /// An empty registry: a program may call nothing.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Add a name, dotted if it is namespaced (`fn.now`).
+    pub fn allow(mut self, name: &str) -> Self {
+        self.names.insert(name.to_owned());
+        self
+    }
+
+    /// Add every name in `names`.
+    pub fn allow_all<'a>(mut self, names: impl IntoIterator<Item = &'a str>) -> Self {
+        for name in names {
+            self.names.insert(name.to_owned());
+        }
+
+        self
+    }
+
+    /// Whether a program may call `name`.
+    pub fn allows(&self, name: &str) -> bool {
+        self.permissive || self.names.contains(name)
+    }
+
+    /// The names, sorted — for a message which lists what does exist.
+    pub fn iter(&self) -> impl Iterator<Item = &str> {
+        self.names.iter().map(String::as_str)
+    }
+
+    /// A registry which checks nothing.
+    ///
+    /// For tests of lowering, where the call targets are not the subject. Every
+    /// real entry point (the CLI, the server) uses a built registry, so this is
+    /// never the path a program takes.
+    pub fn unchecked() -> Self {
+        Self {
+            permissive: true,
+            ..Self::default()
+        }
+    }
+}
+
+/// Compile a source string into a [`CompiledFile`], without checking call
+/// sites.
+///
+/// Used by tests of the lowering itself. A program which is going to run goes
+/// through [`compile_source_with`], which is what rejects a call to a function
+/// nothing implements.
+pub fn compile_source(source: &str) -> Result<CompiledFile, CompileError> {
+    compile_source_with(source, &FunctionRegistry::unchecked())
+}
+
+/// Compile a source string, checking every call site against `registry`.
+pub fn compile_source_with(
+    source: &str,
+    registry: &FunctionRegistry,
+) -> Result<CompiledFile, CompileError> {
+    let mut parser = Parser::new(source);
+    let root = parser.parse().map_err(CompileError::from)?;
+    compile_checked(&root, registry)
+}
+
+/// Compile an already parsed [`AstRoot`], without checking call sites.
 pub fn compile_root(root: &AstRoot) -> Result<CompiledFile, CompileError> {
     compile(root)
+}
+
+/// Compile an already parsed [`AstRoot`], checking every call site.
+pub fn compile_checked(
+    root: &AstRoot,
+    registry: &FunctionRegistry,
+) -> Result<CompiledFile, CompileError> {
+    compiler::compile_with(root, registry)
 }
 
 impl CompiledFile {

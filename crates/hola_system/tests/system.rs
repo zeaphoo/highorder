@@ -6,7 +6,7 @@ use hola_bytecode::shared::Shared;
 use hola_bytecode::stack::Stack;
 use hola_bytecode::value::{Object, Value};
 use hola_bytecode::Hash;
-use hola_system::{ConsoleHost, MemoryConsole};
+use hola_system::{ConsoleHost, MemoryConsole, NAMES};
 
 fn object(entries: &[(&str, Value)]) -> Value {
     let mut object = Object::new();
@@ -83,6 +83,24 @@ fn install(console: Shared<MemoryConsole>) -> RuntimeContext {
     let mut context = RuntimeContext::new();
     ConsoleHost::new(console).install(&mut context);
     context
+}
+
+#[test]
+fn the_declared_names_are_what_install_registers() {
+    // `NAMES` is what the compiler checks call sites against. If it listed a
+    // name `install` does not register, a working program would be rejected; if
+    // it missed one, a broken program would only fail when that line ran.
+    let context = install(Shared::new(MemoryConsole::new()));
+
+    assert_eq!(context.len(), NAMES.len(), "installed: {NAMES:?}");
+
+    for name in NAMES {
+        let path = name.split('.').collect::<Vec<_>>();
+        assert!(
+            context.get(&Hash::type_hash(path)).is_some(),
+            "`{name}` is declared but not installed"
+        );
+    }
 }
 
 #[test]

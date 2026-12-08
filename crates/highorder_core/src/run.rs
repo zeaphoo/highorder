@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use hola_bytecode::shared::Shared;
-use hola_compiler::compile_source;
+use hola_compiler::compile_source_with;
 use hola_system::{Console, ConsoleHost, StdConsole};
 use hola_vm::CancelFlag;
 
@@ -72,7 +72,9 @@ pub async fn run_file_with_console<C: Console + Send + Sync + 'static>(
     let source = fs::read_to_string(options.file)
         .map_err(|error| RunError::compile(format!("{display}: {error}")))?;
 
-    let compiled = compile_source(&source)
+    // Checked against what this process can actually install, so a command
+    // nobody implements fails here rather than when a request reaches it.
+    let compiled = compile_source_with(&source, &crate::functions::standard())
         .map_err(|error| RunError::compile(format!("{display}:{}", error.render(&source))))?;
 
     for warning in &compiled.warnings {

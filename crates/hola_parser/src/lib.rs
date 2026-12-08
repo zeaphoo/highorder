@@ -19,11 +19,11 @@
 //!
 //! # One implementation, two consumers
 //!
-//! The editor (`packages/codemirror-hola`) is meant to run *this* parser,
-//! compiled to WebAssembly, rather than a grammar of its own — the grammar it
-//! had drifted three syntax generations before it was retired. Both sides are
-//! checked against the corpus in `tests/syntax/`, so "the editor disagrees with
-//! the runtime" is a failing test.
+//! The editor (`packages/codemirror-hola`) runs *this* parser, compiled to
+//! WebAssembly — the grammar it used to have drifted three syntax generations
+//! before it was retired. Both sides are checked against the corpus in
+//! `tests/syntax/`, so "the editor disagrees with the runtime" is a failing
+//! test.
 
 pub mod ast;
 pub mod error;

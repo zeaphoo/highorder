@@ -428,3 +428,64 @@ fn a_problem_with_a_whole_object_still_points_at_it() {
         error.render(source)
     );
 }
+
+#[test]
+fn a_call_to_something_nobody_implements_is_a_compile_error() {
+    // The registry is what the host declares it installs, so this is caught
+    // where it is written rather than the first time the line runs.
+    let registry = hola_compiler::FunctionRegistry::new()
+        .allow("ConsoleOut")
+        .allow("len");
+
+    let error = hola_compiler::compile_source_with(
+        r#"Program { ConsoleOut { text: {{ fn.now() }} } }"#,
+        &registry,
+    )
+    .expect_err("nothing implements fn.now here");
+
+    let rendered = error.render(r#"Program { ConsoleOut { text: {{ fn.now() }} } }"#);
+
+    // The call itself: `fn.now`, not the property which contains it.
+    assert_eq!(rendered, "1:33: no function named `fn.now`");
+}
+
+#[test]
+fn a_command_nobody_implements_is_a_compile_error_with_a_suggestion() {
+    let registry = hola_compiler::FunctionRegistry::new().allow("ConsoleOut");
+    let source = "Program {\n    ConsoleOutt { text: \"x\" }\n}\n";
+
+    let error = hola_compiler::compile_source_with(source, &registry).expect_err("typo");
+
+    assert!(
+        error.message.contains("no function named `ConsoleOutt`")
+            && error.message.contains("ConsoleOut"),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
+fn a_declared_function_is_accepted() {
+    let registry = hola_compiler::FunctionRegistry::new()
+        .allow("ConsoleOut")
+        .allow("fn.now");
+
+    hola_compiler::compile_source_with(
+        r#"Program { ConsoleOut { text: {{ fn.now() }} } }"#,
+        &registry,
+    )
+    .expect("the host declared both");
+}
+
+#[test]
+fn a_data_process_is_expanded_rather_than_called() {
+    // `DataProcess` is a container the compiler expands, so it is not a call
+    // and must not need to be in the registry.
+    let registry = hola_compiler::FunctionRegistry::new().allow("ConsoleOut");
+
+    hola_compiler::compile_source_with(
+        r#"Program { DataProcess { ConsoleOut { text: "x" } } }"#,
+        &registry,
+    )
+    .expect("DataProcess is structure, not a function");
+}

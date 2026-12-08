@@ -18,13 +18,21 @@ use hola_parser::ast::{
     Properties, PropertyValue, PropertyValueKind, UnaryOperator,
 };
 
-use crate::{CompileError, CompiledFile, CompiledProgram};
+use crate::{CompileError, CompiledFile, CompiledProgram, FunctionRegistry};
 
 /// The slot holding the `locals` object for the whole program.
 const LOCALS_SLOT: usize = 0;
 
-/// Compile all top-level `Program` objects.
+/// Compile all top-level `Program` objects, without checking call sites.
 pub fn compile(root: &AstRoot) -> Result<CompiledFile, CompileError> {
+    compile_with(root, &FunctionRegistry::unchecked())
+}
+
+/// Compile all top-level `Program` objects, checking every call site.
+pub fn compile_with(
+    root: &AstRoot,
+    registry: &FunctionRegistry,
+) -> Result<CompiledFile, CompileError> {
     let programs: Vec<&ObjectNode> = root
         .objects
         .iter()
@@ -69,7 +77,7 @@ pub fn compile(root: &AstRoot) -> Result<CompiledFile, CompileError> {
 
     for program in programs {
         let name = program_name(program)?.map(ToOwned::to_owned);
-        let unit = Compiler::new(name.as_deref()).compile_program(program)?;
+        let unit = Compiler::new(name.as_deref(), registry).compile_program(program)?;
         compiled.push(CompiledProgram { name, unit });
     }
 
@@ -91,8 +99,10 @@ fn program_name(program: &ObjectNode) -> Result<Option<&str>, CompileError> {
     }
 }
 
-struct Compiler {
+struct Compiler<'r> {
     unit: Unit,
+    /// What a call site is allowed to name.
+    registry: &'r FunctionRegistry,
     next_slot: usize,
     /// The entry name the unit is compiled under (`Program.name` or `main`).
     name: String,
@@ -111,8 +121,8 @@ struct Compiler {
     next_label: u32,
 }
 
-impl Compiler {
-    fn new(name: Option<&str>) -> Self {
+impl<'r> Compiler<'r> {
+    fn new(name: Option<&str>, registry: &'r FunctionRegistry) -> Self {
         let mut path = vec!["Program".to_owned()];
 
         if let Some(name) = name {
@@ -121,6 +131,7 @@ impl Compiler {
 
         Self {
             unit: Unit::new(),
+            registry,
             next_slot: 1,
             name: name.unwrap_or("main").to_owned(),
             path,
@@ -206,6 +217,8 @@ impl Compiler {
         self.compile_object(&node.properties, args_slot)?;
 
         let result = self.alloc();
+        self.resolve(&node.name, node.name_span_or_whole())?;
+
         let hash = Hash::type_hash([node.name.as_str()]);
         self.unit.set_name(hash, node.name.clone());
 
@@ -608,6 +621,8 @@ impl Compiler {
                     .at(expr.span, expr.span)
                 })?;
 
+                self.resolve(&path.join("."), expr.span)?;
+
                 let hash = Hash::type_hash(path.as_slice());
 
                 // Recorded so a call to something absent reads
@@ -639,6 +654,36 @@ impl Compiler {
                 })
             }
         }
+    }
+
+    /// Check that `name` is something a program may call.
+    ///
+    /// The registry is what the host declared it installs, so `fn.nope` or a
+    /// command nobody implements is reported here — where it is written, with a
+    /// line and a column — instead of the first time that line runs.
+    fn resolve(&self, name: &str, span: hola_parser::ast::Span) -> Result<(), CompileError> {
+        if self.registry.allows(name) {
+            return Ok(());
+        }
+
+        let known = self.registry.iter().collect::<Vec<_>>();
+
+        // A message which lists everything is unreadable once a host has a
+        // hundred objects; name the neighbours instead.
+        let suggestions = known
+            .iter()
+            .filter(|candidate| candidate.starts_with(name) || name.starts_with(**candidate))
+            .take(3)
+            .copied()
+            .collect::<Vec<_>>();
+
+        let mut message = format!("no function named `{name}`");
+
+        if !suggestions.is_empty() {
+            message.push_str(&format!(" (did you mean {}?)", suggestions.join(", ")));
+        }
+
+        Err(CompileError::new(message).at(span, span))
     }
 
     fn arith(&mut self, op: InstArithmeticOp, a: usize, b: usize, out: Output) {

@@ -11,8 +11,10 @@
 历史上编辑器有第二份实现：`packages/codemirror-hola/src/hola.grammar`（lezer 文法）
 加上 `packages/hola-compiler`（819 行 JS 的 tokenizer/parser）。两份都漂了 ——
 lezer 文法停在对象层，`{{ ... }}` 里的表达式一个都标不出来；JS 那份实现的是
-Rust 侧已经删掉的 JSON lowering。教训写在这一条里：**能被构建检验的实现才会
-被维护，第二份语法一定漂。**
+Rust 侧已经删掉的 JSON lowering。**两者都已删除**（前者在接入 wasm 时移除，后者
+在 2026-12 删除，`packages/` 里不再有第二份语法实现）。
+
+教训写在这一条里：**能被构建检验的实现才会被维护，第二份语法一定漂。**
 
 现在编辑器不再有自己的语法：
 
@@ -96,10 +98,19 @@ CI 里也有一条 `scripts/build-wasm.sh`。
 
 ## 6. 已知限制
 
-- **解析是整文件、同步的**：每次输入重解析全部文本。几百行是亚毫秒级；上万行
-  需要增量（CodeMirror 的 `TreeFragment` 复用在 `createParse` 里还没有实现）。
+- **解析是整文件、同步的**：每次输入重解析全部文本（`createParse` 忽略
+  `TreeFragment`）。几百行是亚毫秒级，上万行需要增量。
+
+  **待办（增量解析）**：`HolaParser.createParse` 目前把 `fragments` 丢掉，整篇
+  重解析。要做的两件事：
+  1. Rust 侧接受「只解析一段」的入口（现在是整串 parse）；
+  2. JS 侧把未变动的 `TreeFragment` 直接复用，只把改动区间交给 wasm。
+  触发条件：单文件超过约一万行，或输入时 perceivable 卡顿。设计参考
+  CodeMirror 的 `parseMixed`/`TreeFragment.applyChanges`。
+
+  注意 wasm 侧现在还是「一次性返回整棵树」，增量需要它按区间返回，ABI 也要扩。
 - **补全很小**：只列 `locals` 与 builtins。宿主对象（`ConsoleOut`、`Fetch`…）
   的名字还没有一份可查询的注册表，编一份假的比不补全更糟。
 - **没有语义诊断**：`{{ fn.nope(1) }}` 只有在运行时才报「no function named」。
   要提前报错，得先有对象/函数注册表，那是语言层的工作。
-- `packages/hola-compiler`（JS 那份实现）**没有任何调用者**，等待删除或冻结。
+- ~~`packages/hola-compiler`~~：已删除（无调用者）。

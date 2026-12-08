@@ -15,6 +15,23 @@ use hola_core::Hash;
 use hola_system::{ConsoleHost, MemoryConsole};
 use hola_vm::{Vm, VmExecution, VmOutcome};
 
+/// The names `Fetch` answers to, checked against what `install` registers.
+#[test]
+fn the_declared_names_are_what_install_registers() {
+    // `NAMES` is what the compiler checks call sites against, so the two must
+    // be the same list: a name here which `install` does not register would
+    // reject a program that would have worked.
+    let mut context = RuntimeContext::new();
+    hola_http::install(&mut context);
+
+    assert_eq!(context.len(), hola_http::NAMES.len());
+
+    for name in hola_http::NAMES {
+        let path = name.split('.').collect::<Vec<_>>();
+        assert!(context.get(&Hash::type_hash(path)).is_some(), "`{name}`");
+    }
+}
+
 /// How long the slow route waits before answering.
 const SLOW: Duration = Duration::from_millis(120);
 

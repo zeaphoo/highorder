@@ -42,7 +42,8 @@ Hola（HighOrder Language）是 HighOrder 平台的声明式应用描述语言�
 - **语义权威**：`crates/hola_parser`（→ `hola_compiler` → `hola_bytecode`）。
 - **编辑器**（`packages/codemirror-hola`）：跑的就是这个解析器 —— 它被编成
   WebAssembly（`crates/hola_wasm`），高亮、折叠与诊断都来自同一棵树。
-  lezer 文法与 `packages/hola-compiler` 那两份实现已被取代。
+  lezer 文法与 `packages/hola-compiler` 那两份实现都已删除：`packages/` 里不再有
+  第二份语法实现。
 - 边界、wasm 接口与已知限制见 [editor-support.md](./editor-support.md)。
 
 ## 设计约定

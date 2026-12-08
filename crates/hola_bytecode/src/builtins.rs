@@ -372,6 +372,20 @@ mod tests {
     }
 
     #[test]
+    fn the_declared_names_are_what_install_registers() {
+        // `names()` is what the compiler checks call sites against.
+        let mut context = RuntimeContext::new();
+        install(&mut context);
+
+        assert_eq!(context.len(), names().count());
+
+        for name in names() {
+            let path = name.split('.').collect::<Vec<_>>();
+            assert!(context.get(&Hash::type_hash(path)).is_some(), "`{name}`");
+        }
+    }
+
+    #[test]
     fn both_spellings_are_installed() {
         let mut context = RuntimeContext::new();
         install(&mut context);

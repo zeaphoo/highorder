@@ -78,6 +78,11 @@ pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Building the client can fail — a machine with no certificate store cannot do
 /// TLS — and that failure is reported when the command is called rather than
 /// when the app is assembled: a document which never fetches should still run.
+/// The names this module answers to, for the compiler's call-site check.
+///
+/// `hola_http/tests/fetch.rs` asserts that `install` registers exactly these.
+pub const NAMES: &[&str] = &[FETCH];
+
 pub fn install(context: &mut RuntimeContext) {
     install_client(context, HttpClient::new());
 }

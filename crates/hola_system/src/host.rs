@@ -23,6 +23,14 @@ use hola_bytecode::value::{Object, Value};
 
 use crate::console::Console;
 
+/// The names this module answers to.
+///
+/// Declared here, next to the `install` which registers them, because the
+/// compiler checks call sites against this list *before* a program runs: a
+/// command nobody implements is a compile error, not a surprise at runtime.
+/// `hola_system/tests/system.rs` asserts that `install` registers exactly these.
+pub const NAMES: &[&str] = &["ConsoleOut", "ConsoleInput"];
+
 /// Installs the `ConsoleOut` / `ConsoleInput` handlers.
 pub struct ConsoleHost<C> {
     console: Shared<C>,

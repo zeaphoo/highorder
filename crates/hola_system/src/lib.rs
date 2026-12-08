@@ -10,4 +10,4 @@ pub mod console;
 pub mod host;
 
 pub use console::{Console, MemoryConsole, StdConsole};
-pub use host::ConsoleHost;
+pub use host::{ConsoleHost, NAMES};
