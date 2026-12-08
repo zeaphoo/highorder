@@ -404,3 +404,27 @@ fn a_slice_is_lowered_with_only_the_bounds_it_has() {
         assert_eq!(slice.1.is_some(), want_end, "{source}");
     }
 }
+
+#[test]
+fn a_compile_error_carries_a_span_which_renders_as_line_and_column() {
+    // The parser records spans; the compiler keeps them so a message can say
+    // where instead of only what.
+    let source = "Program {\n    locals: {\n        a: {{ nope }}\n    }\n}\n";
+    let error = compile_source(source).expect_err("`nope` is not a variable");
+
+    assert_eq!(error.render(source), "3:15: unknown variable `nope`");
+}
+
+#[test]
+fn a_problem_with_a_whole_object_still_points_at_it() {
+    let source = "Program {\n    locals: 1\n}\n";
+    let error = compile_source(source).expect_err("locals must be an object");
+
+    assert!(
+        error
+            .render(source)
+            .starts_with("2:13: Program.locals must be an object"),
+        "{}",
+        error.render(source)
+    );
+}

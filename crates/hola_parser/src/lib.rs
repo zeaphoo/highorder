@@ -10,10 +10,20 @@
 //! `hola_compiler`, and nothing here knows about values, objects or the
 //! machine.
 //!
-//! The editor (CodeMirror) has a grammar of its own in
-//! `packages/codemirror-hola`; it exists for highlighting, is not the
-//! authority for what a program means, and is expected to drift only in ways
-//! which do not change how a program runs.
+//! # Spans
+//!
+//! Every node in the tree carries a byte range ([`ast::Span`]), for two
+//! consumers: a diagnostic which says *where*, and the editor, whose syntax
+//! tree must cover the text it came from. Errors carry one too
+//! ([`error::SyntaxError`]).
+//!
+//! # One implementation, two consumers
+//!
+//! The editor (`packages/codemirror-hola`) is meant to run *this* parser,
+//! compiled to WebAssembly, rather than a grammar of its own — the grammar it
+//! had drifted three syntax generations before it was retired. Both sides are
+//! checked against the corpus in `tests/syntax/`, so "the editor disagrees with
+//! the runtime" is a failing test.
 
 pub mod ast;
 pub mod error;

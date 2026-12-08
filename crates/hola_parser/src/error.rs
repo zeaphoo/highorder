@@ -96,8 +96,11 @@ impl SyntaxError {
 }
 
 impl std::fmt::Display for SyntaxError {
+    /// The message alone: the caller already says this is an error, and the
+    /// span travels separately (see [`SyntaxError::format`] for the version
+    /// which includes a line and a column).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Syntax Error: {}", self.message)
+        f.write_str(&self.message)
     }
 }
 

@@ -1,6 +1,6 @@
 #[cfg(test)]
 mod tests {
-    use hola_parser::ast::{Expr, LiteralKind, NumberValue};
+    use hola_parser::ast::{Expr, ExprKind, LiteralKind, NumberValue};
     use hola_parser::expression_parser::parse_expression;
     use hola_parser::tokenizer::{TokenKind, Tokenizer};
 
@@ -17,10 +17,10 @@ mod tests {
         let expr = parse_expression(&expr_tokens).unwrap();
 
         // Should be a Grouping expression containing a Binary expression
-        match expr {
-            Expr::Grouping(boxed_expr) => {
-                match *boxed_expr {
-                    Expr::Binary(_, _, _) => {} // Correct
+        match expr.kind {
+            ExprKind::Grouping(boxed_expr) => {
+                match boxed_expr.kind {
+                    ExprKind::Binary(_, _, _) => {} // Correct
                     _ => panic!("Expected Binary expression inside grouping"),
                 }
             }
@@ -40,12 +40,12 @@ mod tests {
             .collect();
         let expr = parse_expression(&expr_tokens).unwrap();
 
-        match expr {
-            Expr::List(items) => {
+        match expr.kind {
+            ExprKind::List(items) => {
                 assert_eq!(items.len(), 3);
                 // Check first item is a literal 1
-                match &items[0] {
-                    Expr::Literal(LiteralKind::Number(NumberValue::Int(1))) => {}
+                match &items[0].kind {
+                    ExprKind::Literal(LiteralKind::Number(NumberValue::Int(1))) => {}
                     _ => panic!("First item should be literal 1"),
                 }
             }
@@ -65,8 +65,8 @@ mod tests {
             .collect();
         let expr = parse_expression(&expr_tokens).unwrap();
 
-        match expr {
-            Expr::List(items) => {
+        match expr.kind {
+            ExprKind::List(items) => {
                 assert_eq!(items.len(), 0);
             }
             _ => panic!("Expected List expression"),
@@ -85,8 +85,8 @@ mod tests {
             .collect();
         let expr = parse_expression(&expr_tokens).unwrap();
 
-        match expr {
-            Expr::ListGet(_, _) => {} // Correct
+        match expr.kind {
+            ExprKind::ListGet(_, _) => {} // Correct
             _ => panic!("Expected ListGet expression"),
         }
     }
@@ -123,16 +123,25 @@ mod tests {
         );
         assert!(!kinds.contains(&TokenKind::QuestionDot));
 
-        assert!(matches!(parse("{{ a?.b }}"), Expr::OptionalGet(..)));
+        assert!(matches!(
+            parse("{{ a?.b }}").kind,
+            ExprKind::OptionalGet(..)
+        ));
     }
 
     #[test]
     fn slices_take_either_bound_or_none() {
-        match parse("{{ list[1:3] }}") {
-            Expr::Slice(target, Some(start), Some(end)) => {
-                assert!(matches!(*target, Expr::Variable(_)));
-                assert!(matches!(*start, Expr::Literal(LiteralKind::Number(_))));
-                assert!(matches!(*end, Expr::Literal(LiteralKind::Number(_))));
+        match parse("{{ list[1:3] }}").kind {
+            ExprKind::Slice(target, Some(start), Some(end)) => {
+                assert!(matches!(target.kind, ExprKind::Variable(_)));
+                assert!(matches!(
+                    start.kind,
+                    ExprKind::Literal(LiteralKind::Number(_))
+                ));
+                assert!(matches!(
+                    end.kind,
+                    ExprKind::Literal(LiteralKind::Number(_))
+                ));
             }
             other => panic!("expected a slice with both bounds, got {other:?}"),
         }
@@ -142,8 +151,8 @@ mod tests {
             ("{{ list[:3] }}", false, true),
             ("{{ list[:] }}", false, false),
         ] {
-            match parse(source) {
-                Expr::Slice(_, start, end) => {
+            match parse(source).kind {
+                ExprKind::Slice(_, start, end) => {
                     assert_eq!(start.is_some(), want_start, "{source}");
                     assert_eq!(end.is_some(), want_end, "{source}");
                 }
@@ -154,7 +163,10 @@ mod tests {
 
     #[test]
     fn a_plain_index_is_not_a_slice() {
-        assert!(matches!(parse("{{ list[1] }}"), Expr::ListGet(..)));
-        assert!(matches!(parse("{{ list[1 + 1] }}"), Expr::ListGet(..)));
+        assert!(matches!(parse("{{ list[1] }}").kind, ExprKind::ListGet(..)));
+        assert!(matches!(
+            parse("{{ list[1 + 1] }}").kind,
+            ExprKind::ListGet(..)
+        ));
     }
 }

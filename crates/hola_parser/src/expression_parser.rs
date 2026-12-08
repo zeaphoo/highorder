@@ -1,4 +1,7 @@
-use crate::ast::{BinaryOperator, Expr, LiteralKind, LogicalOperator, UnaryOperator};
+use crate::ast::{
+    BinaryOperator, Expr, ExprKind, LiteralKind, LogicalOperator, NumberValue, Span, UnaryOperator,
+};
+use crate::error::SyntaxError;
 use crate::tokenizer::{Token, TokenKind};
 
 // Pratt parser implementation for expressions.
@@ -24,7 +27,7 @@ enum Precedence {
 }
 
 // The main function to parse an expression.
-pub fn parse_expression(tokens: &[Token]) -> Result<Expr, String> {
+pub fn parse_expression(tokens: &[Token]) -> Result<Expr, SyntaxError> {
     let mut parser = ExpressionParser::new(tokens);
     parser.parse_precedence(Precedence::Assignment)
 }
@@ -39,7 +42,7 @@ impl<'a> ExpressionParser<'a> {
         Self { tokens, cursor: 0 }
     }
 
-    fn parse_precedence(&mut self, precedence: Precedence) -> Result<Expr, String> {
+    fn parse_precedence(&mut self, precedence: Precedence) -> Result<Expr, SyntaxError> {
         let mut expr = self.parse_prefix()?;
 
         while self.cursor < self.tokens.len() {
@@ -74,12 +77,19 @@ impl<'a> ExpressionParser<'a> {
         Ok(expr)
     }
 
-    fn parse_prefix(&mut self) -> Result<Expr, String> {
+    fn parse_prefix(&mut self) -> Result<Expr, SyntaxError> {
         if self.cursor >= self.tokens.len() {
-            return Err("Unexpected end of expression".to_string());
+            // The end of the expression is the end of the last token, which is
+            // where a reader would put the missing operand.
+            return Err(SyntaxError::new(
+                "Unexpected end of expression.".to_owned(),
+                self.end_span(),
+            ));
         }
 
         let token = self.advance();
+        let span = token.span;
+
         match token.kind {
             TokenKind::NumberLiteral => {
                 // The tokenizer only produces well-formed numbers, so this is
@@ -90,50 +100,79 @@ impl<'a> ExpressionParser<'a> {
                     token
                         .value
                         .parse::<f64>()
-                        .map(crate::ast::NumberValue::Float)
-                        .map_err(|_| format!("invalid number literal `{}`", token.value))?
+                        .map(NumberValue::Float)
+                        .map_err(|_| {
+                            SyntaxError::new(
+                                format!("invalid number literal `{}`", token.value),
+                                span,
+                            )
+                        })?
                 } else {
                     token
                         .value
                         .parse::<i64>()
-                        .map(crate::ast::NumberValue::Int)
+                        .map(NumberValue::Int)
                         .map_err(|_| {
-                            format!("integer literal `{}` does not fit in 64 bits", token.value)
+                            SyntaxError::new(
+                                format!(
+                                    "integer literal `{}` does not fit in 64 bits",
+                                    token.value
+                                ),
+                                span,
+                            )
                         })?
                 };
 
-                Ok(Expr::Literal(LiteralKind::Number(number)))
+                Ok(Expr::new(
+                    ExprKind::Literal(LiteralKind::Number(number)),
+                    span,
+                ))
             }
-            TokenKind::StringLiteral => Ok(Expr::Literal(LiteralKind::String(token.value.clone()))),
-            TokenKind::ColorLiteral => Ok(Expr::Literal(LiteralKind::Color(token.value.clone()))),
-            TokenKind::BoolLiteral => Ok(Expr::Literal(LiteralKind::Bool(
-                token.value.parse().unwrap(),
-            ))),
-            TokenKind::NullLiteral => Ok(Expr::Literal(LiteralKind::Null)),
-            TokenKind::Identifier => Ok(Expr::Variable(token.value.clone())),
+            TokenKind::StringLiteral => Ok(Expr::new(
+                ExprKind::Literal(LiteralKind::String(token.value.clone())),
+                span,
+            )),
+            TokenKind::ColorLiteral => Ok(Expr::new(
+                ExprKind::Literal(LiteralKind::Color(token.value.clone())),
+                span,
+            )),
+            TokenKind::BoolLiteral => Ok(Expr::new(
+                ExprKind::Literal(LiteralKind::Bool(token.value == "true")),
+                span,
+            )),
+            TokenKind::NullLiteral => Ok(Expr::new(ExprKind::Literal(LiteralKind::Null), span)),
+            TokenKind::Identifier => Ok(Expr::new(ExprKind::Variable(token.value.clone()), span)),
             TokenKind::Minus | TokenKind::Bang => {
-                let op = if token.kind == TokenKind::Minus {
+                let operator = if token.kind == TokenKind::Minus {
                     UnaryOperator::Negate
                 } else {
                     UnaryOperator::Not
                 };
-                let right = self.parse_precedence(Precedence::Unary)?;
-                Ok(Expr::Unary(op, Box::new(right)))
+
+                let operand = self.parse_precedence(Precedence::Unary)?;
+                let span = Span::union_span(span, operand.span);
+
+                Ok(Expr::new(
+                    ExprKind::Unary(operator, Box::new(operand)),
+                    span,
+                ))
             }
             TokenKind::LParen => {
-                let expr = self.parse_precedence(Precedence::Assignment)?;
-                self.consume(TokenKind::RParen, "Expect ')' after expression.")?;
-                Ok(Expr::Grouping(Box::new(expr)))
+                let inner = self.parse_precedence(Precedence::Assignment)?;
+                let close = self.expect(TokenKind::RParen, "Expect ')' after expression.")?;
+                let span = Span::new(span.start, close.span.end);
+
+                Ok(Expr::new(ExprKind::Grouping(Box::new(inner)), span))
             }
             TokenKind::LBracket => {
                 self.cursor -= 1; // Step back to re-process the bracket
                 self.parse_list()
             }
-            _ => Err(describe_unexpected(token, "in an expression")),
+            _ => Err(unexpected(token, "in an expression")),
         }
     }
 
-    fn parse_infix(&mut self, left: Expr) -> Result<Expr, String> {
+    fn parse_infix(&mut self, left: Expr) -> Result<Expr, SyntaxError> {
         let token = self.peek();
         let precedence = self.get_precedence(token.kind);
 
@@ -143,30 +182,34 @@ impl<'a> ExpressionParser<'a> {
         // operator's own precedence, so `2 ** 3 ** 2` groups to the right.
         if token.kind == TokenKind::StarStar {
             let right = self.parse_precedence(Precedence::Unary)?;
-            return Ok(Expr::Binary(
-                Box::new(left),
-                BinaryOperator::Power,
-                Box::new(right),
-            ));
+
+            return Ok(Expr::binary(left, BinaryOperator::Power, right));
         }
 
         let right = self.parse_precedence(precedence)?;
 
         // Check if this is a logical operator
         match token.kind {
-            TokenKind::AndAnd => Ok(Expr::Logical(
-                Box::new(left),
-                LogicalOperator::And,
-                Box::new(right),
-            )),
-            TokenKind::OrOr => Ok(Expr::Logical(
-                Box::new(left),
-                LogicalOperator::Or,
-                Box::new(right),
-            )),
+            TokenKind::AndAnd => {
+                let span = Span::union_span(left.span, right.span);
+
+                Ok(Expr::new(
+                    ExprKind::Logical(Box::new(left), LogicalOperator::And, Box::new(right)),
+                    span,
+                ))
+            }
+            TokenKind::OrOr => {
+                let span = Span::union_span(left.span, right.span);
+
+                Ok(Expr::new(
+                    ExprKind::Logical(Box::new(left), LogicalOperator::Or, Box::new(right)),
+                    span,
+                ))
+            }
             _ => {
                 let operator = self.get_binary_operator(token.kind)?;
-                Ok(Expr::Binary(Box::new(left), operator, Box::new(right)))
+
+                Ok(Expr::binary(left, operator, right))
             }
         }
     }
@@ -191,7 +234,7 @@ impl<'a> ExpressionParser<'a> {
         }
     }
 
-    fn get_binary_operator(&self, kind: TokenKind) -> Result<BinaryOperator, String> {
+    fn get_binary_operator(&self, kind: TokenKind) -> Result<BinaryOperator, SyntaxError> {
         match kind {
             TokenKind::Plus => Ok(BinaryOperator::Add),
             TokenKind::Minus => Ok(BinaryOperator::Subtract),
@@ -206,7 +249,10 @@ impl<'a> ExpressionParser<'a> {
             TokenKind::LessEqual => Ok(BinaryOperator::LessEqual),
             TokenKind::Greater => Ok(BinaryOperator::Greater),
             TokenKind::GreaterEqual => Ok(BinaryOperator::GreaterEqual),
-            _ => Err(format!("Not a binary operator: {:?}", kind)),
+            _ => Err(SyntaxError::new(
+                format!("Not a binary operator: {:?}", kind),
+                self.peek().span,
+            )),
         }
     }
 
@@ -220,43 +266,64 @@ impl<'a> ExpressionParser<'a> {
         &self.tokens[self.cursor]
     }
 
+    /// The span to report an end-of-expression problem with.
+    fn end_span(&self) -> Span {
+        self.tokens
+            .last()
+            .map(|token| Span::new(token.span.end, token.span.end))
+            .unwrap_or_else(Span::empty)
+    }
+
     /// Advance, or report `message` when the expression ended.
     ///
     /// `advance` indexes the token slice directly, so anything which consumes a
     /// token without peeking first has to go through this — `{{ 1. }}` ends
     /// right after the dot.
-    fn expect_token(&mut self, message: &str) -> Result<&'a Token, String> {
+    fn expect_token(&mut self, message: &str) -> Result<&'a Token, SyntaxError> {
         if self.cursor >= self.tokens.len() {
-            return Err(message.to_string());
+            return Err(SyntaxError::new(message.to_owned(), self.end_span()));
         }
 
         Ok(self.advance())
     }
 
-    fn consume(&mut self, kind: TokenKind, message: &str) -> Result<(), String> {
-        if self.peek().kind == kind {
-            self.advance();
-            Ok(())
-        } else {
-            Err(message.to_string())
+    fn expect(&mut self, kind: TokenKind, message: &str) -> Result<&'a Token, SyntaxError> {
+        if self.cursor >= self.tokens.len() {
+            return Err(SyntaxError::new(message.to_owned(), self.end_span()));
         }
+
+        let token = self.peek();
+
+        if token.kind != kind {
+            return Err(SyntaxError::new(
+                format!("{message} Found {:?} instead.", token.kind),
+                token.span,
+            ));
+        }
+
+        Ok(self.advance())
     }
 
     /// Parse `condition ? then : other` or `left ?? right`.
     ///
     /// Both start with `?`; the second `?` decides which one it is.
-    fn parse_question(&mut self, condition: Expr) -> Result<Expr, String> {
+    fn parse_question(&mut self, condition: Expr) -> Result<Expr, SyntaxError> {
         self.advance(); // consume '?'
 
         if self.cursor < self.tokens.len() && self.peek().kind == TokenKind::Question {
             self.advance(); // consume the second '?'
 
             let right = self.parse_precedence(Precedence::Coalesce)?;
-            return Ok(Expr::Coalesce(Box::new(condition), Box::new(right)));
+            let span = Span::union_span(condition.span, right.span);
+
+            return Ok(Expr::new(
+                ExprKind::Coalesce(Box::new(condition), Box::new(right)),
+                span,
+            ));
         }
 
         let then = self.parse_precedence(Precedence::Assignment)?;
-        self.consume(
+        self.expect(
             TokenKind::Colon,
             "Expect ':' after the then-branch of `?:`.",
         )?;
@@ -264,39 +331,70 @@ impl<'a> ExpressionParser<'a> {
         // Parsed at the lowest level so a nested `?:` belongs to this branch:
         // `a ? b : c ? d : e` is `a ? b : (c ? d : e)`.
         let other = self.parse_precedence(Precedence::Assignment)?;
+        let span = Span::union_span(condition.span, other.span);
 
-        Ok(Expr::Conditional(
-            Box::new(condition),
-            Box::new(then),
-            Box::new(other),
+        Ok(Expr::new(
+            ExprKind::Conditional(Box::new(condition), Box::new(then), Box::new(other)),
+            span,
         ))
     }
 
-    fn parse_get_expression(&mut self, left: Expr) -> Result<Expr, String> {
+    fn parse_get_expression(&mut self, left: Expr) -> Result<Expr, SyntaxError> {
         self.advance(); // Consume dot
         let token = self.expect_token("Expect property name after '.'.")?;
-        if token.kind == TokenKind::Identifier {
-            Ok(Expr::Get(Box::new(left), token.value.clone()))
-        } else {
-            Err(describe_unexpected(token, "after '.'"))
+
+        if token.kind != TokenKind::Identifier {
+            return Err(unexpected(token, "after '.'"));
         }
+
+        let span = Span::union_span(left.span, token.span);
+
+        Ok(Expr::new(
+            ExprKind::Get(Box::new(left), token.value.clone()),
+            span,
+        ))
     }
 
-    fn parse_call_expression(&mut self, callee: Expr) -> Result<Expr, String> {
+    /// `base?.field`, the checked form of `.`.
+    fn parse_optional_get(&mut self, left: Expr) -> Result<Expr, SyntaxError> {
+        self.advance(); // consume '?.'
+        let token = self.expect_token("Expect property name after '?.'.")?;
+
+        if token.kind != TokenKind::Identifier {
+            return Err(unexpected(token, "after '?.'"));
+        }
+
+        let span = Span::union_span(left.span, token.span);
+
+        Ok(Expr::new(
+            ExprKind::OptionalGet(Box::new(left), token.value.clone()),
+            span,
+        ))
+    }
+
+    fn parse_call_expression(&mut self, callee: Expr) -> Result<Expr, SyntaxError> {
         // current token is '('
         self.advance();
         let mut args: Vec<Expr> = Vec::new();
+
         // handle empty argument list
         if self.cursor < self.tokens.len() && self.peek().kind == TokenKind::RParen {
-            self.advance();
-            return Ok(Expr::Call(Box::new(callee), args));
+            let close = self.advance();
+            let span = Span::new(callee.span.start, close.span.end);
+
+            return Ok(Expr::new(ExprKind::Call(Box::new(callee), args), span));
         }
+
         loop {
-            let arg = self.parse_precedence(Precedence::Assignment)?;
-            args.push(arg);
+            args.push(self.parse_precedence(Precedence::Assignment)?);
+
             if self.cursor >= self.tokens.len() {
-                return Err("Unterminated call, missing ')'".to_string());
+                return Err(SyntaxError::new(
+                    "Unterminated call, missing ')'.".to_owned(),
+                    self.end_span(),
+                ));
             }
+
             match self.peek().kind {
                 TokenKind::Comma => {
                     self.advance();
@@ -305,29 +403,44 @@ impl<'a> ExpressionParser<'a> {
                     self.advance();
                     break;
                 }
-                _ => return Err("Expected ',' or ')' in argument list".to_string()),
+                _ => {
+                    return Err(SyntaxError::new(
+                        "Expect ',' or ')' in an argument list.".to_owned(),
+                        self.peek().span,
+                    ))
+                }
             }
         }
-        Ok(Expr::Call(Box::new(callee), args))
+
+        let close = self.tokens[self.cursor - 1].span;
+        let span = Span::new(callee.span.start, close.end);
+
+        Ok(Expr::new(ExprKind::Call(Box::new(callee), args), span))
     }
 
-    fn parse_list(&mut self) -> Result<Expr, String> {
-        self.advance(); // consume '['
+    fn parse_list(&mut self) -> Result<Expr, SyntaxError> {
+        let open = self.advance(); // consume '['
         let mut items: Vec<Expr> = Vec::new();
 
         // Handle empty list
         if self.peek().kind == TokenKind::RBracket {
-            self.advance(); // consume ']'
-            return Ok(Expr::List(items));
+            let close = self.advance(); // consume ']'
+
+            return Ok(Expr::new(
+                ExprKind::List(items),
+                Span::new(open.span.start, close.span.end),
+            ));
         }
 
         // Parse list items
         loop {
-            let item = self.parse_precedence(Precedence::Assignment)?;
-            items.push(item);
+            items.push(self.parse_precedence(Precedence::Assignment)?);
 
             if self.cursor >= self.tokens.len() {
-                return Err("Unterminated list, missing ']".to_string());
+                return Err(SyntaxError::new(
+                    "Unterminated list, missing ']'.".to_owned(),
+                    self.end_span(),
+                ));
             }
 
             match self.peek().kind {
@@ -335,29 +448,29 @@ impl<'a> ExpressionParser<'a> {
                     self.advance();
                     // Allow trailing comma
                     if self.peek().kind == TokenKind::RBracket {
-                        self.advance(); // consume ']'
-                        return Ok(Expr::List(items));
+                        let close = self.advance(); // consume ']'
+
+                        return Ok(Expr::new(
+                            ExprKind::List(items),
+                            Span::new(open.span.start, close.span.end),
+                        ));
                     }
                 }
                 TokenKind::RBracket => {
-                    self.advance(); // consume ']'
-                    break;
+                    let close = self.advance(); // consume ']'
+
+                    return Ok(Expr::new(
+                        ExprKind::List(items),
+                        Span::new(open.span.start, close.span.end),
+                    ));
                 }
-                _ => return Err("Expected ',' or ']' in list".to_string()),
+                _ => {
+                    return Err(SyntaxError::new(
+                        "Expect ',' or ']' in a list.".to_owned(),
+                        self.peek().span,
+                    ))
+                }
             }
-        }
-
-        Ok(Expr::List(items))
-    }
-
-    /// `base?.field`, the checked form of `.`.
-    fn parse_optional_get(&mut self, left: Expr) -> Result<Expr, String> {
-        self.advance(); // consume '?.'
-        let token = self.expect_token("Expect property name after '?.'.")?;
-        if token.kind == TokenKind::Identifier {
-            Ok(Expr::OptionalGet(Box::new(left), token.value.clone()))
-        } else {
-            Err(describe_unexpected(token, "after '?.'"))
         }
     }
 
@@ -365,14 +478,16 @@ impl<'a> ExpressionParser<'a> {
     ///
     /// A `:` anywhere inside the brackets makes it a slice; either bound may be
     /// left out, so `[:2]`, `[1:]` and `[:]` are all slices.
-    fn parse_list_get(&mut self, left: Expr) -> Result<Expr, String> {
+    fn parse_list_get(&mut self, left: Expr) -> Result<Expr, SyntaxError> {
         self.advance(); // consume '['
 
         if self.peek().kind == TokenKind::Colon {
             self.advance(); // consume ':'
             let end = self.parse_optional_bound()?;
-            self.consume(TokenKind::RBracket, "Expect ']' after slice.")?;
-            return Ok(Expr::Slice(Box::new(left), None, end));
+            let close = self.expect(TokenKind::RBracket, "Expect ']' after a slice.")?;
+            let span = Span::new(left.span.start, close.span.end);
+
+            return Ok(Expr::new(ExprKind::Slice(Box::new(left), None, end), span));
         }
 
         let first = self.parse_precedence(Precedence::Assignment)?;
@@ -380,17 +495,27 @@ impl<'a> ExpressionParser<'a> {
         if self.peek().kind == TokenKind::Colon {
             self.advance(); // consume ':'
             let end = self.parse_optional_bound()?;
-            self.consume(TokenKind::RBracket, "Expect ']' after slice.")?;
-            return Ok(Expr::Slice(Box::new(left), Some(Box::new(first)), end));
+            let close = self.expect(TokenKind::RBracket, "Expect ']' after a slice.")?;
+            let span = Span::new(left.span.start, close.span.end);
+
+            return Ok(Expr::new(
+                ExprKind::Slice(Box::new(left), Some(Box::new(first)), end),
+                span,
+            ));
         }
 
-        self.consume(TokenKind::RBracket, "Expect ']' after index.")?;
-        Ok(Expr::ListGet(Box::new(left), Box::new(first)))
+        let close = self.expect(TokenKind::RBracket, "Expect ']' after an index.")?;
+        let span = Span::new(left.span.start, close.span.end);
+
+        Ok(Expr::new(
+            ExprKind::ListGet(Box::new(left), Box::new(first)),
+            span,
+        ))
     }
 
     /// The `end` of a slice, which is omitted by a `]`.
-    fn parse_optional_bound(&mut self) -> Result<Option<Box<Expr>>, String> {
-        if self.peek().kind == TokenKind::RBracket {
+    fn parse_optional_bound(&mut self) -> Result<Option<Box<Expr>>, SyntaxError> {
+        if self.cursor < self.tokens.len() && self.peek().kind == TokenKind::RBracket {
             return Ok(None);
         }
 
@@ -404,13 +529,15 @@ impl<'a> ExpressionParser<'a> {
 ///
 /// `Unknown` carries the text the tokenizer refused (`1e3`, `0x10`, an
 /// unterminated string), and a bare `Unknown` in a message would hide it.
-fn describe_unexpected(token: &Token, where_: &str) -> String {
-    if token.value.is_empty() {
+fn unexpected(token: &Token, where_: &str) -> SyntaxError {
+    let message = if token.value.is_empty() {
         format!("Unexpected token {:?} {where_}.", token.kind)
     } else {
         format!(
             "Unexpected token {:?} `{}` {where_}.",
             token.kind, token.value
         )
-    }
+    };
+
+    SyntaxError::new(message, token.span)
 }

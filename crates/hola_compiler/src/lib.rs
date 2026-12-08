@@ -23,8 +23,10 @@ mod compiler;
 use std::fmt;
 
 use hola_bytecode::unit::Unit;
-use hola_parser::ast::AstRoot;
+use hola_parser::ast::{AstRoot, Span};
+use hola_parser::error::SyntaxError;
 use hola_parser::parser::Parser;
+use hola_parser::position::LineOffsets;
 
 pub use compiler::compile;
 
@@ -52,7 +54,7 @@ pub struct CompiledFile {
 /// Compile a source string into a [`CompiledFile`].
 pub fn compile_source(source: &str) -> Result<CompiledFile, CompileError> {
     let mut parser = Parser::new(source);
-    let root = parser.parse().map_err(CompileError::new)?;
+    let root = parser.parse().map_err(CompileError::from)?;
     compile(&root)
 }
 
@@ -132,12 +134,51 @@ impl CompiledFile {
 #[derive(Debug, Clone)]
 pub struct CompileError {
     pub message: String,
+    /// Where in the source the problem is, when the parser or the lowering
+    /// knows. A byte range, as `hola_parser` records it.
+    pub span: Option<Span>,
 }
 
 impl CompileError {
     pub fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
+            span: None,
+        }
+    }
+
+    /// Attach the source range the problem is about.
+    ///
+    /// When the range is empty — a problem with a whole object rather than with
+    /// a token — `fallback` is used, so a message still points somewhere.
+    pub fn at(mut self, span: Span, fallback: Span) -> Self {
+        let span = if span.is_empty() { fallback } else { span };
+        self.span = Some(span);
+        self
+    }
+
+    /// The message with `line:column`, when the span is known.
+    pub fn render(&self, source: &str) -> String {
+        let Some(span) = self.span else {
+            return self.message.clone();
+        };
+
+        let offsets = LineOffsets::new(source);
+
+        format!(
+            "{}:{}: {}",
+            offsets.line(span.start),
+            offsets.column(span.start),
+            self.message
+        )
+    }
+}
+
+impl From<SyntaxError> for CompileError {
+    fn from(error: SyntaxError) -> Self {
+        Self {
+            message: error.message,
+            span: Some(error.span),
         }
     }
 }

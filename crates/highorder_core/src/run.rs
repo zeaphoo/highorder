@@ -73,7 +73,7 @@ pub async fn run_file_with_console<C: Console + Send + Sync + 'static>(
         .map_err(|error| RunError::compile(format!("{display}: {error}")))?;
 
     let compiled = compile_source(&source)
-        .map_err(|error| RunError::compile(format!("{display}: {error}")))?;
+        .map_err(|error| RunError::compile(format!("{display}:{}", error.render(&source))))?;
 
     for warning in &compiled.warnings {
         eprintln!("warning: {display}: {warning}");
@@ -154,6 +154,35 @@ Program {
 
         assert_eq!(code, 0);
         assert_eq!(console.borrow().unwrap().output(), "5/héllo\n");
+
+        let _ = fs::remove_file(path);
+    }
+
+    #[tokio::test]
+    async fn a_compile_error_says_where() {
+        // `file:line:column: message` — the parser records spans, so an author
+        // does not have to hunt for the property a message names.
+        let path = temp_file(
+            "span",
+            "Program {\n    locals: {\n        a: 1e3\n    }\n}\n",
+        );
+
+        let error = run_file_with_console(
+            RunOptions {
+                file: &path,
+                program: None,
+            },
+            Shared::new(MemoryConsole::new()),
+        )
+        .await
+        .expect_err("1e3 is not a number");
+
+        let message = error.to_string();
+
+        assert!(
+            message.contains(":3:12: Unexpected token Unknown `1e3`"),
+            "unexpected message: {message}"
+        );
 
         let _ = fs::remove_file(path);
     }

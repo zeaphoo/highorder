@@ -65,8 +65,8 @@ fn every_accepted_case_parses() {
     for path in &files {
         let source = read(path);
 
-        if let Err(message) = Parser::new(&source).parse() {
-            failures.push(format!("{}: {message}", name(path)));
+        if let Err(error) = Parser::new(&source).parse() {
+            failures.push(format!("{}: {}", name(path), error.message));
         }
     }
 
@@ -95,10 +95,11 @@ fn every_rejected_case_fails_for_the_stated_reason() {
 
         match Parser::new(&source).parse() {
             Ok(_) => failures.push(format!("{}: parsed, but should fail", name(&path))),
-            Err(message) if message.contains(&expected) => {}
-            Err(message) => failures.push(format!(
-                "{}: expected a message containing `{expected}`, got `{message}`",
-                name(&path)
+            Err(error) if error.message.contains(&expected) => {}
+            Err(error) => failures.push(format!(
+                "{}: expected a message containing `{expected}`, got `{}`",
+                name(&path),
+                error.message
             )),
         }
     }
@@ -136,4 +137,84 @@ fn every_case_is_a_whole_document() {
             );
         }
     }
+}
+
+#[test]
+fn an_error_points_at_the_token_it_is_about() {
+    // A span is what makes a diagnostic say *where*; without it the best a
+    // message can do is name the object it happened in.
+    let source = "Program {\n    a: 1e3\n}\n";
+    let error = Parser::new(source)
+        .parse()
+        .expect_err("1e3 is not a number");
+
+    let offsets = hola_parser::position::LineOffsets::new(source);
+
+    assert_eq!(offsets.line(error.span.start), 2, "{}", error.message);
+    assert_eq!(offsets.column(error.span.start), 8, "{}", error.message);
+    assert_eq!(offsets.line(error.span.end), 2);
+    assert_eq!(offsets.column(error.span.end), 11);
+}
+
+#[test]
+fn every_node_covers_the_text_it_came_from() {
+    // The editor builds its tree from these spans, so a node which does not
+    // cover its own text would highlight the wrong thing.
+    let source = "Program {\n    name: \"x\"\n    Child { value: 1 }\n}\n";
+    let root = Parser::new(source)
+        .parse()
+        .expect("the source should parse");
+
+    let program = &root.objects[0];
+    assert_eq!(
+        &source[program.span.start.0 as usize..program.span.end.0 as usize],
+        source.trim_end()
+    );
+    let name_span = program.name_span.expect("a named object has a name span");
+    assert_eq!(
+        &source[name_span.start.0 as usize..name_span.end.0 as usize],
+        "Program"
+    );
+
+    let name = program.properties.get_property("name").unwrap();
+    assert_eq!(
+        &source[name.key_span.start.0 as usize..name.key_span.end.0 as usize],
+        "name"
+    );
+
+    let value = &name.value;
+    assert_eq!(
+        &source[value.span.start.0 as usize..value.span.end.0 as usize],
+        "\"x\""
+    );
+
+    let child = &program.children[0];
+    assert_eq!(
+        &source[child.span.start.0 as usize..child.span.end.0 as usize],
+        "Child { value: 1 }"
+    );
+
+    let value = child.properties.get("value").unwrap();
+    assert_eq!(
+        &source[value.span.start.0 as usize..value.span.end.0 as usize],
+        "1"
+    );
+}
+
+#[test]
+fn an_expression_keeps_a_span_which_covers_its_tokens() {
+    let source = "Program { a: {{ 1 + 2 * 3 }} }\n";
+    let root = Parser::new(source)
+        .parse()
+        .expect("the source should parse");
+
+    let value = root.objects[0].properties.get("a").unwrap();
+    let hola_parser::ast::PropertyValueKind::Expression(expression) = &value.kind else {
+        panic!("expected an expression, got {:?}", value.kind);
+    };
+
+    assert_eq!(
+        &source[expression.span.start.0 as usize..expression.span.end.0 as usize],
+        "1 + 2 * 3"
+    );
 }

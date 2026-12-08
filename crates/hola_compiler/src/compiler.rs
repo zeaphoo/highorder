@@ -9,15 +9,13 @@
 //! Every `Program` is a function taking no arguments; its `locals` object lives
 //! in slot 0 for the whole program, which is what `into:` writes back into.
 
-use std::collections::HashMap;
-
 use hola_bytecode::const_value::ConstValue;
 use hola_bytecode::inst::{Address, Inst, InstArithmeticOp, InstOp, InstValue, Kind, Output};
 use hola_bytecode::unit::{Call, Unit, UnitFn};
 use hola_core::Hash;
 use hola_parser::ast::{
-    AstRoot, BinaryOperator, Expr, LiteralKind, LogicalOperator, NumberValue, ObjectNode,
-    PropertyValue, UnaryOperator,
+    AstRoot, BinaryOperator, Expr, ExprKind, LiteralKind, LogicalOperator, NumberValue, ObjectNode,
+    Properties, PropertyValue, PropertyValueKind, UnaryOperator,
 };
 
 use crate::{CompileError, CompiledFile, CompiledProgram};
@@ -82,10 +80,14 @@ pub fn compile(root: &AstRoot) -> Result<CompiledFile, CompileError> {
 }
 
 fn program_name(program: &ObjectNode) -> Result<Option<&str>, CompileError> {
-    match program.properties.get("name") {
-        None => Ok(None),
-        Some(PropertyValue::Literal(LiteralKind::String(name))) => Ok(Some(name.as_str())),
-        Some(_) => Err(CompileError::new("Program.name must be a string literal")),
+    let Some(value) = program.properties.get("name") else {
+        return Ok(None);
+    };
+
+    match &value.kind {
+        PropertyValueKind::Literal(LiteralKind::String(name)) => Ok(Some(name.as_str())),
+        _ => Err(CompileError::new("Program.name must be a string literal")
+            .at(value.span, program.name_span_or_whole())),
     }
 }
 
@@ -97,8 +99,10 @@ struct Compiler {
     /// The object-tree path currently being compiled, e.g.
     /// `["Program", "home", "ConsoleOut", "text"]`.
     ///
-    /// HOLA's AST carries no source positions, so this path is what a runtime
-    /// error reports for the instruction it happened at.
+    /// This is what a *runtime* error reports for the instruction it happened
+    /// at: the tree now carries spans, but a `Unit` does not, so the path is
+    /// still the only thing the machine can say. Compile-time problems use the
+    /// spans (`CompileError::render`).
     path: Vec<String>,
     /// Jumps whose target is a label not placed yet.
     pending_jumps: Vec<(usize, u32)>,
@@ -155,13 +159,16 @@ impl Compiler {
 
         // `locals` is an object in slot 0 for the whole program.
         match program.properties.get("locals") {
-            Some(PropertyValue::Object(locals)) => {
-                self.compile_object(&locals.properties, LOCALS_SLOT)?;
-            }
-            Some(_) => return Err(CompileError::new("Program.locals must be an object")),
-            None => {
-                self.compile_object(&HashMap::new(), LOCALS_SLOT)?;
-            }
+            Some(value) => match &value.kind {
+                PropertyValueKind::Object(locals) => {
+                    self.compile_object(&locals.properties, LOCALS_SLOT)?;
+                }
+                _ => {
+                    return Err(CompileError::new("Program.locals must be an object")
+                        .at(value.span, value.span))
+                }
+            },
+            None => self.compile_object(&Properties::new(), LOCALS_SLOT)?,
         }
 
         for child in &program.children {
@@ -219,18 +226,20 @@ impl Compiler {
         });
 
         if let Some(value) = node.properties.get("into") {
-            let PropertyValue::Literal(LiteralKind::String(into)) = value else {
+            let PropertyValueKind::Literal(LiteralKind::String(into)) = &value.kind else {
                 return Err(CompileError::new(format!(
                     "{}.into must be a string literal",
                     node.name
-                )));
+                ))
+                .at(value.span, value.span));
             };
 
             if !is_identifier(into) {
                 return Err(CompileError::new(format!(
                     "{}.into must be a single identifier, found `{into}`",
                     node.name
-                )));
+                ))
+                .at(value.span, value.span));
             }
 
             let key = self.alloc();
@@ -254,27 +263,27 @@ impl Compiler {
     /// Compile an object literal into `out`.
     ///
     /// Keys are sorted so that the bytecode is reproducible, and interned as one
-    /// key set so that `Kind::Object` needs no per-field string.
-    fn compile_object(
-        &mut self,
-        properties: &HashMap<String, PropertyValue>,
-        out: usize,
-    ) -> Result<(), CompileError> {
-        let mut keys = properties.keys().cloned().collect::<Vec<_>>();
-        keys.sort();
+    /// key set so that `Kind::Object` needs no per-field string. The source's
+    /// own order is not reproducible across two files which differ only in it,
+    /// and the runtime looks keys up by name anyway.
+    fn compile_object(&mut self, properties: &Properties, out: usize) -> Result<(), CompileError> {
+        let mut entries = properties.iter().collect::<Vec<_>>();
+        entries.sort_by(|a, b| a.key.cmp(&b.key));
 
-        let first = self.alloc_n(keys.len());
+        let first = self.alloc_n(entries.len());
 
-        for (index, key) in keys.iter().enumerate() {
-            let value = properties
-                .get(key)
-                .expect("key was collected from the same map");
+        for (index, property) in entries.iter().enumerate() {
+            let key = property.key.clone();
 
-            let key = key.clone();
             self.with_path(key, |compiler| {
-                compiler.compile_property(value, first + index)
+                compiler.compile_property(&property.value, first + index)
             })?;
         }
+
+        let keys = entries
+            .iter()
+            .map(|property| property.key.clone())
+            .collect::<Vec<_>>();
 
         let slot = self.unit.insert_object_keys(keys);
 
@@ -292,14 +301,14 @@ impl Compiler {
         value: &PropertyValue,
         out_slot: usize,
     ) -> Result<(), CompileError> {
-        match value {
-            PropertyValue::Literal(literal) => {
+        match &value.kind {
+            PropertyValueKind::Literal(literal) => {
                 self.load_literal(literal, out_slot);
                 Ok(())
             }
-            PropertyValue::List(items) => self.compile_list(items, out_slot),
-            PropertyValue::Object(object) => self.compile_object(&object.properties, out_slot),
-            PropertyValue::Expression(expr) => self.compile_expr(expr, out_slot),
+            PropertyValueKind::List(items) => self.compile_list(items, out_slot),
+            PropertyValueKind::Object(object) => self.compile_object(&object.properties, out_slot),
+            PropertyValueKind::Expression(expr) => self.compile_expr(expr, out_slot),
         }
     }
 
@@ -326,13 +335,13 @@ impl Compiler {
     fn compile_expr(&mut self, expr: &Expr, out_slot: usize) -> Result<(), CompileError> {
         let out = Output::keep(Address::new(out_slot));
 
-        match expr {
-            Expr::Literal(literal) => {
+        match &expr.kind {
+            ExprKind::Literal(literal) => {
                 self.load_literal(literal, out_slot);
                 Ok(())
             }
-            Expr::Grouping(inner) => self.compile_expr(inner, out_slot),
-            Expr::List(items) => {
+            ExprKind::Grouping(inner) => self.compile_expr(inner, out_slot),
+            ExprKind::List(items) => {
                 let first = self.alloc_n(items.len());
 
                 for (index, item) in items.iter().enumerate() {
@@ -347,7 +356,7 @@ impl Compiler {
 
                 Ok(())
             }
-            Expr::Variable(name) => match name.as_str() {
+            ExprKind::Variable(name) => match name.as_str() {
                 "locals" => {
                     self.emit(Kind::Copy {
                         addr: Address::new(LOCALS_SLOT),
@@ -355,9 +364,10 @@ impl Compiler {
                     });
                     Ok(())
                 }
-                other => Err(CompileError::new(format!("unknown variable `{other}`"))),
+                other => Err(CompileError::new(format!("unknown variable `{other}`"))
+                    .at(expr.span, expr.span)),
             },
-            Expr::Get(base, field) => {
+            ExprKind::Get(base, field) => {
                 let base_slot = self.alloc();
                 self.compile_expr(base, base_slot)?;
 
@@ -372,7 +382,7 @@ impl Compiler {
 
                 Ok(())
             }
-            Expr::ListGet(base, index) => {
+            ExprKind::ListGet(base, index) => {
                 let base_slot = self.alloc();
                 self.compile_expr(base, base_slot)?;
 
@@ -387,7 +397,7 @@ impl Compiler {
 
                 Ok(())
             }
-            Expr::OptionalGet(base, field) => {
+            ExprKind::OptionalGet(base, field) => {
                 // `base?.field` is `.` with a check: `null` base gives `null`
                 // and the access is skipped (`expressions.md` §5.2). The slot is
                 // filled with `null` first so the skipped path still has an
@@ -415,7 +425,7 @@ impl Compiler {
                 self.place_label(end);
                 Ok(())
             }
-            Expr::Slice(target, start, end) => {
+            ExprKind::Slice(target, start, end) => {
                 let target_slot = self.alloc();
                 self.compile_expr(target, target_slot)?;
 
@@ -443,7 +453,7 @@ impl Compiler {
 
                 Ok(())
             }
-            Expr::Unary(operator, inner) => {
+            ExprKind::Unary(operator, inner) => {
                 let value = self.alloc();
                 self.compile_expr(inner, value)?;
 
@@ -464,7 +474,7 @@ impl Compiler {
 
                 Ok(())
             }
-            Expr::Logical(left, operator, right) => {
+            ExprKind::Logical(left, operator, right) => {
                 // `&&` / `||` short-circuit (`docs/hola/expressions.md` §5.4)
                 // and always produce a boolean, so the right-hand side is only
                 // compiled into the taken path.
@@ -507,7 +517,7 @@ impl Compiler {
                 self.place_label(end);
                 Ok(())
             }
-            Expr::Binary(left, operator, right) => {
+            ExprKind::Binary(left, operator, right) => {
                 let lhs = self.alloc();
                 self.compile_expr(left, lhs)?;
 
@@ -545,7 +555,7 @@ impl Compiler {
 
                 Ok(())
             }
-            Expr::Conditional(condition, then, other) => {
+            ExprKind::Conditional(condition, then, other) => {
                 // Lazy: only the taken branch is evaluated.
                 let cond = self.alloc();
                 self.compile_expr(condition, cond)?;
@@ -564,7 +574,7 @@ impl Compiler {
                 self.place_label(end);
                 Ok(())
             }
-            Expr::Coalesce(left, right) => {
+            ExprKind::Coalesce(left, right) => {
                 // `left ?? right`: `left` unless it is `null`, and `right` is
                 // only evaluated when it is.
                 let lhs = self.alloc();
@@ -586,7 +596,7 @@ impl Compiler {
                 self.place_label(end);
                 Ok(())
             }
-            Expr::Call(callee, args) => {
+            ExprKind::Call(callee, args) => {
                 // A call is lowered like a command: the callee's dotted name is
                 // hashed into a `Call`, and the runtime decides whether
                 // anything answers to it. The compiler knows no function names,
@@ -595,6 +605,7 @@ impl Compiler {
                     CompileError::new(
                         "only a name or a dotted name can be called, such as `len(x)` or `fn.now()`",
                     )
+                    .at(expr.span, expr.span)
                 })?;
 
                 let hash = Hash::type_hash(path.as_slice());
@@ -791,9 +802,9 @@ impl Compiler {
 /// `Get` is how the parser spells `fn.len` in a call position, so a chain of
 /// them is a path rather than a field read.
 fn call_path(callee: &Expr) -> Option<Vec<&str>> {
-    match callee {
-        Expr::Variable(name) => Some(vec![name.as_str()]),
-        Expr::Get(base, field) => {
+    match &callee.kind {
+        ExprKind::Variable(name) => Some(vec![name.as_str()]),
+        ExprKind::Get(base, field) => {
             let mut path = call_path(base)?;
             path.push(field.as_str());
             Some(path)
