@@ -1,0 +1,154 @@
+//! What every request shares.
+//!
+//! One [`App`] (the bytecode plus the runtime context) is assembled when the
+//! server starts; every request gets a machine of its own
+//! (`docs/hola/vm-architecture.md` §0), a fresh cancellation flag and a slice of
+//! the concurrency budget.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::sync::Semaphore;
+
+use crate::app::App;
+use crate::execute::Limits;
+
+/// The state an HTTP handler is given.
+#[derive(Clone)]
+pub struct AppState {
+    /// The program to run, or `None` when the server was started without one.
+    app: Option<Arc<App>>,
+    /// How many executions may run at once.
+    permits: Arc<Semaphore>,
+    /// What one execution is allowed to spend.
+    limits: Limits,
+    /// How long one execution may take.
+    deadline: Duration,
+}
+
+impl AppState {
+    /// The state of a server which runs nothing.
+    pub fn empty() -> Self {
+        Self::new(None)
+    }
+
+    /// The state of a server which runs `app`.
+    pub fn new(app: Option<Arc<App>>) -> Self {
+        Self {
+            app,
+            permits: Arc::new(Semaphore::new(DEFAULT_CONCURRENCY)),
+            limits: Limits::budget(DEFAULT_BUDGET),
+            deadline: DEFAULT_DEADLINE,
+        }
+    }
+
+    /// Set how many executions may run at once.
+    #[must_use]
+    pub fn with_concurrency(mut self, permits: usize) -> Self {
+        self.permits = Arc::new(Semaphore::new(permits));
+        self
+    }
+
+    /// Set what one execution may spend.
+    #[must_use]
+    pub fn with_limits(mut self, limits: Limits) -> Self {
+        self.limits = limits;
+        self
+    }
+
+    /// Set how long one execution may take.
+    #[must_use]
+    pub fn with_deadline(mut self, deadline: Duration) -> Self {
+        self.deadline = deadline;
+        self
+    }
+
+    /// The program to run, if the server has one.
+    #[inline]
+    pub fn app(&self) -> Option<&Arc<App>> {
+        self.app.as_ref()
+    }
+
+    /// The limits one execution is given.
+    #[inline]
+    pub fn limits(&self) -> Limits {
+        self.limits
+    }
+
+    /// How long one execution may take.
+    #[inline]
+    pub fn deadline(&self) -> Duration {
+        self.deadline
+    }
+
+    /// Take a permit to run an execution.
+    ///
+    /// `None` means the server is already running as many as it allows, which
+    /// the handler reports as "too many requests" rather than queueing: a queue
+    /// would let the response time grow without bound.
+    pub fn try_acquire(&self) -> Option<tokio::sync::SemaphorePermit<'_>> {
+        self.permits.try_acquire().ok()
+    }
+}
+
+/// How many executions may run at once by default.
+pub const DEFAULT_CONCURRENCY: usize = 32;
+
+/// How many instructions one execution may run by default.
+///
+/// A document is driven by I/O, so this only has to catch a program which loops
+/// without waiting for anything.
+pub const DEFAULT_BUDGET: usize = 10_000_000;
+
+/// How long one execution may take by default.
+///
+/// This is the wall-clock bound, which a budget cannot give: a program which
+/// waits on the network is not spending instructions.
+pub const DEFAULT_DEADLINE: Duration = Duration::from_secs(30);
+
+impl std::fmt::Debug for AppState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AppState")
+            .field("app", &self.app.is_some())
+            .field("permits", &self.permits.available_permits())
+            .field("limits", &self.limits)
+            .field("deadline", &self.deadline)
+            .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_server_without_a_program_shares_nothing() {
+        let state = AppState::empty();
+
+        assert!(state.app().is_none());
+        assert!(state.try_acquire().is_some());
+    }
+
+    #[test]
+    fn the_concurrency_limit_is_a_limit() {
+        let state = AppState::empty().with_concurrency(2);
+
+        let a = state.try_acquire().expect("first");
+        let b = state.try_acquire().expect("second");
+        assert!(state.try_acquire().is_none(), "the third is refused");
+
+        drop(a);
+        assert!(state.try_acquire().is_some());
+        drop(b);
+    }
+
+    #[test]
+    fn the_limits_and_deadline_can_be_set() {
+        let state = AppState::empty()
+            .with_limits(Limits::budget(10))
+            .with_deadline(Duration::from_millis(5));
+
+        assert_eq!(state.limits().budget, Some(10));
+        assert_eq!(state.deadline(), Duration::from_millis(5));
+    }
+}

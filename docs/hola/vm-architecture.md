@@ -39,9 +39,9 @@ task     一次执行 = [ run() → Awaited → .await → run() → … ] 若�
 6. **并发是系统能力，不是语言能力（也不是 VM 调度能力）。** 一次执行 =
    一个文档的一次求值；`Vm` 只负责把「还没就绪的值」交出去。凡是要并行做的事
    （批量 HTTP、并发查询），都由**一个系统命令内部**完成：它返回**一个**
-   `Future`，VM 只等一次。因此语言层没有 `spawn`/fiber/`Race` 原语，也不
-   生成 `Inst::Select`；多请求的并发由「每个请求一个 task、各自一台 `Vm`」
-   提供（第 1 条）。见 §6 #31 与 [vm-async.md](./vm-async.md) §3。
+   `Future`，VM 只等一次。因此语言层没有 `spawn`/fiber/`Race` 原语，指令集里
+   也没有 `Select`（P8 删除：没有生产者）；多请求的并发由「每个请求一个 task、
+   各自一台 `Vm`」提供（第 1 条）。见 §6 #31 与 [vm-async.md](./vm-async.md) §3。
 
 ## 1. crate 分层与依赖方向
 
@@ -61,7 +61,7 @@ hola_compiler      hola_system          hola_vm
 |---|---|---|
 | `hola_core` | `Hash`（含 `type_hash([..])`）、`Protocol` 常量表、`Span`/`TypeHash` | 任何执行/分配逻辑 |
 | `hola_bytecode` | `Inst`/`Kind`/`InstValue`/`Address`/`Output`、`Unit`+`Logic`、`Value`+`Repr`+`Inline`+`AnyObj`+`Object`+`Vec`+`Shared`、`Stack`、`VmError`、`FunctionHandler`/`RuntimeContext`/`HostCtx`、`Call` | 任何 `ip`/帧/执行循环 |
-| `hola_vm` | `Vm`/`CallFrame`/`VmHalt`/`VmExecution`/`VmResume`、`Future`/`Stream`/`Generator`/`Select`/`Awaited`、`Function`、`ProtocolCaller`、`vm/ops`、`VmDiagnostics` | 数据契约的重复定义；对 tokio 的依赖 |
+| `hola_vm` | `Vm`/`CallFrame`/`VmHalt`/`VmExecution`/`VmResume`、`Future`/`Stream`/`Generator`/`Awaited`、`Function`、`ProtocolCaller`、`vm/ops`、`VmDiagnostics` | 数据契约的重复定义；对 tokio 的依赖 |
 | `hola_system` | 宿主对象的 `FunctionHandler`/协议实现，注册进 `RuntimeContext` | 对 `hola_vm` 的依赖 |
 
 > 这样 `hola_system` 只依赖 `hola_bytecode`，延续现有
@@ -293,7 +293,7 @@ pub(crate) enum VmHalt {
 
 ## 4. 指令集（`Kind`）
 
-保留 rune 的形状，删除 HOLA 语言层不存在的部分。共 55 条：
+保留 rune 的形状，删除 HOLA 语言层不存在的部分。共 54 条（P8 删掉了 `Select`）：
 
 ```
 Allocate Store Constant Copy Move Drop Swap
@@ -310,7 +310,7 @@ Arithmetic Bitwise Shift AssignArithmetic AssignBitwise AssignShift
 Op Not Neg
 Try Panic MatchType MatchSequence MatchObject
 IterNext
-Await Select Yield YieldUnit
+Await Yield YieldUnit
 ```
 
 `*` = HOLA 新增（null 传播 / `??` / `?.`），见 §6。
@@ -367,7 +367,7 @@ Await Select Yield YieldUnit
 | `IterNext` | `IterNext{addr,jump,out}` | 需 `Option` 值 + `Protocol::NEXT` |
 | `Closure` / `Environment` | 同名 | 捕获集真的存进 `Value::Function` |
 | `Format` | `Format{format,args,out}` | `format` = `static_strings` 槽位 |
-| `Await` `Yield` `YieldUnit` `Select` | 同名 | 见 `vm-async.md` |
+| `Await` `Yield` `YieldUnit` | 同名 | 见 `vm-async.md` |
 | `Allocate` | `Allocate{count}` | |
 | `Pop` | 删除 | 用 `dismantle_to` / 批量 `Drop` |
 | `Nop` | 删除 | |
@@ -445,7 +445,6 @@ try_equal_at(&self, other, depth: usize)
 | 17 | 闭包的捕获传递 | `OwnedTuple` 作为隐藏的额外实参 | 同（`Vec<Value>` 收成元组，压在声明参数之后） | 与 rune 一致，只是不用 `try_*` |
 | 18 | 闭包的跨机调用 | 返回 `VmCall` halt 交给执行器 splice | 直接建嵌套机器同步跑完（P8 后改为报 `ForeignFunction`） | 先正确；P8 把它转成错误，见 #30 |
 | 19 | async 调用的落地方式 | `VmCall` halt → 执行器建 future / 切 context | `call_offset_fn` 直接建未启动机器并包成 `Future`；`await` 时 `splice_call` | 单 unit 单 context，没有可切换的东西 |
-| 20 | `select` 的实现 | `FuturesUnordered` | 顺序轮询 `Vec<Option<Future>>` | 不引 `futures-util` |
 | 21 | `Future` 的表示 | 裸指针 + vtable | `Box<dyn Future>` / `Box<VmFuture>` | 不用 unsafe |
 | 22 | `**` 的落地 | 编译成原生函数调用 | `InstArithmeticOp::Pow`（整数幂 / 负指数转 float） | 表达式规范要求 `**`，不值得为它引一个宿主函数 |
 | 23 | `in` 的落地 | 无（用迭代器/`contains`） | `InstOp::In`（列表/元组/对象 key/子串，`null` → false） | 表达式规范要求 `in` |
@@ -456,7 +455,7 @@ try_equal_at(&self, other, depth: usize)
 | 28 | async 驱动 | 嵌入者自己驱动 | `highorder_core::execute` 一处 driver；`hola_vm` 零 tokio 依赖 | 保持 VM 可单测，且依赖方向不倒置 |
 | 29 | 协议派发所需环境 | `EnvProtocolCaller` + `MissingInterfaceEnvironment` | 无；内置实现在 `protocol_impl`，`NoVm` 足够 | HOLA 的 VM 语义不依赖宿主注册，因而 `Value` API 在 VM 外也能用 |
 | 30 | 执行嵌套 | `MAX_EXECUTION_DEPTH`（32）+ `enter_execution` | 删除；跨 unit 调用报 `ForeignFunction`，handler 不给「起机器」的能力 | 单 unit 下嵌套恒为一层；上限只掩盖 bug |
-| 31 | 并发模型 | `await`/`select` 是语言语义；`VmCall` + 多 context 切换 | 一次执行可挂多个 future（`Awaited`）仅作**宿主能力**；语言层并发一律由系统命令的一个 `Future` 表达；**不做** `spawn`/fiber/抢占调度 | 高层声明式语言：并发属于 IO 能力，不属于求值语义；且共享堆 + 挂起点会与借用守卫、`locals` 可预测性冲突 |
+| 31 | 并发模型 | `await`/`select` 是语言语义；`VmCall` + 多 context 切换 | 一次执行只等**一个**值；并发一律由系统命令的一个 `Future` 内部完成；**没有** `Inst::Select`、`spawn`、fiber、抢占调度 | 高层声明式语言：并发属于 IO 能力。`Select` 也没有生产者——编译器给每条命令都插 `Await`，而「赛跑 N 个请求」在一个命令的 future 里做更好（能取消输家、能限流、能返回更多信息） |
 
 ## 7. 明确不做
 

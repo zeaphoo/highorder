@@ -651,12 +651,6 @@ pub enum Kind {
     },
     /// Await the future at `addr`.
     Await { addr: Address, out: Output },
-    /// Select over the `len` futures at `addr`.
-    Select {
-        addr: Address,
-        len: usize,
-        value: Output,
-    },
     /// Yield the value at `addr`.
     Yield { addr: Address, out: Output },
     /// Yield unit.
@@ -723,7 +717,6 @@ impl Kind {
             Kind::MatchObject { .. } => "match-object",
             Kind::IterNext { .. } => "iter-next",
             Kind::Await { .. } => "await",
-            Kind::Select { .. } => "select",
             Kind::Yield { .. } => "yield",
             Kind::YieldUnit { .. } => "yield-unit",
         }
@@ -860,7 +853,6 @@ impl fmt::Display for Kind {
             } => write!(f, " {slot} {exact} {addr} {out}"),
             Kind::IterNext { addr, jump, out } => write!(f, " {addr} {jump} {out}"),
             Kind::Await { addr, out } => write!(f, " {addr} {out}"),
-            Kind::Select { addr, len, value } => write!(f, " {addr} {len} {value}"),
             Kind::Yield { addr, out } => write!(f, " {addr} {out}"),
             Kind::YieldUnit { out } => write!(f, " {out}"),
         }

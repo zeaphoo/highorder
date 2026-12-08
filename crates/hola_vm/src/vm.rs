@@ -36,7 +36,6 @@ use crate::generator::Generator;
 use crate::globals::Globals;
 use crate::isolated::Isolated;
 use crate::protocol_caller::ProtocolCaller;
-use crate::select::Select;
 use crate::stream::Stream;
 use crate::vm_diagnostics::VmDiagnostics;
 use crate::vm_execution::VmExecution;
@@ -848,7 +847,6 @@ impl Vm {
                 Err(VmError::unimplemented("pattern matching (P3)"))
             }
             Kind::Await { addr, out } => self.op_await(addr, out),
-            Kind::Select { addr, len, value } => self.op_select(addr, len, value),
             Kind::Yield { addr, out } => {
                 let value = self.stack.at(addr).clone();
                 Ok(Some(VmHalt::Yielded(value, out)))
@@ -959,41 +957,6 @@ impl Vm {
         }
 
         Ok(Some(VmHalt::Awaited(Awaited::Future { future, out })))
-    }
-
-    /// Race the `len` futures at `addr`, storing the first value.
-    fn op_select(
-        &mut self,
-        addr: Address,
-        len: usize,
-        out: Output,
-    ) -> Result<Option<VmHalt>, VmError> {
-        let mut futures = Vec::with_capacity(len);
-
-        for index in 0..len {
-            let value = self.stack.at(Address::new(addr.offset() + index)).clone();
-
-            let mut future = match value.as_any() {
-                Some(object) => match object.borrow_mut::<Future>() {
-                    Ok(mut future) => match future.take() {
-                        Some(future) => future,
-                        None => {
-                            return Err(VmError::new(VmErrorKind::expected("future", &value)));
-                        }
-                    },
-                    Err(..) => return Err(VmError::new(VmErrorKind::expected("future", &value))),
-                },
-                None => return Err(VmError::new(VmErrorKind::expected("future", &value))),
-            };
-
-            let _ = &mut future;
-            futures.push(future);
-        }
-
-        Ok(Some(VmHalt::Awaited(Awaited::Select {
-            select: Select::new(futures),
-            out,
-        })))
     }
 
     /// Splice an unstarted machine into this one as a call frame.

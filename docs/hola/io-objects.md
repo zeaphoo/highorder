@@ -318,7 +318,7 @@ v0 已按这个方向落地：`hola_compiler` 对应 Rune 的编译层，`hola_b
 `async` / `await` / `yield` 关键字。
 
 **VM 层改为完整移植 Rune runtime**（含 `CallFrame`、帧相对栈、`VmHalt` 状态机、
-`Protocol` 派发、`Future` / `Stream` / `Generator` / `Select` / `VmExecution`）。
+`Protocol` 派发、`Future` / `Stream` / `Generator` / `VmExecution`）。
 详细契约与阶段见：
 
 - [`vm-architecture.md`](./vm-architecture.md)：运行时模型、分层、类型、指令集、语义契约、与 rune 的偏离清单（§6）

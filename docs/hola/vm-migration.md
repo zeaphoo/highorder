@@ -162,7 +162,7 @@ P5 完成情况：
   在契约层，`VmErrorKind::Halted` 让同步驱动报告“需要 poll”。
 - `Future`：两种来源 —— 驱动一台机器（`Future::from_execution`）或宿主
   `async` 块（`Future::from_host`），`take_unstarted_vm` 支持 splice。
-- `Awaited::{Future, Select}` + `VmExecution`/`VmResume`/`VmOutcome`：
+- `Awaited::Future` + `VmExecution`/`VmResume`/`VmOutcome`：
   `resume()` 是 `Future`，`complete()` 单次同步驱动（等待即报错），
   `async_complete()` 供异步驱动；`ExecutionState::{Initial, Suspended, Exited}`。
 - `Vm::op_await`：未启动的执行直接 `splice_call`（不建嵌套机器），否则
@@ -187,7 +187,7 @@ P5 新增偏离（已回写 `vm-architecture.md` §6）：
 - 没有 `VmCall` halt：async 调用在 `call_offset_fn` 内直接建好未启动机器并包装成
   future；`splice_call` 在 await 时把未启动机器拼成本帧（rune 用 `VmCall` 让执行器
   建 future 并切换 context/unit，HOLA 暂无跨单元 async 调用场景）。
-- `Select` 顺序轮询而不是 `FuturesUnordered`（不引 `futures-util`）。
+
 - `Future` 用 `Box` 擦除而不是裸指针 + vtable（不使用 unsafe）。
 
 ## 0. 总览
@@ -199,7 +199,7 @@ P5 新增偏离（已回写 `vm-architecture.md` §6）：
 | P2 | 错误与 panic | `VmErrorKind` + `Panic` + `Try` + 回卷 | P3/P5 |
 | P3 | 协议与对象 | `RuntimeContext`/`FunctionHandler`/`Protocol`，删除 `Host` trait | P4/P5 |
 | P4 | 闭包与函数值 | `Closure`/`Environment`/`Function`/`CallFn` | P5 |
-| P5 | async 家族 | `Future/Stream/Generator/Select`/`VmExecution`/`budget` | — |
+| P5 | async 家族 | `Future/Stream/Generator`/`VmExecution`/`budget` | — |
 | P6 | 打磨 | 诊断、debug info、语料/基准 | — |
 
 ## P0 骨架与契约
@@ -267,7 +267,7 @@ P5 新增偏离（已回写 `vm-architecture.md` §6）：
 | P5.2 | `Future` + `from_execution` + `take_unstarted_vm` + `splice_call` | `await` 未启动的 async 调用不嵌套 VM |
 | P5.3 | `VmExecution`/`VmResume`/`VmOutcome` + `Vm::complete`/`async_complete` | 同步模式遇 await 报 `Halted{Awaited}`；async 模式跑完 |
 | P5.4 | `Stream`/`Generator` + `Yield`/`YieldUnit` + `GeneratorState` | 逐次 yield / 流式取值 |
-| P5.5 | `Select` + `Inst::Select` + `SelectFuture` | 多 future 竞速，先完成者胜 |
+| P5.5 | ~~`Select` + `Inst::Select`~~ | **P8 删除**：没有生产者，见 `vm-async.md` §3 定稿 |
 | P5.6 | `budget` + `VmDiagnostics` | 死循环在预算内 `Limited`；弃用函数被记录 |
 | P5.7 | `Call::{Async,Stream,Generator}` 在 `call_offset_fn` 生效 | 字节码 async 函数调用返回 `Future` |
 
@@ -300,8 +300,9 @@ P5 新增偏离（已回写 `vm-architecture.md` §6）：
 | **P8.9** ✅ | 唯一 async driver：`highorder_core::execute(Arc<App>, CancelFlag, Limits)`（**只驱动一个执行**），把 `Awaited` 的 `.await` 循环收敛成一处；`ExecError::{Vm,Budget,Cancelled,Unsupported}` | `crates/highorder_core/src/execute.rs` | 多线程 tokio 用例覆盖：正常跑完、预算为 0 报 `Budget`、预置取消报 `Cancelled`、另一线程置位也能被看到；`cargo tree -p hola_vm \| grep tokio` **为零** |
 | **P8.10** ✅ | 方案 A 落地：命令 `Call` 后编译器固定插一条 `Kind::Await`（写回同一槽）；VM 的 `op_await` 改成「**按需等待**」——非 `Future` 原样写回，是 `Future` 才挂起/拼接 | `hola_compiler/src/compiler.rs`、`hola_vm/src/vm.rs` | 编译器用例断言 `Call` 之后是 `Await` 且 `addr`/`out` 同一槽；VM 用例断言非 Future 透传；**端到端**：一个返回 `Future` 的 `Fake` 命令经 `into:` 写入 `locals`，`ConsoleOut` 打出 `async!` |
 | **P8.11** ✅ | `HostCtx` 加两个能力：`future(HostFuture)`（构造可等待的值）与 `blocking(BlockingWork)`（把阻塞工作交给执行器）；`BlockingExecutor` trait 由驱动安装（`Vm::with_blocking`）；`highorder_core::TokioBlocking` 用 `spawn_blocking` 实现；`ConsoleInput` 改成返回一个在阻塞池上读行的 `Future`，`ConsoleOut` 保持同步。`FunctionHandler::with_shared` 让 handler 直接捕获 `Shared<C>` 交给 future | `hola_bytecode/src/{host,handler}.rs`、`hola_vm/src/{vm,future}.rs`、`hola_system/src/host.rs`、`highorder_core/src/execute.rs` | `worker_threads = 1` 下：一个 `host.blocking(100ms)` 的命令执行期间，另一个 ticker 任务**仍在跑**（证明工作离开了 worker）；`run_file`/`run_file_with_console` 改成 async 走真实 driver；`examples/echo.hola` 端到端仍正确 |
-| P8.12 | 批量并发命令的接口形状（名字待定，如 `Fetch { sources: [...] }`）：handler 内部 `join_all`，对外返回**一个** `Future` | `hola_system/src/*`、`docs/hola/io-objects.md` | 5 个源并行取数只需**一次**等待；限流/超时在 handler 里；编译器**不产出** `Inst::Select` |
-| P8.13 | `Vm` 池化：复用 `Vm::clear()` + `Stack` 容量，每请求不重新分配 | `crates/highorder_core/src/{execute,pool}.rs` | 冷启动与复用路径的基准对比；池满时降级为新建 |
+| **P8.12** ✅ | 服务端接入：`AppState`（一份 `Arc<App>` + 许可 + 限额 + 期限）、`POST /run`、`ServerConfig::with_program` + CLI `--program <FILE>`；每个请求一台机器，`Limited`/`Cancelled`/超时映射成三个不同的状态码 | `crates/highorder_core/src/{state,router,server,config}.rs`、`crates/highorder/src/main.rs` | 真实 `curl -X POST /run` 跑通（`Hello, Hola` + `{"value":"()"}`）；用例覆盖：无程序 503、预算耗尽 422、满并发 429、挂死的命令 504、`/health` 与 404 不变 |
+| P8.13 | 批量并发命令的接口形状（名字待定，如 `Fetch { sources: [...] }`）：handler 内部 `join_all`，对外返回**一个** `Future` | `hola_system/src/*`、`docs/hola/io-objects.md` | 5 个源并行取数只需**一次**等待；**前置条件**：先有一个真实的 IO 模块（HTTP/DB）——没有它只能拿假命令演示 |
+| P8.14 | `Vm` 池化 | `highorder_core` | **先测量再决定**：`vm/new+run-empty` 已是 514ns，合 0.5µs/请求，相对任何 IO 都可忽略；只有单进程要跑到十万级并发执行时才值得 |
 
 **P8 完成判据**：`rg thread_local` 为零；`static_assert(Vm: Send, Value: Send,
 RuntimeContext: Send + Sync)`；一个请求可以在 `tokio::spawn` 里跑完并支持中途取消；
@@ -332,7 +333,7 @@ RuntimeContext: Send + Sync)`；一个请求可以在 `tokio::spawn` 里跑完�
 - **M1**（P1 完成）：`hola` 语言能跑函数/递归，编译器与 VM 全部走新路径。
 - **M2**（P3 完成）：VM 内无硬编码类型分派，宿主可注册任意对象。
 - **M3**（P5 完成）：async/stream/generator/select 在 VM 层可用，语言层接入
-  方案已定：`vm-async.md` §3 定稿（A + 默认串行 + 显式 `Select`）。
+  方案已定：`vm-async.md` §3 定稿（A + 默认串行 + 并发由系统命令提供）。
 - **M4**（P8 完成）：VM 可进 tokio 任务（`Send`、零 TLS、可取消、预算随执行），
   之后才提语言层的新能力。并发形态已定：**一个命令 = 一个 `Future`**，
   每请求一个 task、各自一台 `Vm`；不做纤维/`spawn`/抢占调度。

@@ -10,6 +10,7 @@ pub mod execute;
 pub mod router;
 pub mod run;
 pub mod server;
+pub mod state;
 
 pub use app::{App, AppError};
 pub use execute::{execute, ExecError, Limits};
@@ -17,3 +18,4 @@ pub use config::ServerConfig;
 pub use router::router;
 pub use run::{run_file, run_file_with_console, RunError, RunOptions};
 pub use server::{serve, shutdown_signal};
+pub use state::AppState;

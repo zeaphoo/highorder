@@ -28,6 +28,10 @@ struct Cli {
     /// Log filter, e.g. "info", "debug" or "highorder_core=trace".
     #[arg(long, value_name = "FILTER", default_value = "info")]
     log: String,
+
+    /// Hola file served by `POST /run`.
+    #[arg(long, value_name = "FILE")]
+    program: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Subcommand)]
@@ -67,7 +71,16 @@ async fn main() -> anyhow::Result<()> {
                 }
             }
         }
-        None => highorder_core::serve(ServerConfig::new(cli.host, cli.port)).await,
+        None => {
+            let config = ServerConfig::new(cli.host, cli.port);
+
+            let config = match cli.program {
+                Some(program) => config.with_program(program),
+                None => config,
+            };
+
+            highorder_core::serve(config).await
+        }
     }
 }
 
@@ -96,6 +109,22 @@ mod tests {
         assert_eq!(cli.host, "127.0.0.1");
         assert_eq!(cli.port, 8080);
         assert_eq!(cli.log, "info");
+    }
+
+    #[test]
+    fn the_served_program_is_a_flag() {
+        let cli = Cli::try_parse_from(["highorder", "--program", "examples/hello.hola"])
+            .expect("the flag should parse");
+
+        assert_eq!(cli.program, Some(PathBuf::from("examples/hello.hola")));
+
+        // The `run` subcommand keeps its own `--program <NAME>`; the two must
+        // not be confused, which is why one is a flag and the other belongs to
+        // the subcommand.
+        let cli = Cli::try_parse_from(["highorder", "run", "examples/multi.hola", "--program", "bye"])
+            .expect("the subcommand flag should parse");
+
+        assert!(cli.program.is_none());
     }
 
     #[test]

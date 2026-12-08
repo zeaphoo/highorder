@@ -16,13 +16,12 @@
 | 模块 | 内容 | rune 对应 |
 |---|---|---|
 | `vm_halt.rs` | `VmHalt::{Exited, Limited, Yielded(Option<Address>, Output), Awaited(Awaited), VmCall(VmCall)}` | 同 |
-| `awaited.rs` | `Awaited::{Future(Future, Output), Select(Select, Output)}` + `poll(cx, vm)` | 同 |
+| `awaited.rs` | `Awaited::Future { future, out }` + `poll(cx, vm)` | rune 还有 `Select` 分支，HOLA 没有（见 §3 定稿） |
 | `vm_call.rs` | `VmCall{call, context, unit, globals, out}` + `into_execution`/`build_vm` | 同 |
 | `call.rs` | `Call::{Immediate, Async, Stream, Generator}` + `call_with_vm` | 同 |
-| `future.rs` | `Future`（vtable: `poll/drop/dismantle/is_unstarted/take_vm`）+ `from_execution` + `SelectFuture` | 同 |
+| `future.rs` | `Future`（vtable: `poll/drop/dismantle/is_unstarted/take_vm`）+ `from_execution` + `from_host` | 同 |
 | `stream.rs` | `Stream`（`next() -> Result<Option<Value>, VmError>`） | 同 |
 | `generator.rs` | `Generator`（`next`/`resume`，`GeneratorState::{Yielded,Complete}`） | 同 |
-| `select.rs` | `Select`（`FuturesUnordered`；若不引 `futures-util` 则手写轮询） | 同 |
 | `vm_execution.rs` | `VmExecution{vm, state, states}`、`VmResume`、`VmOutcome::{Complete,Yielded,Limited}` | 同 |
 | `vm.rs` | `op_await`/`op_select`/`op_yield`、`call_offset_fn`（`Call::Async` → `Future`）、`splice_call` | 同 |
 | `budget.rs` | 每指令计数，耗尽 → `VmHalt::Limited` | 同 |
@@ -69,7 +68,7 @@ VM 侧三种方案完全相同，区别只在**编译器在哪儿插 `Inst::Awai
 
 - 语言层用对象表达：`Await { value: {{ ... }} }`、`For { tasks: [...] }`、
   `Foreach { items: {{ ... }}, body: ... }`；编译器 lowering 成
-  `Await`/`Yield`/`IterNext`/`Select`。
+  `Await`/`Yield`/`IterNext`。
 - 优点：零新语法、显式、符合 `docs/hola/design.md` 的“一切都是对象”。
 - 缺点：每个异步点都要包一层，表达式里不能自然出现 remote 调用。
 
@@ -93,11 +92,11 @@ VM 侧三种方案完全相同，区别只在**编译器在哪儿插 `Inst::Awai
    `join!`/`select!` 偷偷并发**，否则 `design.md` §3 的「按对象子节点顺序执行」
    就不成立了。
 3. **并发不是语言概念，而是系统命令的内部实现**：语言层没有 `spawn`/`task`/
-   `Race` 语法，编译器**不产出** `Inst::Select`。要并行做事就写一个命令
+   `Race` 语法，指令集里也没有 `Select`（P8 删除）。要并行做事就写一个命令
    （如 `Fetch { sources: [...] }`），它的 handler 里 `join_all`，对外返回
    **一个** `Future` —— VM 只等一次，`locals` 的可见性不变。
-   `Select`/`Inst::Select`/`Awaited::Select` **保留为 VM 能力**（已实现、有测试），
-   但当前没有语言层消费者；若长期无人使用可删（见 §6 A8）。
+   `Select`/`Inst::Select`/`Awaited::Select` **已删除**：它们唯一的消费者是语言的并发
+   构造，而那个构造被这条决策否掉了（见 §6 A8）。
 
 ### 并发去哪了：一个命令 = 一个 Future
 
@@ -109,8 +108,8 @@ VM 侧三种方案完全相同，区别只在**编译器在哪儿插 `Inst::Awai
 好处是两件事同时成立：**文档顺序仍是执行顺序**（`design.md` §3 不变），
 **并发度是系统模块可调的实现细节**（限流、重试、超时都在 handler 里，与 VM 无关）。
 
-> **不做的反例**：把 `Parallel { ... }`/`Race { ... }` 对象 lowering 成
-> `Inst::Select`。那会把并发变成语言语义，重新引入「两条流同时写 `locals`」
+> **不做的反例**：把 `Parallel { ... }`/`Race { ... }` 对象 lowering 成一条
+> 赛跑多台机器的指令。那会把并发变成语言语义，重新引入「两条流同时写 `locals`」
 > 与「结果依赖调度顺序」的问题（`vm-architecture.md` §6 #31）。
 
 配套契约（与 `vm-architecture.md` §0 一致）：
@@ -138,14 +137,15 @@ pub async fn execute(app: Arc<App>, cancel: CancelFlag, limits: Limits) -> Resul
 - 是否允许用户写惰性序列、以及 `yield` 用什么对象表达，**属于语言设计议题**，
   与 VM 无关，可后议。
 
-### `select` 的来源（VM 能力，当前无语言层消费者）
+### 「先完成者胜」怎么办
 
-- `Inst::Select` 需要栈上已备好 futures 数组。**语言层不产出它**（§3 定稿）；
-  保留给未来的宿主能力（例如一个系统命令需要“先完成者胜”时，可自行在
-  handler 里做，或用 `Select` 值）。
-- 语义仍按 rune：谁完成就把对应下标写回（`Inst::Select` 的 `(usize, Value)`
-  结果 → 用于跳转/取值），第一个完成者胜。
-- 若长期无人使用，可连同 `Select`/`Awaited::Select` 一起删（§6 A8）。
+- **不作为指令存在**（`Inst::Select` 在 P8 删除）。
+- 一个系统命令要在自己的 future 里 race（`tokio::select!` 或手写轮询），返回赢家
+  的值，或者 `{ winner, value }` 让程序自己分支。
+- 这样比一条 `Inst::Select` 能做得多：输家可以被显式取消、限流退避有地方放、
+  返回值不必只能是「赢家的值 + 一个索引」；而且不引入「程序内部并发」这条语言语义。
+- 唯一做不到的是「不同分支**后续脚本**不同」——那需要每条分支有自己的栈
+  （fiber），已被 §6 A8 否掉。
 
 ## 4. 三种驱动方式
 
@@ -176,7 +176,7 @@ pub async fn execute(app: Arc<App>, cancel: CancelFlag, limits: Limits) -> Resul
 | A2 | `Await` 对非 Future 是否透传 | 透传 / 报错 | ✅ 透传（方案 A 前提） |
 | A3 | 表达式层是否允许副作用 async | 允许只读 / 全禁 / 全允许 | 允许只读 |
 | A4 | 是否需要用户可写 `yield`（惰性序列） | 需要 / 不需要 | 不需要，`Stream` 由 host 提供 |
-| A5 | `select` 的语义：返回首个完成值 / 全部结果 | 首个 / 全部 | 首个（rune 语义） |
+| A5 | `select` 的语义 | 首个 / 全部 | ⛔ 作废：机制不存在（见 §3 定稿） |
 | A6 | WASM 下是否需要 `Send` 的 VM | 需要 / 不需要 | ✅ **需要**：`Vm`/`Value` 一律 `Send`（`vm-architecture.md` §0） |
 | A7 | 取消/超时（rune 无内建） | host 层实现 / VM 内建 | ✅ **VM 内建检查点**：`Vm.cancel` + `VmHalt::Cancelled`（drop 作为兜底） |
-| A8 | 是否需要 fiber / `spawn` / task 句柄 | 需要 / 不需要 | ❌ **不做**：并发由系统命令的一个 `Future` 提供；`Inst::Select` 保留但无语言层消费者 |
+| A8 | 是否需要 fiber / `spawn` / task 句柄 / `Inst::Select` | 需要 / 不需要 | ❌ **不做**：并发由系统命令的一个 `Future` 提供；`Select` 与 `Inst::Select` 已删除 |

@@ -238,47 +238,6 @@ fn a_generator_can_be_resumed_with_a_value() {
 }
 
 #[test]
-fn select_returns_the_first_ready_future() {
-    // fn main(first, second) { select(first, second) }
-    let mut asm = Asm::new();
-    let main = asm.function("main", 2, Call::Immediate);
-
-    asm.allocate(3);
-    asm.emit(Kind::Select {
-        addr: Address::ZERO,
-        len: 2,
-        value: Output::keep(Address::new(2)),
-    });
-    asm.ret(2);
-    asm.entry_named("main", main);
-
-    let unit = Arc::new(asm.unit);
-    let entry = Hash::type_hash(["main"]);
-
-    let mut vm = Vm::without_runtime(unit);
-    let offset = vm.unit().function(&entry).unwrap().offset();
-
-    vm.stack_mut()
-        .push(Value::any(AnyObj::new(Future::from_value(Value::integer(
-            1,
-        )))));
-    vm.stack_mut()
-        .push(Value::any(AnyObj::new(Future::from_host(
-            std::future::pending(),
-        ))));
-
-    vm.set_ip(offset);
-    vm.push_entry_frame(offset);
-
-    let mut execution = VmExecution::new(vm);
-
-    match block_on(execution.resume()).unwrap() {
-        VmOutcome::Complete(value) => assert_eq!(value, Value::integer(1)),
-        other => panic!("expected completion, got {other:?}"),
-    }
-}
-
-#[test]
 fn budget_limits_a_generator_body() {
     let mut asm = Asm::new();
 

@@ -1,12 +1,15 @@
 //! Server configuration.
 
 use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
 
-/// Where the HTTP server should listen.
+/// Where the HTTP server should listen, and what it should serve.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerConfig {
     pub host: String,
     pub port: u16,
+    /// The Hola file `/run` executes, when one is configured.
+    program: Option<PathBuf>,
 }
 
 impl Default for ServerConfig {
@@ -14,6 +17,7 @@ impl Default for ServerConfig {
         Self {
             host: "127.0.0.1".to_owned(),
             port: 8080,
+            program: None,
         }
     }
 }
@@ -23,7 +27,21 @@ impl ServerConfig {
         Self {
             host: host.into(),
             port,
+            program: None,
         }
+    }
+
+    /// Serve the program in `path` on `/run`.
+    #[must_use]
+    pub fn with_program(mut self, path: impl Into<PathBuf>) -> Self {
+        self.program = Some(path.into());
+        self
+    }
+
+    /// The program `/run` executes, if one is configured.
+    #[inline]
+    pub fn program(&self) -> Option<&Path> {
+        self.program.as_deref()
     }
 
     /// Resolves the configuration into a socket address.
@@ -58,6 +76,15 @@ mod tests {
     fn default_is_loopback_8080() {
         let addr = ServerConfig::default().socket_addr().unwrap();
         assert_eq!(addr.to_string(), "127.0.0.1:8080");
+    }
+
+    #[test]
+    fn a_program_can_be_configured() {
+        let config = ServerConfig::new("127.0.0.1", 8080);
+        assert!(config.program().is_none());
+
+        let config = config.with_program("examples/hello.hola");
+        assert_eq!(config.program(), Some(Path::new("examples/hello.hola")));
     }
 
     #[test]

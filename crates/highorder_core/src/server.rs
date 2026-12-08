@@ -1,20 +1,65 @@
 //! HTTP server lifecycle.
 
+use std::sync::Arc;
+
+use hola_bytecode::handler::RuntimeContext;
+use hola_bytecode::shared::Shared;
+use hola_compiler::compile_source;
+use hola_system::{ConsoleHost, StdConsole};
+
+use crate::app::App;
 use crate::config::ServerConfig;
+use crate::router::router;
+use crate::state::AppState;
 
 /// Runs the HighOrder HTTP server until a shutdown signal is received.
+///
+/// The program named in the configuration is compiled once, here; every request
+/// then gets a machine of its own (`docs/hola/vm-architecture.md` §0).
 pub async fn serve(config: ServerConfig) -> anyhow::Result<()> {
     let addr = config.socket_addr()?;
-    let listener = tokio::net::TcpListener::bind(addr).await?;
 
+    let state = match config.program() {
+        Some(path) => {
+            let app = assemble(path)?;
+            tracing::info!(program = %path.display(), "serving a Hola program on /run");
+            AppState::new(Some(app))
+        }
+        None => {
+            tracing::info!("no program configured; only /health answers (use --program <file>)");
+            AppState::empty()
+        }
+    };
+
+    let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!("highorder listening on http://{}", listener.local_addr()?);
 
-    axum::serve(listener, crate::router())
+    axum::serve(listener, router(state))
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 
     tracing::info!("highorder stopped");
     Ok(())
+}
+
+/// Compile a file into the app every request shares.
+fn assemble(path: &std::path::Path) -> anyhow::Result<Arc<App>> {
+    let source = std::fs::read_to_string(path)
+        .map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))?;
+
+    let compiled = compile_source(&source)
+        .map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))?;
+
+    for warning in &compiled.warnings {
+        tracing::warn!(program = %path.display(), "{warning}");
+    }
+
+    let app = App::from_file(compiled, None, |context: &mut RuntimeContext| {
+        ConsoleHost::new(Shared::new(StdConsole)).install(context);
+    })
+    .map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))?;
+
+    Ok(Arc::new(app))
 }
 
 /// Resolves once the process should shut down (Ctrl-C).

@@ -49,7 +49,7 @@ pub use hola_bytecode::value::{
 pub use hola_core::{Hash, Protocol};
 pub use hola_vm::{
     budget, Function, Future, Generator, GeneratorState, Globals, NoVm, Panic as VmPanic,
-    ProtocolCaller, Select, Stream, Vm, VmDiagnostics, VmExecution, VmHalt, VmOutcome, VmResume,
+    ProtocolCaller, Stream, Vm, VmDiagnostics, VmExecution, VmHalt, VmOutcome, VmResume,
 };
 pub use std::sync::Arc;
 

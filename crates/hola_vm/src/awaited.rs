@@ -12,15 +12,12 @@ use hola_bytecode::error::VmError;
 use hola_bytecode::inst::Output;
 
 use crate::future::Future;
-use crate::select::Select;
 use crate::vm::Vm;
 
 /// A pending `await` or `select`.
 pub enum Awaited {
     /// A single future.
     Future { future: Future, out: Output },
-    /// Several futures raced against each other.
-    Select { select: Select, out: Output },
 }
 
 impl Awaited {
@@ -39,11 +36,6 @@ impl Awaited {
                 Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
                 Poll::Pending => return Poll::Pending,
             },
-            Awaited::Select { select, out } => match select.poll(cx) {
-                Poll::Ready(Ok((_, value))) => (value, *out),
-                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-                Poll::Pending => return Poll::Pending,
-            },
         };
 
         vm.store(out, value)?;
@@ -55,9 +47,6 @@ impl std::fmt::Debug for Awaited {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Awaited::Future { .. } => f.write_str("Awaited::Future"),
-            Awaited::Select { select, .. } => {
-                f.debug_tuple("Awaited::Select").field(select).finish()
-            }
         }
     }
 }
