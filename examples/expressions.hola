@@ -1,0 +1,14 @@
+Program {
+  locals: {
+    title: "héllo"
+    tags: [1, 2, 3, 4]
+    user: { name: "Hola" }
+    empty: null
+  }
+  ConsoleOut { text: {{ "len:      " + str(len(locals.title)) }} }
+  ConsoleOut { text: {{ "slice:    " + locals.title[1:3] + " / " + str(locals.tags[-2:]) }} }
+  ConsoleOut { text: {{ "optional: " + str(locals.user?.name) + " / " + str(locals.empty?.x) }} }
+  ConsoleOut { text: {{ "fns:      " + join(locals.tags, "-") + " / " + str(clamp(9, 0, 5)) + " / " + str(round_to(3.14159, 2)) }} }
+  ConsoleOut { text: {{ "coalesce: " + str(coalesce(locals.empty, locals.user?.nope, "fallback")) }} }
+  ConsoleOut { text: {{ "null ops: " + str(locals.empty + 1) + " / " + str(locals.empty < 1) + " / " + str(locals.empty == null) }} }
+}

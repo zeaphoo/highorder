@@ -317,7 +317,7 @@ RuntimeContext: Send + Sync)`；一个请求可以在 `tokio::spawn` 里跑完�
 | R2 | `Object` key 用 `String` 还是 `Hash` | 性能 vs JSON/UI 友好 | `String` + `StaticString` 去重；热点后加 intern |
 | R3 | `Unit` 是否 `serde` | 浏览器端预编译字节码（省掉浏览器里的 Hola 前端） | ⬜ **未做，且与值语义无关**：这是「编译产物怎么运输/持久化」的问题，要定的是磁盘格式（`Hash` 怎么写成整数、`StaticString` 内联还是建表、常量池去重后如何重建），不是 `Value` 的语义。做之前先有浏览器端用例 |
 | R4 | 整数 `/` 的 HOLA 语义（int/int → float）与 rune（int/int → int）冲突 | 编译器是否插 `As` | ✅ **已实现**：`/` 就是实数除法，`7 / 2 == 3.5`。VM 保持 rune 的整数 `Div`，编译器把 `/` 降成 `As{float}` + `Div`（`compiler.rs::widen_to_float`）。`%` 仍是整数取余 |
-| R5 | `null` 传播由编译器 lowering（`JumpIfNull`×N）还是 VM 特判 | 指令数 vs 纯度 | ✅ **已决策：VM 特判**（`null` 只是普通 `Value`，与值系统无关；编译器不生成 `JumpIfNull`）。已落地：`index_get`、`arithmetic`、`ordering` 遇 `null` 出 `null`，`==`/`!=` 按规范照常作答。**未做**：`?.` 还不被解析器认识，切片也还没有（`expressions.md` §5.2/§5.5 已标注） |
+| R5 | `null` 传播由编译器 lowering（`JumpIfNull`×N）还是 VM 特判 | 指令数 vs 纯度 | ✅ **已决策：VM 特判**（`null` 只是普通 `Value`，与值系统无关；编译器不生成 `JumpIfNull`）。已落地：`index_get`、`arithmetic`、`ordering`、`slice` 遇 `null` 出 `null`，`==`/`!=` 按规范照常作答；`?.` 走「先填 `null` 再跳过访问」，与 `.` 同义（区别留给将来的静态检查）。 |
 | R6 | 旧 `OpCode` legacy 层保留多久 | 维护成本 | P3 结束删（P0.7 起就只给旧测试用） |
 | R7 | `budget` 的实现方式 | 无原子操作环境 | ✅ **已决策：TLS 删除，预算进 `Vm.budget`**（rune 的 `Cell` 方案作废） |
 | R8 | 字符串 `len`/切片按字节还是字符 | 长度/索引/切片的含义 | ✅ **已决策并已实现：一律按字符**（`String::len` 数字符，`value[i]` 取第 i 个 `char`）。字节长度作为独立方法，不叫 `len` |
