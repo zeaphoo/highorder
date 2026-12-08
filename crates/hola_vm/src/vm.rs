@@ -352,7 +352,7 @@ impl Vm {
 
         if args.len() != info.args() {
             return Err(VmError::new(VmErrorKind::BadArgumentCount {
-                expected: info.args(),
+                expected: hola_bytecode::handler::Arity::Exact(info.args()),
                 actual: args.len(),
             }));
         }
@@ -1031,13 +1031,13 @@ impl Vm {
             Some(expected) if expected == count => {}
             Some(expected) => {
                 return Err(VmError::new(VmErrorKind::BadArgumentCount {
-                    expected,
+                    expected: hola_bytecode::handler::Arity::Exact(expected),
                     actual: count,
                 }))
             }
             None => {
                 return Err(VmError::new(VmErrorKind::BadArgumentCount {
-                    expected: 0,
+                    expected: hola_bytecode::handler::Arity::Exact(0),
                     actual: count,
                 }))
             }
@@ -1084,7 +1084,7 @@ impl Vm {
 
             if args != info.args() {
                 return Err(VmError::new(VmErrorKind::BadArgumentCount {
-                    expected: info.args(),
+                    expected: hola_bytecode::handler::Arity::Exact(info.args()),
                     actual: args,
                 }));
             }

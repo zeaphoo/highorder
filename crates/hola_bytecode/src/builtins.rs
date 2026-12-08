@@ -1,5 +1,5 @@
 //! The pure functions a program may call: `len`, `str`, `int`, `float`,
-//! `bool`, `abs`, `is_empty`.
+//! `bool`, `abs`, `is_empty`, `join`, `clamp`, `round_to`, `coalesce`.
 //!
 //! # Why they live here
 //!
@@ -23,13 +23,13 @@
 //!
 //! # Not yet
 //!
-//! `builtin-objects.md` lists more (`fn.now`, `fn.join`, `fn.format_datetime`,
-//! `fn.clamp`, `fn.coalesce`, …). `fn.now` reads a clock — a capability, so it
-//! goes to `hola_system`, not here. `fn.coalesce` is variadic and needs the
-//! arity contract widened first. Neither is implemented.
+//! `builtin-objects.md` lists more. Everything that reads the world is a
+//! capability and goes to `hola_system`, not here: `fn.now`/`fn.today` read a
+//! clock, `fn.random` needs a source of randomness, `fn.format_datetime` needs
+//! a timezone. None of those is implemented.
 
 use crate::error::{VmError, VmErrorKind};
-use crate::handler::{FunctionHandler, RuntimeContext};
+use crate::handler::{Arity, FunctionHandler, RuntimeContext};
 use crate::value::Value;
 
 use crate::convert::{cast, is_truthy, length, CastError};
@@ -41,45 +41,66 @@ type Body = fn(&[Value]) -> Result<Value, VmError>;
 struct Builtin {
     /// Dotted names, e.g. `&["len", "fn.len"]`. Each is hashed into a path.
     names: &'static [&'static str],
-    arity: usize,
+    arity: Arity,
     body: Body,
 }
 
 const BUILTINS: &[Builtin] = &[
     Builtin {
         names: &["len", "fn.len"],
-        arity: 1,
+        arity: Arity::Exact(1),
         body: len,
     },
     Builtin {
         names: &["str", "fn.str"],
-        arity: 1,
+        arity: Arity::Exact(1),
         body: str_,
     },
     Builtin {
         names: &["int", "fn.int"],
-        arity: 1,
+        arity: Arity::Exact(1),
         body: int,
     },
     Builtin {
         names: &["float", "fn.float"],
-        arity: 1,
+        arity: Arity::Exact(1),
         body: float,
     },
     Builtin {
         names: &["bool", "fn.bool"],
-        arity: 1,
+        arity: Arity::Exact(1),
         body: bool_,
     },
     Builtin {
         names: &["abs", "fn.abs"],
-        arity: 1,
+        arity: Arity::Exact(1),
         body: abs,
     },
     Builtin {
         names: &["is_empty", "fn.is_empty"],
-        arity: 1,
+        arity: Arity::Exact(1),
         body: is_empty,
+    },
+    Builtin {
+        names: &["join", "fn.join"],
+        arity: Arity::Exact(2),
+        body: join,
+    },
+    Builtin {
+        names: &["clamp", "fn.clamp"],
+        arity: Arity::Exact(3),
+        body: clamp,
+    },
+    Builtin {
+        names: &["round_to", "fn.round_to"],
+        arity: Arity::Exact(2),
+        body: round_to,
+    },
+    Builtin {
+        // `fn.coalesce(...)`: the first argument which is not `null`.
+        names: &["coalesce", "fn.coalesce"],
+        arity: Arity::at_least(1),
+        body: coalesce,
     },
 ];
 
@@ -113,13 +134,12 @@ pub fn names() -> impl Iterator<Item = &'static str> {
         .flat_map(|builtin| builtin.names.iter().copied())
 }
 
-fn argument(args: &[Value]) -> Result<&Value, VmError> {
-    args.first().ok_or_else(|| {
-        VmError::new(VmErrorKind::BadArgumentCount {
-            expected: 1,
-            actual: 0,
-        })
-    })
+/// The first argument, for the many builtins which take exactly one.
+///
+/// The handler already rejected a call with the wrong count, so this is only a
+/// way to say "one" without indexing a slice that could be empty.
+fn argument(args: &[Value]) -> &Value {
+    &args[0]
 }
 
 fn sized(value: &Value) -> Result<usize, VmError> {
@@ -149,7 +169,7 @@ fn convert(value: &Value, target: &'static str) -> Result<Value, VmError> {
 /// (`docs/hola/expressions.md` §5.2), so `len(user.tags)` on an object without
 /// `tags` is `null` rather than an error.
 fn len(args: &[Value]) -> Result<Value, VmError> {
-    let value = argument(args)?;
+    let value = argument(args);
 
     if value.is_null() {
         return Ok(Value::null());
@@ -159,23 +179,23 @@ fn len(args: &[Value]) -> Result<Value, VmError> {
 }
 
 fn str_(args: &[Value]) -> Result<Value, VmError> {
-    convert(argument(args)?, "string")
+    convert(argument(args), "string")
 }
 
 fn int(args: &[Value]) -> Result<Value, VmError> {
-    convert(argument(args)?, "int")
+    convert(argument(args), "int")
 }
 
 fn float(args: &[Value]) -> Result<Value, VmError> {
-    convert(argument(args)?, "float")
+    convert(argument(args), "float")
 }
 
 fn bool_(args: &[Value]) -> Result<Value, VmError> {
-    convert(argument(args)?, "bool")
+    convert(argument(args), "bool")
 }
 
 fn abs(args: &[Value]) -> Result<Value, VmError> {
-    let value = argument(args)?;
+    let value = argument(args);
 
     if let Some(value) = value.as_signed() {
         return match value.checked_abs() {
@@ -197,13 +217,125 @@ fn abs(args: &[Value]) -> Result<Value, VmError> {
 /// `is_empty(value)`: the same set of values a condition calls false, minus the
 /// ones which are not containers at all.
 fn is_empty(args: &[Value]) -> Result<Value, VmError> {
-    let value = argument(args)?;
+    let value = argument(args);
 
     if value.is_null() {
         return Ok(Value::bool(true));
     }
 
     Ok(Value::bool(sized(value)? == 0 && !is_truthy(value)))
+}
+
+/// `join(list, separator)`: the string forms of the items, joined.
+fn join(args: &[Value]) -> Result<Value, VmError> {
+    let (list, separator) = (&args[0], &args[1]);
+
+    let Some(separator) = separator.as_string() else {
+        return Err(VmError::new(VmErrorKind::ExpectedType {
+            expected: "string",
+            actual: separator.type_info(),
+        }));
+    };
+
+    if list.is_null() {
+        return Ok(Value::null());
+    }
+
+    let mut joined = String::new();
+
+    if let Some(values) = list.as_vec() {
+        for (index, value) in values.iter().enumerate() {
+            if index > 0 {
+                joined.push_str(separator.as_str());
+            }
+
+            joined.push_str(&crate::convert::display_string(value));
+        }
+
+        return Ok(Value::string(joined));
+    }
+
+    if let Some(values) = list.as_tuple() {
+        for (index, value) in values.iter().enumerate() {
+            if index > 0 {
+                joined.push_str(separator.as_str());
+            }
+
+            joined.push_str(&crate::convert::display_string(value));
+        }
+
+        return Ok(Value::string(joined));
+    }
+
+    Err(VmError::new(VmErrorKind::ExpectedType {
+        expected: "list or tuple",
+        actual: list.type_info(),
+    }))
+}
+
+/// `clamp(value, min, max)`: `min` if below, `max` if above, else the value.
+fn clamp(args: &[Value]) -> Result<Value, VmError> {
+    let value = number(&args[0])?;
+    let min = number(&args[1])?;
+    let max = number(&args[2])?;
+
+    if min > max {
+        return Err(VmError::new(VmErrorKind::Host {
+            message: format!("clamp(min, max) with min {min} above max {max}"),
+        }));
+    }
+
+    Ok(number_value(value.clamp(min, max)))
+}
+
+/// `round_to(value, decimals)`: rounded to that many decimals.
+fn round_to(args: &[Value]) -> Result<Value, VmError> {
+    let value = number(&args[0])?;
+
+    let Some(decimals) = args[1].as_signed() else {
+        return Err(VmError::new(VmErrorKind::ExpectedType {
+            expected: "int",
+            actual: args[1].type_info(),
+        }));
+    };
+
+    // 0 decimals rounds to an integer, which is what a caller counting things
+    // wants; more decimals stay a float.
+    if decimals <= 0 {
+        return Ok(Value::integer(value.round() as i64));
+    }
+
+    let factor = 10f64.powi(i32::try_from(decimals).unwrap_or(i32::MAX));
+    Ok(Value::float((value * factor).round() / factor))
+}
+
+/// `coalesce(...)`: the first argument which is not `null`.
+///
+/// The last argument's value is the answer when every candidate is `null`,
+/// which keeps the result a value rather than an error.
+fn coalesce(args: &[Value]) -> Result<Value, VmError> {
+    Ok(args
+        .iter()
+        .find(|value| !value.is_null())
+        .cloned()
+        .unwrap_or_else(Value::null))
+}
+
+fn number(value: &Value) -> Result<f64, VmError> {
+    value.as_float().ok_or_else(|| {
+        VmError::new(VmErrorKind::ExpectedType {
+            expected: "number",
+            actual: value.type_info(),
+        })
+    })
+}
+
+fn number_value(value: f64) -> Value {
+    if value.fract() == 0.0 && value.abs() < i64::MAX as f64 {
+        Value::integer(value as i64)
+    } else {
+        Value::float(value)
+    }
 }
 
 #[cfg(test)]
@@ -301,6 +433,59 @@ mod tests {
     }
 
     #[test]
+    fn variadic_functions_take_any_count() {
+        // `coalesce` is the reason `Arity` is a range and not a number.
+        assert_eq!(
+            call(
+                &["coalesce"],
+                &[Value::null(), Value::integer(2), Value::integer(3)]
+            )
+            .unwrap(),
+            Value::integer(2)
+        );
+        assert_eq!(
+            call(&["coalesce"], &[Value::null(), Value::null()]).unwrap(),
+            Value::null()
+        );
+        assert_eq!(
+            call(&["coalesce"], &[Value::integer(1)]).unwrap(),
+            Value::integer(1)
+        );
+        // Zero arguments is below the minimum, so the handler refuses it.
+        assert!(call(&["coalesce"], &[]).is_err());
+    }
+
+    #[test]
+    fn joining_and_clamping() {
+        let list = Value::vec(vec![Value::integer(1), Value::integer(2)]);
+
+        assert_eq!(
+            call(&["join"], &[list.clone(), Value::string("-")]).unwrap(),
+            Value::string("1-2")
+        );
+        assert_eq!(
+            call(&["join"], &[Value::null(), Value::string("-")]).unwrap(),
+            Value::null()
+        );
+        assert_eq!(
+            call(
+                &["clamp"],
+                &[Value::integer(9), Value::integer(0), Value::integer(5)]
+            )
+            .unwrap(),
+            Value::integer(5)
+        );
+        assert_eq!(
+            call(&["round_to"], &[Value::float(3.14159), Value::integer(2)]).unwrap(),
+            Value::float(3.14)
+        );
+        assert_eq!(
+            call(&["round_to"], &[Value::float(3.6), Value::integer(0)]).unwrap(),
+            Value::integer(4)
+        );
+    }
+
+    #[test]
     fn the_arity_is_enforced() {
         let mut context = RuntimeContext::new();
         install(&mut context);
@@ -320,7 +505,7 @@ mod tests {
         assert!(matches!(
             error.kind(),
             VmErrorKind::BadArgumentCount {
-                expected: 1,
+                expected: crate::handler::Arity::Exact(1),
                 actual: 0
             }
         ));

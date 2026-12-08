@@ -47,11 +47,81 @@ enum Call {
     ),
 }
 
+/// How many arguments a native function accepts.
+///
+/// Most functions take a fixed number; a few are variadic (`fn.coalesce(...)`
+/// takes any number of candidates), which the call site cannot know from the
+/// name alone, so the contract has to say "at least one" rather than "one".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Arity {
+    /// Exactly this many arguments.
+    Exact(usize),
+    /// At least this many, no upper bound.
+    AtLeast(usize),
+    /// Between `min` and `max`, inclusive.
+    Between { min: usize, max: usize },
+}
+
+impl Arity {
+    /// Exactly `count` arguments.
+    pub const fn exact(count: usize) -> Self {
+        Self::Exact(count)
+    }
+
+    /// `min` arguments or more.
+    pub const fn at_least(min: usize) -> Self {
+        Self::AtLeast(min)
+    }
+
+    /// Between `min` and `max` arguments, inclusive.
+    pub const fn between(min: usize, max: usize) -> Self {
+        Self::Between { min, max }
+    }
+
+    /// Whether a call with `args` arguments is accepted.
+    pub fn accepts(self, args: usize) -> bool {
+        match self {
+            Self::Exact(count) => args == count,
+            Self::AtLeast(min) => args >= min,
+            Self::Between { min, max } => (min..=max).contains(&args),
+        }
+    }
+
+    /// The count, when the arity is a single one.
+    ///
+    /// A variadic function has no such answer; reflection which needs one
+    /// reports `None` rather than a half-truth.
+    pub const fn exact_count(self) -> Option<usize> {
+        match self {
+            Self::Exact(count) => Some(count),
+            _ => None,
+        }
+    }
+}
+
+impl From<usize> for Arity {
+    fn from(count: usize) -> Self {
+        Self::Exact(count)
+    }
+}
+
+impl fmt::Display for Arity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Exact(1) => f.write_str("1 argument"),
+            Self::Exact(count) => write!(f, "{count} arguments"),
+            Self::AtLeast(1) => f.write_str("at least 1 argument"),
+            Self::AtLeast(min) => write!(f, "at least {min} arguments"),
+            Self::Between { min, max } => write!(f, "between {min} and {max} arguments"),
+        }
+    }
+}
+
 /// A native function.
 #[derive(Clone)]
 pub struct FunctionHandler {
     name: &'static str,
-    arity: usize,
+    arity: Arity,
     call: Call,
 }
 
@@ -59,12 +129,12 @@ impl FunctionHandler {
     /// Construct a new stateless handler.
     pub fn new(
         name: &'static str,
-        arity: usize,
+        arity: impl Into<Arity>,
         call: fn(&mut Stack, Address, usize, Output, &dyn HostCtx) -> Result<(), VmError>,
     ) -> Self {
         Self {
             name,
-            arity,
+            arity: arity.into(),
             call: Call::Plain(call),
         }
     }
@@ -74,7 +144,12 @@ impl FunctionHandler {
     /// The state is shared with the caller, so the host can keep using it while
     /// the machine runs — which is how `hola_system::ConsoleHost` writes to the
     /// console it was handed.
-    pub fn with_state<S, F>(name: &'static str, arity: usize, state: Shared<S>, call: F) -> Self
+    pub fn with_state<S, F>(
+        name: &'static str,
+        arity: impl Into<Arity>,
+        state: Shared<S>,
+        call: F,
+    ) -> Self
     where
         S: Send + Sync + 'static,
         F: Fn(&mut S, &mut Stack, Address, usize, Output, &dyn HostCtx) -> Result<(), VmError>
@@ -84,7 +159,7 @@ impl FunctionHandler {
     {
         Self {
             name,
-            arity,
+            arity: arity.into(),
             call: Call::Stateful(Arc::new(move |stack, addr, args, out, host| {
                 let mut state = state.borrow_mut().map_err(VmError::from)?;
                 call(&mut state, stack, addr, args, out, host)
@@ -98,7 +173,7 @@ impl FunctionHandler {
     /// to a future (a console read which runs on a blocking thread), which
     /// [`FunctionHandler::with_state`] cannot express because it borrows the
     /// state for the length of the call.
-    pub fn with_shared<F>(name: &'static str, arity: usize, call: F) -> Self
+    pub fn with_shared<F>(name: &'static str, arity: impl Into<Arity>, call: F) -> Self
     where
         F: Fn(&mut Stack, Address, usize, Output, &dyn HostCtx) -> Result<(), VmError>
             + Send
@@ -107,7 +182,7 @@ impl FunctionHandler {
     {
         Self {
             name,
-            arity,
+            arity: arity.into(),
             call: Call::Stateful(Arc::new(call)),
         }
     }
@@ -118,9 +193,9 @@ impl FunctionHandler {
         self.name
     }
 
-    /// The number of arguments the function takes.
+    /// How many arguments the function accepts.
     #[inline]
-    pub const fn arity(&self) -> usize {
+    pub const fn arity(&self) -> Arity {
         self.arity
     }
 
@@ -136,7 +211,7 @@ impl FunctionHandler {
         out: Output,
         host: &dyn HostCtx,
     ) -> Result<(), VmError> {
-        if args != self.arity {
+        if !self.arity.accepts(args) {
             return Err(VmError::new(crate::error::VmErrorKind::BadArgumentCount {
                 expected: self.arity,
                 actual: args,
@@ -306,7 +381,7 @@ mod tests {
             .is_none());
         assert_eq!(context.len(), 1);
         assert_eq!(context.get(&hash).unwrap().name(), "Echo");
-        assert_eq!(context.get(&hash).unwrap().arity(), 1);
+        assert_eq!(context.get(&hash).unwrap().arity(), Arity::Exact(1));
         assert!(!context.is_empty());
     }
 

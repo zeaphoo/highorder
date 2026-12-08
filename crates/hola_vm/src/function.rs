@@ -145,10 +145,13 @@ impl Function {
     }
 
     /// The number of arguments the function takes (its captures excluded).
+    ///
+    /// A variadic native function has no single number, so this is `None` for
+    /// one; the call itself accepts a range (`handler::Arity`).
     #[inline]
     pub fn arity(&self) -> Option<usize> {
         match &self.inner {
-            Inner::Handler(handler) => Some(handler.arity()),
+            Inner::Handler(handler) => handler.arity().exact_count(),
             Inner::Offset(fn_offset) => Some(fn_offset.args),
             Inner::Closure { fn_offset, .. } => Some(fn_offset.args),
         }
@@ -176,7 +179,7 @@ impl Function {
 
         match &self.inner {
             Inner::Handler(handler) => {
-                if args.len() != handler.arity() {
+                if !handler.arity().accepts(args.len()) {
                     return Err(VmError::new(VmErrorKind::BadArgumentCount {
                         expected: handler.arity(),
                         actual: args.len(),
@@ -184,6 +187,7 @@ impl Function {
                 }
 
                 let mut stack = hola_bytecode::stack::Stack::new();
+                let count = args.len();
 
                 for arg in args {
                     stack.push(arg);
@@ -195,7 +199,7 @@ impl Function {
                 handler.call(
                     &mut stack,
                     Address::ZERO,
-                    handler.arity(),
+                    count,
                     out.output(),
                     &hola_bytecode::host::DetachedHost,
                 )?;
@@ -205,7 +209,7 @@ impl Function {
             Inner::Offset(fn_offset) | Inner::Closure { fn_offset, .. } => {
                 if args.len() != fn_offset.args {
                     return Err(VmError::new(VmErrorKind::BadArgumentCount {
-                        expected: fn_offset.args,
+                        expected: hola_bytecode::handler::Arity::Exact(fn_offset.args),
                         actual: args.len(),
                     }));
                 }
@@ -258,7 +262,7 @@ impl Function {
     ) -> Result<Option<VmHalt>, VmError> {
         if args != fn_offset.args {
             return Err(VmError::new(VmErrorKind::BadArgumentCount {
-                expected: fn_offset.args,
+                expected: hola_bytecode::handler::Arity::Exact(fn_offset.args),
                 actual: args,
             }));
         }

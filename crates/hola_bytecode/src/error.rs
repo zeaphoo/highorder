@@ -296,7 +296,10 @@ pub enum VmErrorKind {
     /// A global slot was not declared by the unit.
     MissingGlobal { slot: usize },
     /// A function was called with the wrong number of arguments.
-    BadArgumentCount { expected: usize, actual: usize },
+    BadArgumentCount {
+        expected: crate::handler::Arity,
+        actual: usize,
+    },
     /// A closure was called without its captured environment.
     MissingEnvironment { hash: Hash },
 
@@ -386,8 +389,7 @@ impl fmt::Display for VmErrorKind {
             VmErrorKind::MissingDropSet { slot } => write!(f, "missing drop set in slot {slot}"),
             VmErrorKind::MissingGlobal { slot } => write!(f, "missing global slot {slot}"),
             VmErrorKind::BadArgumentCount { expected, actual } => {
-                let plural = if *expected == 1 { "" } else { "s" };
-                write!(f, "expected {expected} argument{plural}, got {actual}")
+                write!(f, "expected {expected}, got {actual}")
             }
             VmErrorKind::MissingEnvironment { hash } => {
                 write!(

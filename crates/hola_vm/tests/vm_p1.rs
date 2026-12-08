@@ -501,7 +501,7 @@ fn argument_counts_are_checked() {
     assert!(matches!(
         error.kind(),
         VmErrorKind::BadArgumentCount {
-            expected: 1,
+            expected: hola_bytecode::handler::Arity::Exact(1),
             actual: 0
         }
     ));
