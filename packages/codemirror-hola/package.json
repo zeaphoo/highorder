@@ -3,9 +3,12 @@
   "version": "0.1.0",
   "description": "Hola language support for the CodeMirror code editor",
   "scripts": {
-    "prepare": "lezer-generator src/hola.grammar -o src/parser.js",
+    "wasm": "../../scripts/build-wasm.sh --copy",
+    "predev": "pnpm run wasm",
     "dev": "vite",
+    "prebuild": "pnpm run wasm",
     "build": "vite build",
+    "test": "vitest run",
     "preview": "vite preview"
   },
   "keywords": [
@@ -40,8 +43,8 @@
     "@lezer/lr": "^1.0.0"
   },
   "devDependencies": {
-    "@lezer/generator": "^1.5.1",
-    "vite": "^4.4.5"
+    "vite": "^4.4.5",
+    "vitest": "^0.34.6"
   },
   "repository": {
     "type": "git",

@@ -22,7 +22,7 @@ Hola（HighOrder Language）是 HighOrder 平台的声明式应用描述语言�
 | [query-objects.md](./query-objects.md) | `Query`、`Foreach`、`Match`、`Expr`、`Format` 等 | 运行时参考 |
 | [ui-objects.md](./ui-objects.md) | 界面容器、展示、输入对象与样式 | 运行时参考 |
 | [examples/](./examples/) | 可直接阅读的语法示例 | 已实现语法 |
-| **编辑器支持** | `packages/codemirror-hola`（高亮文法）与 `packages/hola-compiler`（JS 侧实现）的定位、与权威解析器的关系 | **待写独立 spec**（`editor-support.md`），见下方「编辑器」 |
+| [编辑器支持](./editor-support.md) | 编辑器与权威解析器的边界、wasm 接口、同步机制、已知限制 | 已定稿 |
 
 ## 阅读顺序
 
@@ -37,16 +37,13 @@ Hola（HighOrder Language）是 HighOrder 平台的声明式应用描述语言�
 
 ## 编辑器
 
-语法只有一个权威，编辑器的目标是**不再有第二份实现**：
+语法只有一个权威，编辑器**没有第二份实现**：
 
 - **语义权威**：`crates/hola_parser`（→ `hola_compiler` → `hola_bytecode`）。
-  程序怎么跑，由它决定。
-- **编辑器**（`packages/codemirror-hola`）：目标是把同一个解析器编成 WASM 在
-  浏览器里跑（`crates/hola_wasm`），高亮与诊断都来自它，用
-  `crates/hola_parser/tests/syntax/` 那套语料验证两边一致。
-  编辑器**不产出**任何被信任的东西 —— 程序仍然只在服务端/CLI 里跑。
-- 现状与计划见 `vm-migration.md` 与**待写的** `editor-support.md`：lezer 文法
-  目前只覆盖对象层，`{{ ... }}` 还不能高亮；`packages/hola-compiler` 已无调用者。
+- **编辑器**（`packages/codemirror-hola`）：跑的就是这个解析器 —— 它被编成
+  WebAssembly（`crates/hola_wasm`），高亮、折叠与诊断都来自同一棵树。
+  lezer 文法与 `packages/hola-compiler` 那两份实现已被取代。
+- 边界、wasm 接口与已知限制见 [editor-support.md](./editor-support.md)。
 
 ## 设计约定
 

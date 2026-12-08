@@ -16,6 +16,7 @@ import { lintKeymap } from "@codemirror/lint"
 
 import { tomorrow } from './theme';
 import { hola } from "./hola"
+import { holaLinter } from "./lint"
 
 let language = new Compartment, tabSize = new Compartment
 
@@ -71,7 +72,16 @@ class CodeSyncer {
     }
 }
 
-export function hola_editor(options) {
+/**
+ * Create the editor.
+ *
+ * Async because the language is the Rust parser compiled to WebAssembly: the
+ * module has to be instantiated before a state can hold its tree.
+ *
+ * @param {object} options `code`, `parent_id`, `changed_cb`, and optionally
+ *   `wasm` (where the module is) — the default is the copy this package ships.
+ */
+export async function hola_editor(options) {
     const changed_cb = options["changed_cb"]
     const codesyncer = new CodeSyncer(changed_cb)
     const viewTheme = EditorView.theme({
@@ -101,6 +111,8 @@ export function hola_editor(options) {
             codesyncer.code_changed(update.view.state.doc.toString())
         }
     });
+
+    const { support, module } = await hola(options["wasm"])
 
     let startState = EditorState.create({
         doc: options["code"] ?? "",
@@ -132,7 +144,8 @@ export function hola_editor(options) {
             ]),
             viewTheme,
             tomorrow,
-            language.of(hola()),
+            support,
+            holaLinter(module),
             indentUnit.of("    "),
             tabSize.of(EditorState.tabSize.of(4)),
             updateListenerExtension,
@@ -140,7 +153,7 @@ export function hola_editor(options) {
         ]
     })
 
-    let view = new EditorView({
+    return new EditorView({
         state: startState,
         parent: document.getElementById(options["parent_id"])
     })

@@ -1,10 +1,12 @@
 /node_modules
 package-lock.json
 /dist
-/test/*.js
+
+# Compiled test output, not the tests themselves.
 /test/*.d.ts
 /test/*.d.ts.map
+
 .tern-*
 
-src/parser.js
-src/parser.terms.js
+# The parser is compiled from crates/hola_wasm by `scripts/build-wasm.sh --copy`.
+src/hola_wasm.wasm

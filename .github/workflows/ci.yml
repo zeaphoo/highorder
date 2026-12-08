@@ -25,6 +25,29 @@ jobs:
       # this job would notice.
       - run: scripts/build-wasm.sh
 
+  editor:
+    # The editor package is the only consumer of the wasm module. Its tests load
+    # the real artifact, so this job builds it first and then checks that a node
+    # lands on the text it describes — the byte/UTF-16 conversion is invisible
+    # on ASCII and wrong on everything else.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: scripts/build-wasm.sh
+      - run: pnpm --filter @highorder/codemirror-hola test
+
   miri:
     # The runtime contains three `unsafe` sites (a `static` `Value` behind an
     # `AssertSync` wrapper, the no-op waker, and `Pin::get_unchecked_mut` in

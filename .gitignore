@@ -17,3 +17,7 @@ dist/
 .DS_Store
 .idea/
 .vscode/
+
+# The editor's parser is built from crates/hola_wasm by
+# `scripts/build-wasm.sh --copy`; it is an artifact, not a source file.
+packages/codemirror-hola/src/hola_wasm.wasm
