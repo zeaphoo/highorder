@@ -8,7 +8,7 @@
 | 任务 | 状态 |
 |---|---|
 | P0.1 `hola_core`（Hash/Protocol/Span/Type/Hasher） | ✅ |
-| P0.2 `inst.rs`（`Inst`/`Kind` 55 条 + `Display` + `Inst: Copy`） | ✅ |
+| P0.2 `inst.rs`（`Inst`/`Kind` 55 条 → 54 条 + `Display` + `Inst: Copy`） | ✅ |
 | P0.3 `unit.rs` + `unit/storage.rs`（含 `ConstValue` 常量池） | ✅ |
 | P0.4 `stack.rs`（帧相对、`store` 经 worklist、越界报错） | ✅ |
 | P0.5 `value/` + `shared` + `any_obj` + `dismantle`（共享 + 守卫 + 迭代析构） | ✅ |
@@ -18,16 +18,18 @@
 | P2 `Panic` 值 + 帧回卷 + 错误调用链 + 对象树位置 | ✅ |
 | P3 协议派发 + 内置协议 + 迭代 + 关联调用 + 短路 | ✅ |
 | P4 闭包（捕获集进 `Function` 值）+ 宿主回调 + 跨机调用 | ✅ |
-| P5 async 家族（future/stream/generator/select + `VmExecution`） | ✅ |
+| P5 async 家族（future/stream/generator + `VmExecution`；`select` 已在 P8 删除） | ✅ |
 | P6-a VM 测试框架（`tests/common`）+ 指令级独立测试（26 个） | ✅ |
 | P6-b Miri（197 个用例零 UB）+ `scripts/miri.sh` + CI | ✅ |
 | P6-c 属性测试（8 个属性）+ criterion 基准（7 个用例，基线已建） | ✅ |
 | P7 值语义：容器相等/对象键序/IEEE 754 + `try_equal`；`depth.rs` 的两个上限（值遍历 64、执行嵌套 32）；`in` 走机器相等 | ✅ |
-| **P8 Send 化 + 去 TLS + `HostCtx` + 取消 + driver** | ⬜ **下一轮** |
+| **P8 Send 化 + 去 TLS + `HostCtx` + 取消 + driver + 服务端接入 + `Fetch`** | ✅ |
+| P8.14 `Vm` 池化 | ⏸ 先测量（`vm/new+run-empty` = 514ns，暂不值得） |
 
-> **下一轮做什么**：只做 P8（下方 §P8）。它不新增语言能力，只把 VM 从“可嵌入的
-> 同步解释器”改成“tokio 任务的执行引擎”——`Send`、零 TLS、预算/取消属于执行、
-> 一处 async driver。依据：`vm-architecture.md` §0。P8 完成前不要开新的语言特性。
+> **VM 迁移计划到此完成。** `rg thread_local crates` 为空，`hola_vm` 不依赖 tokio，
+> 一个请求能在 `tokio::spawn` 里跑完并中途取消。本文剩下的挂账都不是 VM 的事：
+> 语言层/平台层的内置对象（`Page`/`Query`/`Foreach`/…）、编辑器支持 spec、
+> `Vm` 池化（先测量）。
 
 实现期间确认的细节（与本文的差异都已回写 `vm-architecture.md` 或代码注释）：
 
@@ -280,7 +282,7 @@ P5 新增偏离（已回写 `vm-architecture.md` §6）：
 - 基准：`benches/{fib,loop,object}.rs`，记录 P1/P3/P5 前后数据。
 - 一致性：`docs/hola/expressions.md` §5 语义表逐条对应一个测试。
 
-## P8 Send 化、去 TLS、宿主能力接口（下一轮）
+## P8 Send 化、去 TLS、宿主能力接口（已完成）
 
 > 依据 `vm-architecture.md` §0（运行时模型）。这一轮**不新增语言能力**，只把 VM
 > 从“可嵌入的同步解释器”改成“tokio 任务的执行引擎”。
@@ -302,7 +304,7 @@ P5 新增偏离（已回写 `vm-architecture.md` §6）：
 | **P8.11** ✅ | `HostCtx` 加两个能力：`future(HostFuture)`（构造可等待的值）与 `blocking(BlockingWork)`（把阻塞工作交给执行器）；`BlockingExecutor` trait 由驱动安装（`Vm::with_blocking`）；`highorder_core::TokioBlocking` 用 `spawn_blocking` 实现；`ConsoleInput` 改成返回一个在阻塞池上读行的 `Future`，`ConsoleOut` 保持同步。`FunctionHandler::with_shared` 让 handler 直接捕获 `Shared<C>` 交给 future | `hola_bytecode/src/{host,handler}.rs`、`hola_vm/src/{vm,future}.rs`、`hola_system/src/host.rs`、`highorder_core/src/execute.rs` | `worker_threads = 1` 下：一个 `host.blocking(100ms)` 的命令执行期间，另一个 ticker 任务**仍在跑**（证明工作离开了 worker）；`run_file`/`run_file_with_console` 改成 async 走真实 driver；`examples/echo.hola` 端到端仍正确 |
 | **P8.12** ✅ | 服务端接入：`AppState`（一份 `Arc<App>` + 许可 + 限额 + 期限）、`POST /run`、`ServerConfig::with_program` + CLI `--program <FILE>`；每个请求一台机器，`Limited`/`Cancelled`/超时映射成三个不同的状态码 | `crates/highorder_core/src/{state,router,server,config}.rs`、`crates/highorder/src/main.rs` | 真实 `curl -X POST /run` 跑通（`Hello, Hola` + `{"value":"()"}`）；用例覆盖：无程序 503、预算耗尽 422、满并发 429、挂死的命令 504、`/health` 与 404 不变 |
 | **P8.13** ✅ | 批量并发命令 `Fetch`：新 crate `hola_http`（`hyper` + `tokio`，无 TLS）；handler 内部 `JoinSet` 并发、`timeout_ms`、错误按源返回 `{ error }`；HTTPS 明确报不支持 | `crates/hola_http/`、`docs/hola/net-objects.md` | 4 个端到端用例（本地 axum 服务）：两个 120ms 源合计 < 240ms（真的并发）、非 2xx 仍是值、连不上的源不影响其他源、`https://` 报错；`highorder_core` 已装配（`run` 与 `serve`） |
-| P8.14 | `Vm` 池化 | `highorder_core` | **先测量再决定**：`vm/new+run-empty` 已是 514ns，合 0.5µs/请求，相对任何 IO 都可忽略；只有单进程要跑到十万级并发执行时才值得 |
+| P8.14 | `Vm` 池化 | `highorder_core` | ⏸ **暂不做**：`vm/new+run-empty` 已是 514ns（0.5µs/请求），相对任何 IO 都可忽略；触发条件是基准显示分配成为瓶颈（十万级并发执行），届时先量再改 |
 
 **P8 完成判据**：`rg thread_local` 为零；`static_assert(Vm: Send, Value: Send,
 RuntimeContext: Send + Sync)`；一个请求可以在 `tokio::spawn` 里跑完并支持中途取消；
@@ -323,8 +325,8 @@ RuntimeContext: Send + Sync)`；一个请求可以在 `tokio::spawn` 里跑完�
 | R10 | 取消时已经发生的副作用 | 外部语义（原子/幂等/补偿） | VM 只保证“下一个检查点停下”，语义写进对象文档 |
 | R11 | `Foreach` 是编译器 lowering 还是宿主解释 | 后者需 `HostCtx` 回调脚本，且引入逐元素重入 | ✅ **按 `IterNext` lowering 进 unit**（偏离 #15）；宿主只提供数据源 |
 | R12 | 值遍历去 TLS 的代价 | `Display` 需 `Displayer` 打包器 | ✅ 可接受（只改两个私有函数，公共 API 不变） |
-| **R15** | `Function::call` 仍是宿主入口，机器里没有环境能判断「我是不是被 handler 叫起来的」 | 若 handler 拿到函数值并回调，会重新出现无界的原生帧嵌套 | 约定 + 能力收窄：P8.7 的 `HostCtx` **不暴露**「起机器」的能力；我们自己的模块不回调脚本。若将来要放开，就在 `HostCtx` 上带 `depth` 并复检 |
 | R13 | 是否做纤维/多任务 VM（一台 `Vm` 内 N 条共享堆的执行流） | 能做，但要拆 `Vm` 状态、共享 `Globals` 与借用守卫相冲、`locals` 变为调度相关 | ❌ **不做**：并发由系统命令的一个 `Future` 提供；扣掉 `spawn`/task/抢占调度（`vm-architecture.md` §7） |
+| **R15** | `Function::call` 仍是宿主入口，机器里没有环境能判断「我是不是被 handler 叫起来的」 | 若 handler 拿到函数值并回调，会重新出现无界的原生帧嵌套 | 约定 + 能力收窄：P8.7 的 `HostCtx` **不暴露**「起机器」的能力；我们自己的模块不回调脚本。若将来要放开，就在 `HostCtx` 上带 `depth` 并复检 |
 | **R14** | `Value` 如何做到 `Send`（P8.1 的真实成本） | 整个执行能否进 `tokio::spawn`；也决定 P8.2/P8.3 的全部后续改动 | **已做原型验证（stable 1.97），不是「局部替换」。**三条路线：<br>**(b) 安全 Rust（已实现并测过）**：`Shared<T> = Arc<RwLock<T>>`；unsizing 可用；`Ref<'_, T>`/`Mut<'_, T>` 改成持有锁守卫的打包器、在 `Deref` 里 downcast（`MappedRwLockReadGuard` 虽仍 unstable，但不需要它）→ **零 `unsafe`**，且 `Ref`/`Mut` 因此 `!Send`，把「守卫不能跨 await」变成编译期错误。<br>**实测代价**（同一台机器相邻两次 `cargo bench`，基线 = `RefCell`）：<br>`object/read-write` 2.197ms → 2.457ms（**+11.8%**，`std::sync::RwLock` 是 +27%）；<br>`iter/list-100` 24.83µs → 28.38µs（**+14.3%**，`std` 是 +20.6%）；<br>`index` +4.5%、`string` +1.6%、`call` 0%、`arith` −0.7%。<br>即：**借用密集路径 +12~15%，纯算术零成本**，锁选 `parking_lot`（`std` 慢一倍）。<br>**未命中的风险**：`try_read` 在「有写者排队」时可能直接失败（写者优先，平台相关）——已加跨线程用例观察，目前未复现。<br>**(a) rune 式**：`UnsafeCell<T>` + 原子借用状态位 + 手写守卫，性能与今天持平，但需约 200 行 `unsafe` + Miri 审计，与 §6 #21「不用 unsafe」相冲。<br>**(c) 不改**：保持 `!Send`，服务端「VM 线程 + channel」，请求跨线程搬运 |
 
 ## 里程碑检查点

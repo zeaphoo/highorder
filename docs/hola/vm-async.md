@@ -7,7 +7,7 @@
 
 > 前提：**VM 与字节码层完整支持 rune 的异步机制**，但 HOLA 语言层不会出现
 > `async`/`await`/`yield` 关键字。本文说明两件事：
-> ① VM 层要移植什么（已定）；② 语言层如何“触发”这些机制（待定稿，可单独讨论）。
+> ① VM 层要移植什么（已定）；② 语言层如何“触发”这些机制（已定稿，见 §3）。
 >
 > 依赖：[vm-architecture.md](./vm-architecture.md)。
 
@@ -47,7 +47,7 @@
 > 关键点：`Call::Async` 属于**函数元数据**，不是语言关键字。rune 里由
 > `async fn` 的宏生成，HOLA 里由「host 注册时声明」或「对象编译时决定」提供。
 
-## 3. 三种“消费方式”（语言层，待定稿）
+## 3. 三种“消费方式”（语言层，已定稿）
 
 VM 侧三种方案完全相同，区别只在**编译器在哪儿插 `Inst::Await` / `Inst::Yield`**。
 
@@ -165,8 +165,9 @@ pub async fn execute(app: Arc<App>, cancel: CancelFlag, limits: Limits) -> Resul
    `Call::Async` 天然带副作用（网络/IO）。
    → 建议：表达式层只允许 `Immediate` + 只读 `Async`（GET/查询）；写操作只能在
    command/action 层（`Program` 的命令序列）出现。需要写进语言规范。
-2. `docs/hola/io-objects.md` §8.1 目前写的是“暂时不要照搬 async/generator/select”。
-   → 本文件取代该条：**VM 层照搬，语言层择机接入**（M3 定稿）。
+2. ~~`docs/hola/io-objects.md` §8.1 曾写“暂时不要照搬 async/generator/select”。~~
+   → 已解决：VM 层只保留 `Future`/`Stream`/`Generator`（`Select` 在 P8 删除），
+   语言层用「命令返回一个 `Future`」接入（§3 定稿）。
 
 ## 6. 待定稿清单（可单独讨论）
 
