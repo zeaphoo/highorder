@@ -88,7 +88,9 @@ impl Opt {
     /// Compare by content, carrying how deeply the walk has descended.
     pub fn try_equal_at(&self, other: &Opt, depth: usize) -> Result<bool, crate::error::VmError> {
         match (&self.value, &other.value) {
-            (std::option::Option::Some(a), std::option::Option::Some(b)) => a.try_equal_at(b, depth),
+            (std::option::Option::Some(a), std::option::Option::Some(b)) => {
+                a.try_equal_at(b, depth)
+            }
             (std::option::Option::None, std::option::Option::None) => Ok(true),
             _ => Ok(false),
         }

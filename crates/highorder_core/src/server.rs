@@ -47,8 +47,8 @@ fn assemble(path: &std::path::Path) -> anyhow::Result<Arc<App>> {
     let source = std::fs::read_to_string(path)
         .map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))?;
 
-    let compiled = compile_source(&source)
-        .map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))?;
+    let compiled =
+        compile_source(&source).map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))?;
 
     for warning in &compiled.warnings {
         tracing::warn!(program = %path.display(), "{warning}");
@@ -70,4 +70,3 @@ pub async fn shutdown_signal() {
     }
     tracing::info!("shutdown signal received");
 }
-

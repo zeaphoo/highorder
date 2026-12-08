@@ -100,6 +100,14 @@ pub(crate) fn arithmetic(
     a: Value,
     b: Value,
 ) -> Result<Value, VmError> {
+    // HOLA propagates a missing operand as `null` instead of failing
+    // (`docs/hola/expressions.md` §5.2): `{{ user.age + 1 }}` on an object
+    // without `age` is `null`, not an error. `==`/`!=` are the exception and
+    // never get here (they go through `equality`).
+    if a.is_null() || b.is_null() {
+        return Ok(Value::null());
+    }
+
     if op == InstArithmeticOp::Pow {
         return pow(a, b);
     }
@@ -403,6 +411,13 @@ fn ordering(
     a: Value,
     b: Value,
 ) -> Result<Value, VmError> {
+    // Same missing-value rule as `arithmetic` (§5.2): an ordering against
+    // `null` is `null`, which is falsy, so `{{ a > 0 }}` on a missing `a`
+    // takes the `else` branch instead of failing.
+    if a.is_null() || b.is_null() {
+        return Ok(Value::null());
+    }
+
     if a.is_number() && b.is_number() {
         let (Some(a), Some(b)) = (a.as_float(), b.as_float()) else {
             return Err(unsupported(op.name(), a.type_info(), b.type_info()));
@@ -768,7 +783,62 @@ mod tests {
         .unwrap()
         .as_bool()
         .unwrap());
-        assert!(binary(&mut caller, InstOp::Lt, Value::null(), Value::integer(2)).is_err());
+        // A missing operand propagates as `null` rather than failing
+        // (`docs/hola/expressions.md` §5.2); `null` is falsy, so a comparison
+        // used as a condition takes the `else` branch.
+        assert_eq!(
+            binary(&mut caller, InstOp::Lt, Value::null(), Value::integer(2)).unwrap(),
+            Value::null()
+        );
+    }
+
+    #[test]
+    fn arithmetic_and_ordering_with_null_propagate() {
+        let mut caller = NoVm;
+
+        for op in [
+            InstArithmeticOp::Add,
+            InstArithmeticOp::Sub,
+            InstArithmeticOp::Mul,
+            InstArithmeticOp::Div,
+            InstArithmeticOp::Rem,
+            InstArithmeticOp::Pow,
+        ] {
+            assert_eq!(
+                arithmetic(&mut caller, op, Value::null(), Value::integer(1)).unwrap(),
+                Value::null(),
+                "null on the left of {op:?}"
+            );
+            assert_eq!(
+                arithmetic(&mut caller, op, Value::integer(1), Value::null()).unwrap(),
+                Value::null(),
+                "null on the right of {op:?}"
+            );
+        }
+
+        // `null / 0` is `null`, not a division by zero: the propagation is
+        // checked before the divisor.
+        assert_eq!(
+            arithmetic(
+                &mut caller,
+                InstArithmeticOp::Div,
+                Value::integer(1),
+                Value::null()
+            )
+            .unwrap(),
+            Value::null()
+        );
+
+        // `==`/`!=` are the documented exception: they answer, they do not
+        // propagate.
+        assert_eq!(
+            binary(&mut caller, InstOp::Eq, Value::null(), Value::integer(1)).unwrap(),
+            Value::bool(false)
+        );
+        assert_eq!(
+            binary(&mut caller, InstOp::Neq, Value::null(), Value::integer(1)).unwrap(),
+            Value::bool(true)
+        );
     }
 
     #[test]

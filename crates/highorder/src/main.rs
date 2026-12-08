@@ -121,8 +121,14 @@ mod tests {
         // The `run` subcommand keeps its own `--program <NAME>`; the two must
         // not be confused, which is why one is a flag and the other belongs to
         // the subcommand.
-        let cli = Cli::try_parse_from(["highorder", "run", "examples/multi.hola", "--program", "bye"])
-            .expect("the subcommand flag should parse");
+        let cli = Cli::try_parse_from([
+            "highorder",
+            "run",
+            "examples/multi.hola",
+            "--program",
+            "bye",
+        ])
+        .expect("the subcommand flag should parse");
 
         assert!(cli.program.is_none());
     }

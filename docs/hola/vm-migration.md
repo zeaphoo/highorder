@@ -315,12 +315,12 @@ RuntimeContext: Send + Sync)`；一个请求可以在 `tokio::spawn` 里跑完�
 |---|---|---|---|
 | R1 | `Value` 的 `Send/Sync` | 整个执行能否进 `tokio::spawn` | ✅ **已决策：必须 `Send`**（P8.1–P8.3），不做 `VmSendExecution` |
 | R2 | `Object` key 用 `String` 还是 `Hash` | 性能 vs JSON/UI 友好 | `String` + `StaticString` 去重；热点后加 intern |
-| R3 | `Unit` 是否 `serde` | 浏览器端预编译字节码 | `Inst`/`Logic` 全部 `#[derive(Serialize)]` 代价低，先加 |
-| R4 | 整数 `/` 的 HOLA 语义（int/int → float）与 rune（int/int → int）冲突 | 编译器是否插 `As` | **VM 保持 rune 语义**，编译器把 `/` 降成 `Div` + `As{float}` |
-| R5 | `null` 传播由编译器 lowering（`JumpIfNull`×N）还是 VM 特判 | 指令数 vs 纯度 | 编译器 lowering，VM 保持 rune 纯语义 |
+| R3 | `Unit` 是否 `serde` | 浏览器端预编译字节码（省掉浏览器里的 Hola 前端） | ⬜ **未做，且与值语义无关**：这是「编译产物怎么运输/持久化」的问题，要定的是磁盘格式（`Hash` 怎么写成整数、`StaticString` 内联还是建表、常量池去重后如何重建），不是 `Value` 的语义。做之前先有浏览器端用例 |
+| R4 | 整数 `/` 的 HOLA 语义（int/int → float）与 rune（int/int → int）冲突 | 编译器是否插 `As` | ✅ **已实现**：`/` 就是实数除法，`7 / 2 == 3.5`。VM 保持 rune 的整数 `Div`，编译器把 `/` 降成 `As{float}` + `Div`（`compiler.rs::widen_to_float`）。`%` 仍是整数取余 |
+| R5 | `null` 传播由编译器 lowering（`JumpIfNull`×N）还是 VM 特判 | 指令数 vs 纯度 | ✅ **已决策：VM 特判**（`null` 只是普通 `Value`，与值系统无关；编译器不生成 `JumpIfNull`）。已落地：`index_get`、`arithmetic`、`ordering` 遇 `null` 出 `null`，`==`/`!=` 按规范照常作答。**未做**：`?.` 还不被解析器认识，切片也还没有（`expressions.md` §5.2/§5.5 已标注） |
 | R6 | 旧 `OpCode` legacy 层保留多久 | 维护成本 | P3 结束删（P0.7 起就只给旧测试用） |
 | R7 | `budget` 的实现方式 | 无原子操作环境 | ✅ **已决策：TLS 删除，预算进 `Vm.budget`**（rune 的 `Cell` 方案作废） |
-| R8 | 字符串 `len`/切片按字节还是字符 | HOLA 规范未定 | 统一按 `char`（`Vec<char>` 语义），`ByteLen` 另设方法 |
+| R8 | 字符串 `len`/切片按字节还是字符 | 长度/索引/切片的含义 | ✅ **已决策并已实现：一律按字符**（`String::len` 数字符，`value[i]` 取第 i 个 `char`）。字节长度作为独立方法，不叫 `len` |
 | R9 | `HostCtx` 里 `globals` 用槽位还是 `&Globals` | 槽位需把命令的 `into` 编译成槽位立即数 vs 把 `Globals` 搬进契约层 | 先槽位（契约层保持无执行类型）；命令槽位由编译器给出 |
 | R10 | 取消时已经发生的副作用 | 外部语义（原子/幂等/补偿） | VM 只保证“下一个检查点停下”，语义写进对象文档 |
 | R11 | `Foreach` 是编译器 lowering 还是宿主解释 | 后者需 `HostCtx` 回调脚本，且引入逐元素重入 | ✅ **按 `IterNext` lowering 进 unit**（偏离 #15）；宿主只提供数据源 |

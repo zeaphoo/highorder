@@ -1648,9 +1648,9 @@ impl HostCtx for VmHost<'_> {
 
     #[inline]
     fn future(&self, future: HostFuture) -> Option<Value> {
-        Some(Value::any(AnyObj::new(crate::future::Future::from_host_future(
-            future,
-        ))))
+        Some(Value::any(AnyObj::new(
+            crate::future::Future::from_host_future(future),
+        )))
     }
 
     fn blocking(&self, work: BlockingWork) -> Option<Value> {

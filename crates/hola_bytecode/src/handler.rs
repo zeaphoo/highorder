@@ -39,7 +39,11 @@ enum Call {
     /// `Send + Sync` because the context is shared by every execution of an
     /// app, and an execution lives in a `tokio` task.
     Stateful(
-        Arc<dyn Fn(&mut Stack, Address, usize, Output, &dyn HostCtx) -> Result<(), VmError> + Send + Sync>,
+        Arc<
+            dyn Fn(&mut Stack, Address, usize, Output, &dyn HostCtx) -> Result<(), VmError>
+                + Send
+                + Sync,
+        >,
     ),
 }
 
@@ -269,10 +273,22 @@ mod tests {
         stack.resize(1).unwrap();
 
         handler
-            .call(&mut stack, Address::ZERO, 0, Address::ZERO.output(), &DetachedHost)
+            .call(
+                &mut stack,
+                Address::ZERO,
+                0,
+                Address::ZERO.output(),
+                &DetachedHost,
+            )
             .unwrap();
         handler
-            .call(&mut stack, Address::ZERO, 0, Address::ZERO.output(), &DetachedHost)
+            .call(
+                &mut stack,
+                Address::ZERO,
+                0,
+                Address::ZERO.output(),
+                &DetachedHost,
+            )
             .unwrap();
 
         assert_eq!(*state.borrow().unwrap(), 2);
@@ -305,7 +321,13 @@ mod tests {
         stack.resize(2).unwrap();
 
         let error = handler
-            .call(&mut stack, Address::ZERO, 2, Address::ZERO.output(), &DetachedHost)
+            .call(
+                &mut stack,
+                Address::ZERO,
+                2,
+                Address::ZERO.output(),
+                &DetachedHost,
+            )
             .unwrap_err();
         assert!(error.to_string().contains("expected 1 arguments, got 2"));
     }

@@ -1,8 +1,8 @@
-use std::iter::Peekable;
-use crate::ast::{AstRoot, ObjectNode, PropertyValue, LiteralKind};
-use crate::tokenizer::{Token, Tokenizer, TokenKind};
+use crate::ast::{AstRoot, LiteralKind, ObjectNode, PropertyValue};
 use crate::expression_parser;
+use crate::tokenizer::{Token, TokenKind, Tokenizer};
 use std::collections::HashMap;
+use std::iter::Peekable;
 
 pub struct Parser<'a> {
     tokens: Peekable<Tokenizer<'a>>,
@@ -19,8 +19,10 @@ impl<'a> Parser<'a> {
         let mut objects = Vec::new();
         while self.tokens.peek().is_some() {
             self.consume_breaks();
-            if self.tokens.peek().is_none() { break; }
-            
+            if self.tokens.peek().is_none() {
+                break;
+            }
+
             let object = self.parse_object()?;
             objects.push(object);
             self.consume_breaks();
@@ -37,9 +39,15 @@ impl<'a> Parser<'a> {
                     break;
                 }
                 self.tokens.next(); // consume '.'
-                let next = self.tokens.peek().ok_or("Expect identifier after '.' in type name.")?;
+                let next = self
+                    .tokens
+                    .peek()
+                    .ok_or("Expect identifier after '.' in type name.")?;
                 if next.kind != TokenKind::Identifier {
-                    return Err(format!("Expect identifier after '.' in type name, found {:?}", next.kind));
+                    return Err(format!(
+                        "Expect identifier after '.' in type name, found {:?}",
+                        next.kind
+                    ));
                 }
                 let next = self.tokens.next().unwrap();
                 name.push('.');
@@ -77,13 +85,19 @@ impl<'a> Parser<'a> {
 
         self.expect(TokenKind::RBrace, "Expect '}' to close an object block.")?;
 
-        Ok(ObjectNode { name, properties, children })
+        Ok(ObjectNode {
+            name,
+            properties,
+            children,
+        })
     }
 
     fn parse_property(&mut self) -> Result<(String, PropertyValue), String> {
         // property key can be a bare property name or a quoted string
         let key_token = match self.tokens.peek() {
-            Some(t) if t.kind == TokenKind::PropertyName || t.kind == TokenKind::StringLiteral => self.tokens.next().unwrap(),
+            Some(t) if t.kind == TokenKind::PropertyName || t.kind == TokenKind::StringLiteral => {
+                self.tokens.next().unwrap()
+            }
             Some(t) => return Err(format!("Expect property name, found {:?}", t.kind)),
             None => return Err("Unexpected EOF when expecting property name".to_string()),
         };
@@ -93,7 +107,10 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_value(&mut self) -> Result<PropertyValue, String> {
-        let token = self.tokens.peek().ok_or("Unexpected end of input, expected a value.")?;
+        let token = self
+            .tokens
+            .peek()
+            .ok_or("Unexpected end of input, expected a value.")?;
         match token.kind {
             TokenKind::StringLiteral => {
                 let token = self.tokens.next().unwrap();
@@ -102,12 +119,22 @@ impl<'a> Parser<'a> {
             TokenKind::NumberLiteral => {
                 let token = self.tokens.next().unwrap();
                 let num = if token.value.contains('.') {
-                    LiteralKind::Number(crate::ast::NumberValue::Float(token.value.parse().map_err(|e| format!("Invalid float: {}", e))?))
+                    LiteralKind::Number(crate::ast::NumberValue::Float(
+                        token
+                            .value
+                            .parse()
+                            .map_err(|e| format!("Invalid float: {}", e))?,
+                    ))
                 } else {
                     // try parse int
                     match token.value.parse::<i64>() {
                         Ok(iv) => LiteralKind::Number(crate::ast::NumberValue::Int(iv)),
-                        Err(_) => LiteralKind::Number(crate::ast::NumberValue::Float(token.value.parse().map_err(|e| format!("Invalid number: {}", e))?)),
+                        Err(_) => LiteralKind::Number(crate::ast::NumberValue::Float(
+                            token
+                                .value
+                                .parse()
+                                .map_err(|e| format!("Invalid number: {}", e))?,
+                        )),
                     }
                 };
                 Ok(PropertyValue::Literal(num))
@@ -118,14 +145,18 @@ impl<'a> Parser<'a> {
             }
             TokenKind::BoolLiteral => {
                 let token = self.tokens.next().unwrap();
-                Ok(PropertyValue::Literal(LiteralKind::Bool(token.value.parse().unwrap())))
+                Ok(PropertyValue::Literal(LiteralKind::Bool(
+                    token.value.parse().unwrap(),
+                )))
             }
             TokenKind::NullLiteral => {
                 self.tokens.next();
                 Ok(PropertyValue::Literal(LiteralKind::Null))
             }
             TokenKind::LBracket => self.parse_list(),
-            TokenKind::LBrace | TokenKind::Identifier => Ok(PropertyValue::Object(self.parse_object()?)),
+            TokenKind::LBrace | TokenKind::Identifier => {
+                Ok(PropertyValue::Object(self.parse_object()?))
+            }
             TokenKind::LBraceLBrace => self.parse_expression_block(),
             _ => Err(format!("Unexpected token for a value: {:?}", token.kind)),
         }
@@ -147,7 +178,9 @@ impl<'a> Parser<'a> {
                     break;
                 }
             }
-            if had_break { last_was_sep = true; }
+            if had_break {
+                last_was_sep = true;
+            }
 
             // end of list
             if self.peek_if(TokenKind::RBracket).is_some() {
@@ -178,8 +211,11 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_expression_block(&mut self) -> Result<PropertyValue, String> {
-        self.expect(TokenKind::LBraceLBrace, "Expect '{{' to start an expression.")?;
-        
+        self.expect(
+            TokenKind::LBraceLBrace,
+            "Expect '{{' to start an expression.",
+        )?;
+
         let mut expr_tokens = Vec::new();
         while let Some(token) = self.tokens.peek() {
             if token.kind == TokenKind::RBraceRBrace {
@@ -188,7 +224,10 @@ impl<'a> Parser<'a> {
             expr_tokens.push(self.tokens.next().unwrap());
         }
 
-        self.expect(TokenKind::RBraceRBrace, "Expect '}}' to close an expression.")?;
+        self.expect(
+            TokenKind::RBraceRBrace,
+            "Expect '}}' to close an expression.",
+        )?;
 
         let expr = expression_parser::parse_expression(&expr_tokens)?;
         Ok(PropertyValue::Expression(expr))
@@ -227,10 +266,13 @@ impl<'a> Parser<'a> {
             }
         }
     }
-    
+
     fn consume_separators(&mut self) {
         while let Some(token) = self.tokens.peek() {
-            if token.kind == TokenKind::LineBreak || token.kind == TokenKind::Comma || token.kind == TokenKind::Comment {
+            if token.kind == TokenKind::LineBreak
+                || token.kind == TokenKind::Comma
+                || token.kind == TokenKind::Comment
+            {
                 self.tokens.next();
             } else {
                 break;

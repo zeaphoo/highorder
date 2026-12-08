@@ -1,24 +1,24 @@
-use hola_parser::tokenizer::{Tokenizer, TokenKind};
-use hola_parser::token_stream::TokenStream;
 use hola_parser::error::{ExpectError, ParseError};
-use hola_parser::name_transform::{pascal_to_kebab, kebab_to_pascal};
+use hola_parser::name_transform::{kebab_to_pascal, pascal_to_kebab};
+use hola_parser::token_stream::TokenStream;
+use hola_parser::tokenizer::{TokenKind, Tokenizer};
 
 fn main() {
     println!("=== Hola Parser New Features Demo ===\n");
 
     // Demo 1: TokenStream usage
     demo_token_stream();
-    
+
     // Demo 2: ExpectError usage
     demo_expect_error();
-    
+
     // Demo 3: Name transformation
     demo_name_transform();
 }
 
 fn demo_token_stream() {
     println!("--- 1. TokenStream Demo ---");
-    
+
     let source = r#"
 Page {
     route: "/home"
@@ -55,33 +55,37 @@ Page {
 
     // Consume multiple token types at once
     stream.consume_any(&[TokenKind::LineBreak, TokenKind::Comma]);
-    
+
     println!("Position in stream: {}", stream.position());
     println!("Reached end? {}\n", stream.eof());
 }
 
 fn demo_expect_error() {
     println!("--- 2. ExpectError Demo ---");
-    
+
     let source = "Page , route: \"/home\"";
     let tokenizer = Tokenizer::new(source);
     let tokens: Vec<_> = tokenizer.collect();
     let mut stream = TokenStream::new(tokens);
 
     println!("Source code: {}", source);
-    
+
     // Move to the comma token
     stream.next(); // Skip "Page"
-    
+
     if let Some(token) = stream.peek() {
         // Create an ExpectError showing we expected LBrace but got Comma
         let error = ExpectError::single(TokenKind::LBrace, token.clone());
         println!("\nSingle expect error:");
         println!("{}", error.format_message());
-        
+
         // Create an error with multiple expected tokens
         let error_multi = ExpectError::new(
-            vec![TokenKind::LBrace, TokenKind::Identifier, TokenKind::StringLiteral],
+            vec![
+                TokenKind::LBrace,
+                TokenKind::Identifier,
+                TokenKind::StringLiteral,
+            ],
             token.clone(),
         );
         println!("\nMultiple expect error:");
@@ -92,13 +96,13 @@ fn demo_expect_error() {
         println!("\nAs ParseError:");
         println!("{}", parse_error);
     }
-    
+
     println!();
 }
 
 fn demo_name_transform() {
     println!("--- 3. Name Transformation Demo ---");
-    
+
     let test_cases = vec![
         "Page",
         "PageModal",
@@ -131,12 +135,19 @@ fn demo_name_transform() {
         ("ActionButton", "action-button"),
         ("NavigationBar", "navigation-bar"),
     ];
-    
+
     for (pascal, expected_kebab) in object_types {
         let kebab = pascal_to_kebab(pascal);
-        let status = if kebab == expected_kebab { "✓" } else { "✗" };
-        println!("  {} {} → {} (expected: {})", status, pascal, kebab, expected_kebab);
+        let status = if kebab == expected_kebab {
+            "✓"
+        } else {
+            "✗"
+        };
+        println!(
+            "  {} {} → {} (expected: {})",
+            status, pascal, kebab, expected_kebab
+        );
     }
-    
+
     println!();
 }

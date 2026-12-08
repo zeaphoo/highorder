@@ -1,7 +1,7 @@
 use hola_bytecode::error::VmError;
 use hola_bytecode::handler::{FunctionHandler, RuntimeContext};
-use hola_bytecode::inst::{Address, Output};
 use hola_bytecode::host::{BlockingWork, HostCtx, HostFuture};
+use hola_bytecode::inst::{Address, Output};
 use hola_bytecode::shared::Shared;
 use hola_bytecode::stack::Stack;
 use hola_bytecode::value::{Object, Value};

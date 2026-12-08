@@ -307,7 +307,10 @@ async fn fetch_all(client: HttpClient, request: Request) -> Value {
             Err(error) => {
                 // A task which panicked: name it after the error, since the
                 // source it belonged to is gone.
-                result.insert("error", Value::string(format!("a request task failed: {error}")));
+                result.insert(
+                    "error",
+                    Value::string(format!("a request task failed: {error}")),
+                );
                 continue;
             }
         };

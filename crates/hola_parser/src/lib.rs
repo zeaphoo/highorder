@@ -15,12 +15,11 @@
 //! authority for what a program means, and is expected to drift only in ways
 //! which do not change how a program runs.
 
-
 pub mod ast;
-pub mod tokenizer;
-pub mod parser;
+pub mod error;
 pub mod expression_parser;
+pub mod name_transform;
+pub mod parser;
 pub mod position;
 pub mod token_stream;
-pub mod error;
-pub mod name_transform;
+pub mod tokenizer;

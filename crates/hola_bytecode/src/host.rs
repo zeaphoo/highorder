@@ -199,7 +199,9 @@ mod tests {
         assert!(!host.global_set(0, Value::integer(1)));
         assert!(host.consume(1_000_000));
         assert!(!host.is_cancelled());
-        assert!(host.future(HostFuture::new(async { Ok(Value::unit()) })).is_none());
+        assert!(host
+            .future(HostFuture::new(async { Ok(Value::unit()) }))
+            .is_none());
         assert!(host.blocking(Box::new(|| Ok(Value::unit()))).is_none());
     }
 }

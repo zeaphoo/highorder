@@ -1,6 +1,6 @@
+use crate::position::{BytePos, Span};
 use std::iter::Peekable;
 use std::str::Chars;
-use crate::position::{BytePos, Span};
 
 #[derive(Debug, PartialEq, Clone)]
 pub struct Token {
@@ -12,50 +12,50 @@ pub struct Token {
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum TokenKind {
     // Hola structure tokens
-    Identifier,     // Page
-    PropertyName,   // name
-    StringLiteral,  // "hello"
-    NumberLiteral,  // 123
-    ColorLiteral,   // #FF0000, #abc, rgb(255,0,0)
-    BoolLiteral,    // true, false
-    NullLiteral,    // null
-    LBrace,         // {
-    RBrace,         // }
-    LBracket,       // [
-    RBracket,       // ]
-    Colon,          // :
-    Comma,          // ,
-    LineBreak,      // \n
-    Comment,        // // ...
+    Identifier,    // Page
+    PropertyName,  // name
+    StringLiteral, // "hello"
+    NumberLiteral, // 123
+    ColorLiteral,  // #FF0000, #abc, rgb(255,0,0)
+    BoolLiteral,   // true, false
+    NullLiteral,   // null
+    LBrace,        // {
+    RBrace,        // }
+    LBracket,      // [
+    RBracket,      // ]
+    Colon,         // :
+    Comma,         // ,
+    LineBreak,     // \n
+    Comment,       // // ...
 
     // Expression-specific tokens
-    Plus,           // +
-    Minus,          // -
-    Star,           // *
-    Slash,          // /
-    Percent,        // %
-    StarStar,       // **
-    Question,       // ?
-    In,             // in
-    Bang,           // !
-    Equal,          // =
-    LParen,         // (
-    RParen,         // )
-    Dot,            // .
+    Plus,     // +
+    Minus,    // -
+    Star,     // *
+    Slash,    // /
+    Percent,  // %
+    StarStar, // **
+    Question, // ?
+    In,       // in
+    Bang,     // !
+    Equal,    // =
+    LParen,   // (
+    RParen,   // )
+    Dot,      // .
 
     // Two-character tokens
-    BangEqual,      // !=
-    EqualEqual,     // ==
-    Greater,        // >
-    GreaterEqual,   // >=
-    Less,           // <
-    LessEqual,      // <=
-    AndAnd,         // &&
-    OrOr,           // ||
+    BangEqual,    // !=
+    EqualEqual,   // ==
+    Greater,      // >
+    GreaterEqual, // >=
+    Less,         // <
+    LessEqual,    // <=
+    AndAnd,       // &&
+    OrOr,         // ||
 
     // State-switching tokens
-    LBraceLBrace,   // {{
-    RBraceRBrace,   // }}
+    LBraceLBrace, // {{
+    RBraceRBrace, // }}
 
     // Meta tokens
     Eof,
@@ -139,7 +139,7 @@ impl<'a> Tokenizer<'a> {
             ',' => Some(self.make_token(TokenKind::Comma, ",".to_string(), start_pos)),
             '\n' => Some(self.make_token(TokenKind::LineBreak, "\n".to_string(), start_pos)),
             '.' => Some(self.make_token(TokenKind::Dot, ".".to_string(), start_pos)),
-           '/' => {
+            '/' => {
                 match self.peek_char() {
                     Some('/') => self.read_comment(start_pos),
                     Some('*') => self.read_block_comment(start_pos),
@@ -153,7 +153,7 @@ impl<'a> Tokenizer<'a> {
             '"' | '\'' => self.read_string(ch, start_pos),
             c if c.is_ascii_alphabetic() || c == '_' => self.read_identifier(c, start_pos),
             c if c.is_ascii_digit() => self.read_number(c, start_pos),
-            _ => Some(self.make_token(TokenKind::Unknown, ch.to_string(), start_pos))
+            _ => Some(self.make_token(TokenKind::Unknown, ch.to_string(), start_pos)),
         }
     }
 
@@ -194,7 +194,9 @@ impl<'a> Tokenizer<'a> {
             '.' => Some(self.make_token(TokenKind::Dot, ".".to_string(), start_pos)),
             '=' => self.one_or_two_char('=', TokenKind::EqualEqual, TokenKind::Equal, start_pos),
             '!' => self.one_or_two_char('=', TokenKind::BangEqual, TokenKind::Bang, start_pos),
-            '>' => self.one_or_two_char('=', TokenKind::GreaterEqual, TokenKind::Greater, start_pos),
+            '>' => {
+                self.one_or_two_char('=', TokenKind::GreaterEqual, TokenKind::Greater, start_pos)
+            }
             '<' => self.one_or_two_char('=', TokenKind::LessEqual, TokenKind::Less, start_pos),
             '&' => {
                 if self.peek_char() == Some(&'&') {
@@ -203,7 +205,7 @@ impl<'a> Tokenizer<'a> {
                 } else {
                     Some(self.make_token(TokenKind::Unknown, "&".to_string(), start_pos))
                 }
-            },
+            }
             '|' => {
                 if self.peek_char() == Some(&'|') {
                     self.advance_char();
@@ -211,12 +213,12 @@ impl<'a> Tokenizer<'a> {
                 } else {
                     Some(self.make_token(TokenKind::Unknown, "|".to_string(), start_pos))
                 }
-            },
+            }
             '#' => self.read_color(start_pos),
             '"' | '\'' => self.read_string(ch, start_pos),
             c if c.is_ascii_alphabetic() || c == '_' => self.read_identifier(c, start_pos),
             c if c.is_ascii_digit() => self.read_number(c, start_pos),
-            _ => Some(self.make_token(TokenKind::Unknown, ch.to_string(), start_pos))
+            _ => Some(self.make_token(TokenKind::Unknown, ch.to_string(), start_pos)),
         }
     }
 
@@ -309,7 +311,7 @@ impl<'a> Tokenizer<'a> {
         }
         Some(self.make_token(TokenKind::NumberLiteral, value, start_pos))
     }
-    
+
     fn read_comment(&mut self, start_pos: BytePos) -> Option<Token> {
         let mut value = String::new();
         self.advance_char(); // consume second '/'
@@ -346,7 +348,7 @@ impl<'a> Tokenizer<'a> {
     fn read_color(&mut self, start_pos: BytePos) -> Option<Token> {
         let mut value = String::new();
         value.push('#'); // Already consumed '#'
-        
+
         // Check if it's a hex color: #RGB or #RRGGBB or #RRGGBBAA
         while let Some(&c) = self.peek_char() {
             if c.is_ascii_hexdigit() {
@@ -355,18 +357,24 @@ impl<'a> Tokenizer<'a> {
                 break;
             }
         }
-        
+
         // Valid hex color lengths: 3, 4, 6, 8
         let hex_len = value.len() - 1; // -1 for '#'
         if hex_len == 3 || hex_len == 4 || hex_len == 6 || hex_len == 8 {
             return Some(self.make_token(TokenKind::ColorLiteral, value, start_pos));
         }
-        
+
         // If not a valid hex color, return as unknown
         Some(self.make_token(TokenKind::Unknown, value, start_pos))
     }
 
-    fn one_or_two_char(&mut self, next_char: char, two_kind: TokenKind, one_kind: TokenKind, start_pos: BytePos) -> Option<Token> {
+    fn one_or_two_char(
+        &mut self,
+        next_char: char,
+        two_kind: TokenKind,
+        one_kind: TokenKind,
+        start_pos: BytePos,
+    ) -> Option<Token> {
         if self.peek_char() == Some(&next_char) {
             self.advance_char();
             Some(self.make_token(two_kind, format!("{}{}", next_char, next_char), start_pos))

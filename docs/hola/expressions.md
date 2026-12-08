@@ -217,6 +217,10 @@ arguments       = expression { "," expression } ;
 - `??`：左侧为 `null` 时返回右侧，否则返回左侧。
 - 缺失字段返回 `null`；未知根变量是错误，不是 `null`。
 
+> 实现状态：算术、比较、索引的 `null` 传播已落地（返回 `null`，不是报错）；
+> `?.` 尚未被解析器支持，现在写 `?.` 是语法错误 —— 需要先有可选链的 token。
+> 决策与理由见 `vm-migration.md` R5。
+
 ```hola
 {{ user.profile?.age ?? 0 }}
 ```
@@ -256,9 +260,10 @@ arguments       = expression { "," expression } ;
 
 - `list[i]`、`string[i]`、`object[key]`；
 - 负索引从末尾开始；
-- 越界或缺失返回 `null`；
+- 越界或缺失返回 `null`；字符串按**字符**取（`"héllo"[1]` 是 `é`），
+  不是字节；
 - `list[start:end]`、`string[start:end]` 为切片，`end` 不包含；
-- 切片暂列为目标语法，当前实现未完整支持。
+- 切片暂列为目标语法，当前实现未完整支持（`[a:b]` 还是语法错误）。
 
 ### 5.6 调用
 

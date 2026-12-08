@@ -11,7 +11,6 @@ mod common;
 use common::*;
 use hola_bytecode::depth;
 
-
 /// A list nested `levels` deep, with an integer at the bottom.
 fn nested_list(levels: usize) -> Value {
     let mut value = Value::integer(1);

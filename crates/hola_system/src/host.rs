@@ -44,52 +44,52 @@ where
         context.function(
             ["ConsoleOut"],
             FunctionHandler::with_shared("ConsoleOut", 1, move |stack, addr, _, out, _host| {
-                    let (text, end) = {
-                        let argument = object_argument(stack, addr)?;
+                let (text, end) = {
+                    let argument = object_argument(stack, addr)?;
 
-                        let text = argument
-                            .get("text")
-                            .ok_or_else(|| host_error("ConsoleOut requires `text`"))?;
+                    let text = argument
+                        .get("text")
+                        .ok_or_else(|| host_error("ConsoleOut requires `text`"))?;
 
-                        let text = stringify(text);
+                    let text = stringify(text);
 
-                        let end = match argument.get("end") {
-                            None => "\n".to_owned(),
-                            Some(value) => match value.as_string() {
-                                Some(end) => end.as_str().to_owned(),
-                                None => {
-                                    return Err(host_error(format!(
-                                        "ConsoleOut.end must be a string, found {}",
-                                        type_name(value)
-                                    )))
-                                }
-                            },
-                        };
-
-                        if let Some(mode) = argument.get("mode") {
-                            match mode.as_string() {
-                                Some(mode) if mode.as_str() == "text" => {}
-                                _ => {
-                                    return Err(host_error(format!(
-                                        "ConsoleOut.mode `{}` is not supported yet",
-                                        stringify(mode)
-                                    )))
-                                }
+                    let end = match argument.get("end") {
+                        None => "\n".to_owned(),
+                        Some(value) => match value.as_string() {
+                            Some(end) => end.as_str().to_owned(),
+                            None => {
+                                return Err(host_error(format!(
+                                    "ConsoleOut.end must be a string, found {}",
+                                    type_name(value)
+                                )))
                             }
-                        }
-
-                        (text, end)
+                        },
                     };
 
-                    console
-                        .borrow_mut()
-                        .map_err(VmError::from)?
-                        .write(&format!("{text}{end}"))
-                        .map_err(io_error)?;
+                    if let Some(mode) = argument.get("mode") {
+                        match mode.as_string() {
+                            Some(mode) if mode.as_str() == "text" => {}
+                            _ => {
+                                return Err(host_error(format!(
+                                    "ConsoleOut.mode `{}` is not supported yet",
+                                    stringify(mode)
+                                )))
+                            }
+                        }
+                    }
 
-                    stack.store(out, Value::null()).map_err(VmError::from)?;
-                    Ok(())
-                }),
+                    (text, end)
+                };
+
+                console
+                    .borrow_mut()
+                    .map_err(VmError::from)?
+                    .write(&format!("{text}{end}"))
+                    .map_err(io_error)?;
+
+                stack.store(out, Value::null()).map_err(VmError::from)?;
+                Ok(())
+            }),
         );
 
         let console = self.console.clone();
@@ -97,54 +97,54 @@ where
         context.function(
             ["ConsoleInput"],
             FunctionHandler::with_shared("ConsoleInput", 1, move |stack, addr, _, out, host| {
-                    let prompt = {
-                        let argument = object_argument(stack, addr)?;
+                let prompt = {
+                    let argument = object_argument(stack, addr)?;
 
-                        match argument.get("into") {
-                            Some(into) => match into.as_string() {
-                                Some(into) if !into.is_empty() => {}
-                                _ => return Err(host_error("ConsoleInput.into must be a string")),
-                            },
-                            None => return Err(host_error("ConsoleInput requires `into`")),
-                        }
-
-                        argument.get("prompt").map(stringify)
-                    };
-
-                    if let Some(prompt) = prompt {
-                        console
-                            .borrow_mut()
-                            .map_err(VmError::from)?
-                            .write(&prompt)
-                            .map_err(io_error)?;
+                    match argument.get("into") {
+                        Some(into) => match into.as_string() {
+                            Some(into) if !into.is_empty() => {}
+                            _ => return Err(host_error("ConsoleInput.into must be a string")),
+                        },
+                        None => return Err(host_error("ConsoleInput requires `into`")),
                     }
 
-                    // Reading a line blocks, so it runs where the host says
-                    // blocking work goes — and the machine waits for the value
-                    // (`HostCtx::blocking`). The program is unaware: the
-                    // compiler put an `Await` after every command.
-                    let console = console.clone();
+                    argument.get("prompt").map(stringify)
+                };
 
-                    let work = Box::new(move || {
-                        let line = console
-                            .borrow_mut()
-                            .map_err(VmError::from)?
-                            .read_line()
-                            .map_err(io_error)?;
+                if let Some(prompt) = prompt {
+                    console
+                        .borrow_mut()
+                        .map_err(VmError::from)?
+                        .write(&prompt)
+                        .map_err(io_error)?;
+                }
 
-                        Ok(match line {
-                            Some(line) => Value::string(line),
-                            None => Value::null(),
-                        })
-                    });
+                // Reading a line blocks, so it runs where the host says
+                // blocking work goes — and the machine waits for the value
+                // (`HostCtx::blocking`). The program is unaware: the
+                // compiler put an `Await` after every command.
+                let console = console.clone();
 
-                    let value = host
-                        .blocking(work)
-                        .ok_or_else(|| host_error("this execution cannot wait for a value"))?;
+                let work = Box::new(move || {
+                    let line = console
+                        .borrow_mut()
+                        .map_err(VmError::from)?
+                        .read_line()
+                        .map_err(io_error)?;
 
-                    stack.store(out, value).map_err(VmError::from)?;
-                    Ok(())
-                }),
+                    Ok(match line {
+                        Some(line) => Value::string(line),
+                        None => Value::null(),
+                    })
+                });
+
+                let value = host
+                    .blocking(work)
+                    .ok_or_else(|| host_error("this execution cannot wait for a value"))?;
+
+                stack.store(out, value).map_err(VmError::from)?;
+                Ok(())
+            }),
         );
     }
 }

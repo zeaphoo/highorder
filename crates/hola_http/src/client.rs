@@ -97,8 +97,6 @@ pub struct HttpClient {
     inner: HyperClient<Connector, Full<Bytes>>,
 }
 
-
-
 impl HttpClient {
     /// Construct a client.
     ///
@@ -141,9 +139,7 @@ impl HttpClient {
 
         match tokio::time::timeout(timeout, self.send_inner(spec)).await {
             Ok(result) => result,
-            Err(_) => Err(ClientError::new(format!(
-                "no response within {timeout:?}"
-            ))),
+            Err(_) => Err(ClientError::new(format!("no response within {timeout:?}"))),
         }
     }
 
@@ -180,8 +176,7 @@ async fn collect(body: Incoming) -> Result<String, ClientError> {
         .map_err(|error| ClientError::new(format!("reading the body failed: {error}")))?
         .to_bytes();
 
-    String::from_utf8(bytes.to_vec())
-        .map_err(|_| ClientError::new("the body is not valid UTF-8"))
+    String::from_utf8(bytes.to_vec()).map_err(|_| ClientError::new("the body is not valid UTF-8"))
 }
 
 #[cfg(test)]
@@ -193,7 +188,10 @@ mod tests {
         let client = HttpClient::new().expect("the system store is readable");
 
         let error = client
-            .send(RequestSpec::get("ftp://example.com"), Duration::from_secs(1))
+            .send(
+                RequestSpec::get("ftp://example.com"),
+                Duration::from_secs(1),
+            )
             .await
             .expect_err("ftp is not http");
 
@@ -207,7 +205,10 @@ mod tests {
         // Nothing listens on port 1: the error has to be the connection, not
         // "https is unsupported", which is what proves the TLS path is wired.
         let error = client
-            .send(RequestSpec::get("https://127.0.0.1:1/"), Duration::from_secs(2))
+            .send(
+                RequestSpec::get("https://127.0.0.1:1/"),
+                Duration::from_secs(2),
+            )
             .await
             .expect_err("nothing listens there");
 
@@ -221,7 +222,10 @@ mod tests {
 
         // Port 1 on loopback is not listening.
         let error = client
-            .send(RequestSpec::get("http://127.0.0.1:1/"), Duration::from_secs(2))
+            .send(
+                RequestSpec::get("http://127.0.0.1:1/"),
+                Duration::from_secs(2),
+            )
             .await
             .expect_err("nothing listens there");
 

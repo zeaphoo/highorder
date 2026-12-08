@@ -63,14 +63,19 @@ where
     let mut context = RuntimeContext::new();
     context.function(
         ["host.future"],
-        FunctionHandler::with_state("host.future", 0, future, |future: &mut Option<F>, stack, _, _, out, _host| {
-            let future = future
-                .take()
-                .ok_or_else(|| VmError::host("the future was already taken"))?;
+        FunctionHandler::with_state(
+            "host.future",
+            0,
+            future,
+            |future: &mut Option<F>, stack, _, _, out, _host| {
+                let future = future
+                    .take()
+                    .ok_or_else(|| VmError::host("the future was already taken"))?;
 
-            let value = Value::any(AnyObj::new(Future::from_host(future)));
-            stack.store(out, value).map_err(Into::into)
-        }),
+                let value = Value::any(AnyObj::new(Future::from_host(future)));
+                stack.store(out, value).map_err(Into::into)
+            },
+        ),
     );
 
     context

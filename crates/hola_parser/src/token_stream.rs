@@ -23,7 +23,7 @@ impl TokenStream {
     }
 
     /// Peek ahead at the token at current position + num
-    /// 
+    ///
     /// # Examples
     /// ```
     /// // peek_next(0) is same as peek()
@@ -40,7 +40,7 @@ impl TokenStream {
 
     /// Consume consecutive tokens of the given kind
     /// Returns the number of tokens consumed
-    /// 
+    ///
     /// # Examples
     /// ```
     /// # use hola_parser::token_stream::TokenStream;
@@ -58,7 +58,7 @@ impl TokenStream {
 
     /// Consume consecutive tokens that match any of the given kinds
     /// Returns the number of tokens consumed
-    /// 
+    ///
     /// # Examples
     /// ```
     /// # use hola_parser::token_stream::TokenStream;
@@ -75,7 +75,7 @@ impl TokenStream {
     }
 
     /// Expect a token of the given kind, consume it if found, otherwise return error
-    /// 
+    ///
     /// # Examples
     /// ```
     /// # use hola_parser::token_stream::TokenStream;
@@ -93,7 +93,10 @@ impl TokenStream {
                 "Expected {:?}, but found {:?}",
                 token_kind, token.kind
             )),
-            None => Err(format!("Expected {:?}, but reached end of input", token_kind)),
+            None => Err(format!(
+                "Expected {:?}, but reached end of input",
+                token_kind
+            )),
         }
     }
 
@@ -158,7 +161,7 @@ mod tests {
 
         assert_eq!(stream.peek().unwrap().kind, TokenKind::Identifier);
         assert_eq!(stream.peek().unwrap().value, "Page");
-        
+
         stream.next();
         assert_eq!(stream.peek().unwrap().kind, TokenKind::LBrace);
     }
@@ -251,7 +254,7 @@ mod tests {
         assert_eq!(stream.position(), 0);
         stream.next();
         assert_eq!(stream.position(), 1);
-        
+
         stream.set_position(0);
         assert_eq!(stream.peek().unwrap().value, "A");
     }

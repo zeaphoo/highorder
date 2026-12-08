@@ -162,7 +162,9 @@ fn a_function_from_another_unit_is_reported() {
     );
 
     // The machine is left usable afterwards.
-    assert!(caller.execute(["main"], [Value::empty(), Value::integer(1)]).is_err());
+    assert!(caller
+        .execute(["main"], [Value::empty(), Value::integer(1)])
+        .is_err());
 }
 
 #[test]

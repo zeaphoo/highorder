@@ -1,4 +1,4 @@
-use crate::ast::{Expr, LiteralKind, BinaryOperator, UnaryOperator, LogicalOperator};
+use crate::ast::{BinaryOperator, Expr, LiteralKind, LogicalOperator, UnaryOperator};
 use crate::tokenizer::{Token, TokenKind};
 
 // Pratt parser implementation for expressions.
@@ -81,22 +81,32 @@ impl<'a> ExpressionParser<'a> {
         match token.kind {
             TokenKind::NumberLiteral => {
                 let num = if token.value.contains('.') {
-                    LiteralKind::Number(crate::ast::NumberValue::Float(token.value.parse().unwrap()))
+                    LiteralKind::Number(crate::ast::NumberValue::Float(
+                        token.value.parse().unwrap(),
+                    ))
                 } else {
                     match token.value.parse::<i64>() {
                         Ok(iv) => LiteralKind::Number(crate::ast::NumberValue::Int(iv)),
-                        Err(_) => LiteralKind::Number(crate::ast::NumberValue::Float(token.value.parse().unwrap())),
+                        Err(_) => LiteralKind::Number(crate::ast::NumberValue::Float(
+                            token.value.parse().unwrap(),
+                        )),
                     }
                 };
                 Ok(Expr::Literal(num))
             }
             TokenKind::StringLiteral => Ok(Expr::Literal(LiteralKind::String(token.value.clone()))),
             TokenKind::ColorLiteral => Ok(Expr::Literal(LiteralKind::Color(token.value.clone()))),
-            TokenKind::BoolLiteral => Ok(Expr::Literal(LiteralKind::Bool(token.value.parse().unwrap()))),
+            TokenKind::BoolLiteral => Ok(Expr::Literal(LiteralKind::Bool(
+                token.value.parse().unwrap(),
+            ))),
             TokenKind::NullLiteral => Ok(Expr::Literal(LiteralKind::Null)),
             TokenKind::Identifier => Ok(Expr::Variable(token.value.clone())),
             TokenKind::Minus | TokenKind::Bang => {
-                let op = if token.kind == TokenKind::Minus { UnaryOperator::Negate } else { UnaryOperator::Not };
+                let op = if token.kind == TokenKind::Minus {
+                    UnaryOperator::Negate
+                } else {
+                    UnaryOperator::Not
+                };
                 let right = self.parse_precedence(Precedence::Unary)?;
                 Ok(Expr::Unary(op, Box::new(right)))
             }
@@ -109,7 +119,10 @@ impl<'a> ExpressionParser<'a> {
                 self.cursor -= 1; // Step back to re-process the bracket
                 self.parse_list()
             }
-            _ => Err(format!("Unexpected token for prefix expression: {:?}", token.kind)),
+            _ => Err(format!(
+                "Unexpected token for prefix expression: {:?}",
+                token.kind
+            )),
         }
     }
 
@@ -123,19 +136,27 @@ impl<'a> ExpressionParser<'a> {
         // operator's own precedence, so `2 ** 3 ** 2` groups to the right.
         if token.kind == TokenKind::StarStar {
             let right = self.parse_precedence(Precedence::Unary)?;
-            return Ok(Expr::Binary(Box::new(left), BinaryOperator::Power, Box::new(right)));
+            return Ok(Expr::Binary(
+                Box::new(left),
+                BinaryOperator::Power,
+                Box::new(right),
+            ));
         }
 
         let right = self.parse_precedence(precedence)?;
 
         // Check if this is a logical operator
         match token.kind {
-            TokenKind::AndAnd => {
-                Ok(Expr::Logical(Box::new(left), LogicalOperator::And, Box::new(right)))
-            }
-            TokenKind::OrOr => {
-                Ok(Expr::Logical(Box::new(left), LogicalOperator::Or, Box::new(right)))
-            }
+            TokenKind::AndAnd => Ok(Expr::Logical(
+                Box::new(left),
+                LogicalOperator::And,
+                Box::new(right),
+            )),
+            TokenKind::OrOr => Ok(Expr::Logical(
+                Box::new(left),
+                LogicalOperator::Or,
+                Box::new(right),
+            )),
             _ => {
                 let operator = self.get_binary_operator(token.kind)?;
                 Ok(Expr::Binary(Box::new(left), operator, Box::new(right)))
@@ -151,7 +172,10 @@ impl<'a> ExpressionParser<'a> {
             TokenKind::In => Precedence::In,
             TokenKind::Question => Precedence::Conditional,
             TokenKind::EqualEqual | TokenKind::BangEqual => Precedence::Equality,
-            TokenKind::Less | TokenKind::LessEqual | TokenKind::Greater | TokenKind::GreaterEqual => Precedence::Comparison,
+            TokenKind::Less
+            | TokenKind::LessEqual
+            | TokenKind::Greater
+            | TokenKind::GreaterEqual => Precedence::Comparison,
             TokenKind::AndAnd => Precedence::And,
             TokenKind::OrOr => Precedence::Or,
             TokenKind::Dot | TokenKind::LParen => Precedence::Call,
@@ -212,13 +236,20 @@ impl<'a> ExpressionParser<'a> {
         }
 
         let then = self.parse_precedence(Precedence::Assignment)?;
-        self.consume(TokenKind::Colon, "Expect ':' after the then-branch of `?:`.")?;
+        self.consume(
+            TokenKind::Colon,
+            "Expect ':' after the then-branch of `?:`.",
+        )?;
 
         // Parsed at the lowest level so a nested `?:` belongs to this branch:
         // `a ? b : c ? d : e` is `a ? b : (c ? d : e)`.
         let other = self.parse_precedence(Precedence::Assignment)?;
 
-        Ok(Expr::Conditional(Box::new(condition), Box::new(then), Box::new(other)))
+        Ok(Expr::Conditional(
+            Box::new(condition),
+            Box::new(then),
+            Box::new(other),
+        ))
     }
 
     fn parse_get_expression(&mut self, left: Expr) -> Result<Expr, String> {
@@ -247,8 +278,13 @@ impl<'a> ExpressionParser<'a> {
                 return Err("Unterminated call, missing ')'".to_string());
             }
             match self.peek().kind {
-                TokenKind::Comma => { self.advance(); }
-                TokenKind::RParen => { self.advance(); break; }
+                TokenKind::Comma => {
+                    self.advance();
+                }
+                TokenKind::RParen => {
+                    self.advance();
+                    break;
+                }
                 _ => return Err("Expected ',' or ')' in argument list".to_string()),
             }
         }
@@ -258,39 +294,39 @@ impl<'a> ExpressionParser<'a> {
     fn parse_list(&mut self) -> Result<Expr, String> {
         self.advance(); // consume '['
         let mut items: Vec<Expr> = Vec::new();
-        
+
         // Handle empty list
         if self.peek().kind == TokenKind::RBracket {
             self.advance(); // consume ']'
             return Ok(Expr::List(items));
         }
-        
+
         // Parse list items
         loop {
             let item = self.parse_precedence(Precedence::Assignment)?;
             items.push(item);
-            
+
             if self.cursor >= self.tokens.len() {
                 return Err("Unterminated list, missing ']".to_string());
             }
-            
+
             match self.peek().kind {
-                TokenKind::Comma => { 
-                    self.advance(); 
+                TokenKind::Comma => {
+                    self.advance();
                     // Allow trailing comma
                     if self.peek().kind == TokenKind::RBracket {
                         self.advance(); // consume ']'
                         return Ok(Expr::List(items));
                     }
                 }
-                TokenKind::RBracket => { 
+                TokenKind::RBracket => {
                     self.advance(); // consume ']'
-                    break; 
+                    break;
                 }
                 _ => return Err("Expected ',' or ']' in list".to_string()),
             }
         }
-        
+
         Ok(Expr::List(items))
     }
 

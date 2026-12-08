@@ -658,7 +658,9 @@ fn a_handler_reaches_only_the_capabilities_it_is_given() {
         let absent = host.global_get(9).is_none() && !host.global_set(9, Value::integer(0));
 
         let written = host.global_set(0, Value::string("from the host"));
-        let read_back = host.global_get(0).and_then(|value| value.as_string().map(|s| s.len()));
+        let read_back = host
+            .global_get(0)
+            .and_then(|value| value.as_string().map(|s| s.len()));
 
         let spent = host.consume(5);
         let leftover = host.consume(10_000);
@@ -695,10 +697,7 @@ fn a_handler_reaches_only_the_capabilities_it_is_given() {
     unit.declare_global(Hash::type_hash(["g"]), None);
 
     let mut context = RuntimeContext::new();
-    context.function(
-        ["probe"],
-        FunctionHandler::new("probe", 0, probe),
-    );
+    context.function(["probe"], FunctionHandler::new("probe", 0, probe));
 
     let mut vm = Vm::new(Arc::new(context), Arc::new(unit)).with_budget(100);
     let value = vm.execute(["main"], []).unwrap();
@@ -734,20 +733,26 @@ fn a_cancelled_machine_stops_and_says_so() {
     let error = vm.call(main, vec![Value::integer(5)]).unwrap_err();
 
     assert!(
-        matches!(error.kind(), VmErrorKind::Halted { halt: HaltedInfo::Cancelled }),
+        matches!(
+            error.kind(),
+            VmErrorKind::Halted {
+                halt: HaltedInfo::Cancelled
+            }
+        ),
         "error: {error}"
     );
 
     // The driver sees it as its own outcome, not as an exhausted budget: a host
     // reports "the client went away" differently from "this page ran too long".
-    let mut execution = VmExecution::new(
-        Vm::without_runtime(Arc::new(unit))
-            .with_cancel(flag.clone()),
-    );
+    let mut execution =
+        VmExecution::new(Vm::without_runtime(Arc::new(unit)).with_cancel(flag.clone()));
     execution.vm_mut().push_entry_frame(0);
 
     let outcome = block_on(execution.resume()).unwrap();
-    assert!(matches!(outcome, VmOutcome::Cancelled), "outcome: {outcome:?}");
+    assert!(
+        matches!(outcome, VmOutcome::Cancelled),
+        "outcome: {outcome:?}"
+    );
 
     // A machine which was never cancelled runs normally.
     let mut vm = Vm::without_runtime(Arc::new(fib_unit().0));

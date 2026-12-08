@@ -36,7 +36,6 @@ enum Inner {
     Host(HostFuture),
 }
 
-
 struct VmFuture {
     execution: VmExecution<Vm>,
     started: bool,

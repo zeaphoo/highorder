@@ -74,7 +74,9 @@ mod tests {
         assert_eq!(name.as_str(), "ada");
 
         let ids = object.get("ids").expect("ids").clone();
-        let ids = ids.borrow_ref::<hola_bytecode::value::Vec>().expect("a list");
+        let ids = ids
+            .borrow_ref::<hola_bytecode::value::Vec>()
+            .expect("a list");
 
         assert_eq!(ids.get(0), Some(&Value::integer(1)));
         assert_eq!(ids.get(2), Some(&Value::integer(3)));
@@ -82,6 +84,9 @@ mod tests {
 
     #[test]
     fn a_number_too_large_for_i64_becomes_a_float() {
-        assert_eq!(parse("18446744073709551615"), Value::float(1.8446744073709552e19));
+        assert_eq!(
+            parse("18446744073709551615"),
+            Value::float(1.8446744073709552e19)
+        );
     }
 }

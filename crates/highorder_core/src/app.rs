@@ -246,10 +246,18 @@ mod tests {
 
     #[test]
     fn a_machine_of_another_app_is_rejected_in_debug_builds() {
-        let app = App::from_file(compiled(r#"Program { ConsoleOut { text: "hi" } }"#), None, |_| {})
-            .expect("the app should assemble");
-        let other = App::from_file(compiled(r#"Program { ConsoleOut { text: "hi" } }"#), None, |_| {})
-            .expect("the app should assemble");
+        let app = App::from_file(
+            compiled(r#"Program { ConsoleOut { text: "hi" } }"#),
+            None,
+            |_| {},
+        )
+        .expect("the app should assemble");
+        let other = App::from_file(
+            compiled(r#"Program { ConsoleOut { text: "hi" } }"#),
+            None,
+            |_| {},
+        )
+        .expect("the app should assemble");
 
         let vm = other.vm();
 
@@ -303,7 +311,8 @@ mod tests {
             unit: Unit::new(),
         };
 
-        let error = App::new(program, RuntimeContext::new()).expect_err("no entry in an empty unit");
+        let error =
+            App::new(program, RuntimeContext::new()).expect_err("no entry in an empty unit");
 
         assert!(matches!(error, AppError::MissingEntry { .. }));
         assert!(error.to_string().contains("is not a function"), "{error}");

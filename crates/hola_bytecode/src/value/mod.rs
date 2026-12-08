@@ -653,7 +653,11 @@ impl From<ConstValue> for Value {
 
 impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        Displayer { value: self, depth: 0 }.fmt(f)
+        Displayer {
+            value: self,
+            depth: 0,
+        }
+        .fmt(f)
     }
 }
 
@@ -701,7 +705,11 @@ impl fmt::Display for Displayer<'_> {
                             write!(f, ", ")?;
                         }
 
-                        Displayer { value, depth: child }.fmt(f)?;
+                        Displayer {
+                            value,
+                            depth: child,
+                        }
+                        .fmt(f)?;
                     }
 
                     return write!(f, "]");
@@ -715,7 +723,11 @@ impl fmt::Display for Displayer<'_> {
                             write!(f, ", ")?;
                         }
 
-                        Displayer { value, depth: child }.fmt(f)?;
+                        Displayer {
+                            value,
+                            depth: child,
+                        }
+                        .fmt(f)?;
                     }
 
                     return write!(f, ")");
@@ -729,7 +741,14 @@ impl fmt::Display for Displayer<'_> {
                             write!(f, ", ")?;
                         }
 
-                        write!(f, "{key:?}: {}", Displayer { value, depth: child })?;
+                        write!(
+                            f,
+                            "{key:?}: {}",
+                            Displayer {
+                                value,
+                                depth: child
+                            }
+                        )?;
                     }
 
                     return write!(f, "}}");

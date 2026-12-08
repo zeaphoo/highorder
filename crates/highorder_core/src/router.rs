@@ -84,10 +84,7 @@ async fn run(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
     };
 
     match outcome {
-        Ok(value) => (
-            StatusCode::OK,
-            Json(json!({ "value": display(&value) })),
-        ),
+        Ok(value) => (StatusCode::OK, Json(json!({ "value": display(&value) }))),
         Err(ExecError::Budget) => (
             StatusCode::UNPROCESSABLE_ENTITY,
             Json(json!({ "error": "the program ran out of its instruction budget" })),
@@ -180,7 +177,10 @@ mod tests {
         let (status, body) = post_run(AppState::empty()).await;
 
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-        assert!(body["error"].as_str().unwrap().contains("without a program"));
+        assert!(body["error"]
+            .as_str()
+            .unwrap()
+            .contains("without a program"));
     }
 
     #[tokio::test]
@@ -267,12 +267,7 @@ mod tests {
     #[tokio::test]
     async fn unknown_route_is_404() {
         let response = router(AppState::empty())
-            .oneshot(
-                Request::builder()
-                    .uri("/nope")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
+            .oneshot(Request::builder().uri("/nope").body(Body::empty()).unwrap())
             .await
             .unwrap();
 

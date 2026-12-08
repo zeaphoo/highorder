@@ -1,7 +1,7 @@
 /// Utilities for transforming names between different cases
 
 /// Transform a PascalCase or camelCase name to kebab-case
-/// 
+///
 /// # Examples
 /// ```
 /// use hola_parser::name_transform::pascal_to_kebab;
@@ -20,7 +20,7 @@ pub fn pascal_to_kebab(name: &str) -> String {
 
     let mut result = String::new();
     let chars: Vec<char> = name.chars().collect();
-    
+
     for (i, &ch) in chars.iter().enumerate() {
         if ch.is_ascii_uppercase() {
             // Add hyphen before uppercase letter if:
@@ -29,7 +29,7 @@ pub fn pascal_to_kebab(name: &str) -> String {
             if i > 0 {
                 let prev_is_lower = chars[i - 1].is_ascii_lowercase();
                 let next_is_lower = i + 1 < chars.len() && chars[i + 1].is_ascii_lowercase();
-                
+
                 if prev_is_lower || next_is_lower {
                     result.push('-');
                 }
@@ -39,12 +39,12 @@ pub fn pascal_to_kebab(name: &str) -> String {
             result.push(ch);
         }
     }
-    
+
     result
 }
 
 /// Transform a kebab-case name to PascalCase
-/// 
+///
 /// # Examples
 /// ```
 /// use hola_parser::name_transform::kebab_to_pascal;
@@ -60,7 +60,7 @@ pub fn kebab_to_pascal(name: &str) -> String {
 
     let mut result = String::new();
     let mut capitalize_next = true;
-    
+
     for ch in name.chars() {
         if ch == '-' {
             capitalize_next = true;
@@ -71,12 +71,12 @@ pub fn kebab_to_pascal(name: &str) -> String {
             result.push(ch);
         }
     }
-    
+
     result
 }
 
 /// Transform a snake_case name to camelCase
-/// 
+///
 /// # Examples
 /// ```
 /// use hola_parser::name_transform::snake_to_camel;
@@ -91,7 +91,7 @@ pub fn snake_to_camel(name: &str) -> String {
 
     let mut result = String::new();
     let mut capitalize_next = false;
-    
+
     for ch in name.chars() {
         if ch == '_' {
             capitalize_next = true;
@@ -102,12 +102,12 @@ pub fn snake_to_camel(name: &str) -> String {
             result.push(ch);
         }
     }
-    
+
     result
 }
 
 /// Transform a camelCase or PascalCase name to snake_case
-/// 
+///
 /// # Examples
 /// ```
 /// use hola_parser::name_transform::camel_to_snake;
@@ -122,13 +122,13 @@ pub fn camel_to_snake(name: &str) -> String {
 
     let mut result = String::new();
     let chars: Vec<char> = name.chars().collect();
-    
+
     for (i, &ch) in chars.iter().enumerate() {
         if ch.is_ascii_uppercase() {
             if i > 0 {
                 let prev_is_lower = chars[i - 1].is_ascii_lowercase();
                 let next_is_lower = i + 1 < chars.len() && chars[i + 1].is_ascii_lowercase();
-                
+
                 if prev_is_lower || next_is_lower {
                     result.push('_');
                 }
@@ -138,7 +138,7 @@ pub fn camel_to_snake(name: &str) -> String {
             result.push(ch);
         }
     }
-    
+
     result
 }
 

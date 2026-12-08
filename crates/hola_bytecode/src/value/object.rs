@@ -156,7 +156,11 @@ impl Object {
     }
 
     /// Compare by content, carrying how deeply the walk has descended.
-    pub fn try_equal_at(&self, other: &Object, depth: usize) -> Result<bool, crate::error::VmError> {
+    pub fn try_equal_at(
+        &self,
+        other: &Object,
+        depth: usize,
+    ) -> Result<bool, crate::error::VmError> {
         if self.inner.len() != other.inner.len() {
             return Ok(false);
         }

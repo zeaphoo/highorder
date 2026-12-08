@@ -1,5 +1,5 @@
+use crate::position::{Diagnostic, DiagnosticLevel, LineOffsets, Span};
 use crate::tokenizer::{Token, TokenKind};
-use crate::position::{Span, Diagnostic, DiagnosticLevel, LineOffsets};
 
 /// Represents a syntax error where specific token kinds were expected
 /// but a different token was found.
@@ -176,7 +176,7 @@ mod tests {
     fn test_expect_error_single() {
         let token = make_token(TokenKind::Identifier, "Page", 0, 4);
         let err = ExpectError::single(TokenKind::LBrace, token);
-        
+
         assert_eq!(err.expected.len(), 1);
         assert!(err.format_message().contains("Expected LBrace"));
         assert!(err.format_message().contains("found Identifier"));
@@ -186,10 +186,14 @@ mod tests {
     fn test_expect_error_multiple() {
         let token = make_token(TokenKind::Comma, ",", 0, 1);
         let err = ExpectError::new(
-            vec![TokenKind::Identifier, TokenKind::LBrace, TokenKind::StringLiteral],
+            vec![
+                TokenKind::Identifier,
+                TokenKind::LBrace,
+                TokenKind::StringLiteral,
+            ],
             token,
         );
-        
+
         let msg = err.format_message();
         assert!(msg.contains("Identifier"));
         assert!(msg.contains("LBrace"));
@@ -200,11 +204,8 @@ mod tests {
     #[test]
     fn test_expect_error_two() {
         let token = make_token(TokenKind::Comma, ",", 0, 1);
-        let err = ExpectError::new(
-            vec![TokenKind::Identifier, TokenKind::LBrace],
-            token,
-        );
-        
+        let err = ExpectError::new(vec![TokenKind::Identifier, TokenKind::LBrace], token);
+
         let msg = err.format_message();
         assert!(msg.contains("Identifier or LBrace"));
     }
@@ -213,7 +214,7 @@ mod tests {
     fn test_syntax_error() {
         let span = Span::new(BytePos(0), BytePos(4));
         let err = SyntaxError::new("Invalid syntax".to_string(), span);
-        
+
         assert_eq!(err.message, "Invalid syntax");
         assert_eq!(err.span, span);
     }
@@ -223,7 +224,7 @@ mod tests {
         let token = make_token(TokenKind::Identifier, "test", 0, 4);
         let expect_err = ExpectError::single(TokenKind::LBrace, token);
         let parse_err: ParseError = expect_err.into();
-        
+
         assert!(matches!(parse_err, ParseError::Expect(_)));
     }
 }

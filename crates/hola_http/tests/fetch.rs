@@ -43,7 +43,10 @@ async fn slow(Path(name): Path<String>) -> String {
 }
 
 async fn status(Path(code): Path<u16>) -> (StatusCode, String) {
-    (StatusCode::from_u16(code).unwrap(), format!("status {code}"))
+    (
+        StatusCode::from_u16(code).unwrap(),
+        format!("status {code}"),
+    )
 }
 
 async fn json() -> &'static str {
