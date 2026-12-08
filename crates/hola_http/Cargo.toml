@@ -1,0 +1,22 @@
+[package]
+name = "hola_http"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Hola system objects which reach the network"
+
+[dependencies]
+hola_bytecode = { path = "../hola_bytecode" }
+bytes = "1"
+http = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["client", "client-legacy", "http1", "tokio"] }
+tokio = { workspace = true }
+
+[dev-dependencies]
+axum = { workspace = true }
+hola_compiler = { path = "../hola_compiler" }
+hola_core = { path = "../hola_core" }
+hola_system = { path = "../hola_system" }
+hola_vm = { path = "../hola_vm" }

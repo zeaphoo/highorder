@@ -328,6 +328,21 @@ impl Vm {
     where
         I: IntoIterator<Item = Value>,
     {
+        self.enter(hash, args)?;
+        self.complete()
+    }
+
+    /// Position the machine at `hash` with `args`, without running it.
+    ///
+    /// This is the entry a driver wants: it does what [`Vm::call`] does up to
+    /// but not including the run, so an execution which may await can be handed
+    /// to [`VmExecution`](crate::VmExecution) in the right state. Entering at
+    /// instruction zero, which is what a machine with no frame would do, is only
+    /// the entry by accident.
+    pub fn enter<I>(&mut self, hash: Hash, args: I) -> Result<(), VmError>
+    where
+        I: IntoIterator<Item = Value>,
+    {
         let info = *self
             .unit
             .function(&hash)
@@ -362,14 +377,8 @@ impl Vm {
 
         // The frame the host entered through: its arguments are its first
         // slots, and returning from it exits the machine.
-        self.call_frames.push(CallFrame {
-            ip: info.offset(),
-            top: 0,
-            isolated: Isolated::Isolated,
-            out: None,
-        });
-
-        self.complete()
+        self.push_entry_frame(info.offset());
+        Ok(())
     }
 
     /// Call a function by instruction offset with an optional environment.

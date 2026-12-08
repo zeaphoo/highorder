@@ -15,6 +15,7 @@ tower-http.workspace = true
 hola_bytecode = { path = "../hola_bytecode" }
 hola_compiler = { path = "../hola_compiler" }
 hola_core = { path = "../hola_core" }
+hola_http = { path = "../hola_http" }
 hola_system = { path = "../hola_system" }
 hola_vm = { path = "../hola_vm" }
 

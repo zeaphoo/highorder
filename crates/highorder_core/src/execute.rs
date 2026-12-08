@@ -144,6 +144,10 @@ pub async fn execute(
         vm.set_budget(budget);
     }
 
+    // Enter the entry properly: `push_entry_frame` alone would start at
+    // instruction zero, which is the entry only by accident.
+    vm.enter(app.entry(), [])?;
+
     let mut execution = VmExecution::new(vm);
 
     match execution.resume().await? {

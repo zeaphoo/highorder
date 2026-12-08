@@ -83,6 +83,7 @@ pub async fn run_file_with_console<C: Console + Send + Sync + 'static>(
     // context is built here, so an execution only allocates a `Vm`.
     let app = App::from_file(compiled, options.program, |context| {
         ConsoleHost::new(console.clone()).install(context);
+        hola_http::install(context);
     })
     .map_err(|error| RunError::compile(format!("{display}: {error}")))?;
 

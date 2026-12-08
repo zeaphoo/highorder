@@ -56,6 +56,7 @@ fn assemble(path: &std::path::Path) -> anyhow::Result<Arc<App>> {
 
     let app = App::from_file(compiled, None, |context: &mut RuntimeContext| {
         ConsoleHost::new(Shared::new(StdConsole)).install(context);
+        hola_http::install(context);
     })
     .map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))?;
 
