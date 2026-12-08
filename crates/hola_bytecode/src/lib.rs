@@ -28,7 +28,9 @@
 //! | [`depth`] | bounds on how deeply values and executions may nest |
 
 pub mod any_obj;
+pub mod builtins;
 pub mod const_value;
+pub mod convert;
 pub mod depth;
 pub mod dismantle;
 pub mod error;

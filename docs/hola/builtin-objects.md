@@ -407,6 +407,24 @@ Button {
 > 这些是当前平台的遗留命名空间。新代码建议逐步迁移到 `std.*`；
 > 过渡期内 `fn.*` 继续可用。
 
+**实现状态**：表里只有前七个（`len`、`str`、`int`、`float`、`bool`、`abs`、
+`is_empty`）已实现，且不带 `fn.` 前缀的写法同样可用（`len(x)` 与
+`fn.len(x)` 是同一个函数）。它们只依赖参数，所以随 `App` 自动安装
+（`hola_bytecode::builtins`）。其余函数都需要能力：`fn.now`/`fn.today` 要
+时钟、`fn.random` 要随机源、`fn.format_datetime` 要时区 —— 这些属于
+`hola_system`，按需安装，目前都还没有实现。`fn.coalesce(...)` 是变参，
+要先扩宽「固定 arity」的约定才能加。
+
+| 已实现 | 说明 |
+|---|---|
+| `len(value)` | 字符串按**字符**数，容器按元素数；`null` 得 `null` |
+| `str(value)` | 转字符串（对象的显示形式） |
+| `int(value)` | 转整数（浮点截断，字符串可解析） |
+| `float(value)` | 转浮点 |
+| `bool(value)` | 转布尔（按真值表） |
+| `abs(number)` | 绝对值 |
+| `is_empty(value)` | 长度为零；`null` 为 `true` |
+
 | 函数 | 说明 |
 |---|---|
 | `fn.random(start, end)` | 区间随机整数 |

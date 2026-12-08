@@ -20,9 +20,15 @@
 //!
 //! # Threading
 //!
-//! Today `App` is `!Send`: `RuntimeContext` holds handlers which capture `Rc`
-//! state (see `docs/hola/vm-architecture.md` §0 and P8.2). Once P8 lands, `App`
-//! is the value a request task holds and every execution clones the two `Arc`s.
+//! `App` is `Send + Sync`: it holds two `Arc`s and nothing else, so a request
+//! task holds it and every execution only allocates its own [`Vm`] (P8.1–P8.4).
+//!
+//! # Builtins
+//!
+//! [`App::new`] installs the pure functions (`len`, `str`, `int`, …) into the
+//! context it is handed, so every app has them and no assembly path can forget
+//! them. They need no capability, which is why they are default; anything with
+//! a side effect (console, clock, network) is installed by the caller.
 
 use std::sync::Arc;
 
@@ -49,11 +55,13 @@ impl App {
     /// The unit is moved into the app, so assembling costs no copy of the
     /// bytecode. The entry is resolved here rather than on the first execution,
     /// so a program whose entry is missing fails when it is loaded.
-    pub fn new(program: CompiledProgram, context: RuntimeContext) -> Result<Self, AppError> {
+    pub fn new(program: CompiledProgram, mut context: RuntimeContext) -> Result<Self, AppError> {
         let name = [program.entry()].to_type_hash();
         let unit = Arc::new(program.unit);
 
         let hash = entry_hash(&unit, &name).ok_or(AppError::MissingEntry { hash: name })?;
+
+        hola_bytecode::builtins::install(&mut context);
 
         Ok(Self {
             unit,
@@ -188,7 +196,9 @@ impl From<AppError> for VmError {
             AppError::Compile(error) => VmError::new(VmErrorKind::Host {
                 message: error.message,
             }),
-            AppError::MissingEntry { hash } => VmError::new(VmErrorKind::MissingFunction { hash }),
+            AppError::MissingEntry { hash } => {
+                VmError::new(VmErrorKind::MissingFunction { hash, name: None })
+            }
         }
     }
 }

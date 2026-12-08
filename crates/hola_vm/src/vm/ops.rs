@@ -11,6 +11,7 @@
 //! `str(x)` conversions.
 
 use hola_bytecode::any_obj::TypeInfo;
+use hola_bytecode::convert::CastError;
 use hola_bytecode::error::{VmError, VmErrorKind};
 use hola_bytecode::inst::{InstArithmeticOp, InstBitwiseOp, InstOp, InstShiftOp};
 use hola_bytecode::value::Value;
@@ -24,20 +25,7 @@ use crate::protocol_caller::ProtocolCaller;
 /// This is intentionally not rune's rule (rune requires a `bool`): `null`,
 /// `false`, zero, the empty string, the empty list and the empty object are
 /// false, everything else is true.
-pub(crate) fn is_truthy(value: &Value) -> bool {
-    match value {
-        _ if value.is_empty() => false,
-        _ if value.is_null() || value.is_unit() => false,
-        _ if let Some(value) = value.as_bool() => value,
-        _ if let Some(value) = value.as_signed() => value != 0,
-        _ if let Some(value) = value.as_unsigned() => value != 0,
-        _ if let Some(value) = value.as_float() => value != 0.0,
-        _ if let Some(value) = value.as_string() => !value.is_empty(),
-        _ if let Some(value) = value.as_vec() => !value.is_empty(),
-        _ if let Some(value) = value.as_object() => !value.is_empty(),
-        _ => true,
-    }
-}
+pub(crate) use hola_bytecode::convert::is_truthy;
 
 fn unsupported(op: &'static str, lhs: TypeInfo, rhs: TypeInfo) -> VmError {
     VmError::new(VmErrorKind::UnsupportedOperation { op, lhs, rhs })
@@ -454,40 +442,17 @@ fn cast(value: Value, target: Value) -> Result<Value, VmError> {
         }));
     };
 
-    match name.as_str() {
-        "int" | "integer" => {
-            if let Some(value) = value.as_signed() {
-                return Ok(Value::integer(value));
-            }
-
-            if let Some(value) = value.as_float() {
-                return Ok(Value::integer(value as i64));
-            }
-
-            if let Some(text) = value.as_string() {
-                if let Ok(value) = text.trim().parse::<i64>() {
-                    return Ok(Value::integer(value));
-                }
-            }
-
-            Err(VmError::new(VmErrorKind::ExpectedType {
-                expected: "int",
-                actual: value.type_info(),
-            }))
-        }
-        "float" | "number" => value.as_float().map(Value::float).ok_or_else(|| {
-            VmError::new(VmErrorKind::ExpectedType {
-                expected: "float",
-                actual: value.type_info(),
-            })
-        }),
-        "string" | "str" => Ok(Value::string(display_string(&value))),
-        "bool" | "boolean" => Ok(Value::bool(is_truthy(&value))),
-        other => Err(VmError::new(VmErrorKind::ExpectedType {
+    // The conversion itself is shared with `int(x)`/`str(x)`/`len(x)` and lives
+    // with the values; this only spells its failures as VM errors.
+    hola_bytecode::convert::cast(&value, name.as_str()).map_err(|error| match error {
+        CastError::UnknownTarget(hash) => VmError::new(VmErrorKind::ExpectedType {
             expected: "known type name",
-            actual: TypeInfo::new(hola_core::Hash::type_hash([other]), "type name"),
-        })),
-    }
+            actual: TypeInfo::new(hash, "type name"),
+        }),
+        CastError::NotConvertible { expected, actual } => {
+            VmError::new(VmErrorKind::ExpectedType { expected, actual })
+        }
+    })
 }
 
 fn is_type(value: &Value, target: &Value) -> Result<bool, VmError> {
@@ -550,17 +515,7 @@ pub(crate) fn neg(caller: &mut dyn ProtocolCaller, value: Value) -> Result<Value
 }
 
 /// The string used by `str(x)`, string concatenation and `Format`.
-pub(crate) fn display_string(value: &Value) -> String {
-    if let Some(value) = value.as_string() {
-        return value.as_str().to_owned();
-    }
-
-    if value.is_unit() {
-        return std::string::String::new();
-    }
-
-    value.to_string()
-}
+pub(crate) use hola_bytecode::convert::display_string;
 
 /// Format a value with a spec such as `{}` or `{:.2}`.
 pub(crate) fn format_value(value: &Value, spec: &str) -> Result<String, VmError> {

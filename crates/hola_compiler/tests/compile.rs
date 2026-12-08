@@ -247,3 +247,89 @@ fn a_command_is_followed_by_an_implicit_await() {
     assert_eq!(addr, out.as_addr().expect("the call keeps a value"));
     assert_eq!(into, out);
 }
+
+#[test]
+fn a_call_is_lowered_to_the_hash_of_its_dotted_name() {
+    // The compiler knows no function names: `len` is hashed into a `Call` and
+    // the runtime decides whether anything answers to it, exactly like a
+    // command. That is what lets a host add `fn.today` without touching this.
+    let compiled = compile_source(
+        r#"
+Program {
+    locals: { tags: ["a", "b"] }
+    ConsoleOut { text: {{ len(locals.tags) }} }
+}
+"#,
+    )
+    .unwrap();
+
+    let unit = &compiled.programs[0].unit;
+    let hashes = unit
+        .iter_instructions()
+        .filter_map(|(_, inst)| match inst.kind {
+            Kind::Call { hash, .. } => Some(hash),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+
+    assert!(hashes.contains(&Hash::type_hash(["len"])));
+    assert!(hashes.contains(&Hash::type_hash(["ConsoleOut"])));
+
+    // The name is recorded so a failure at the call site reads as a name.
+    assert_eq!(unit.name(Hash::type_hash(["len"])), Some("len"));
+}
+
+#[test]
+fn a_call_does_not_get_an_implicit_await() {
+    // A call is a pure function returning a value; only a *command* may be
+    // asynchronous, so only a command is followed by `Await`.
+    let compiled = compile_source(
+        r#"
+Program {
+    ConsoleOut { text: {{ str(len([1, 2])) }} }
+}
+"#,
+    )
+    .unwrap();
+
+    let kinds = compiled.programs[0]
+        .unit
+        .iter_instructions()
+        .map(|(_, inst)| inst.kind)
+        .collect::<Vec<_>>();
+
+    let calls = kinds
+        .iter()
+        .enumerate()
+        .filter(|(_, kind)| matches!(kind, Kind::Call { .. }))
+        .collect::<Vec<_>>();
+
+    // `str`, `len` and `ConsoleOut`, in that order of appearance.
+    assert_eq!(calls.len(), 3);
+
+    for (index, kind) in calls {
+        let Kind::Call { hash, .. } = kind else {
+            unreachable!()
+        };
+
+        if *hash == Hash::type_hash(["ConsoleOut"]) {
+            assert!(matches!(kinds[index + 1], Kind::Await { .. }));
+        } else {
+            assert!(
+                !matches!(kinds[index + 1], Kind::Await { .. }),
+                "`{hash}` is pure and should not be awaited"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_call_that_is_not_a_name_is_a_compile_error() {
+    let error = compile_source(r#"Program { ConsoleOut { text: {{ [len][0](1) }} } }"#)
+        .expect_err("only a name or a dotted name may be called");
+
+    assert!(
+        error.to_string().contains("can be called"),
+        "unexpected message: {error}"
+    );
+}

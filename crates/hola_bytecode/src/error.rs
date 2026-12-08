@@ -274,7 +274,11 @@ pub enum VmErrorKind {
     /// The instruction pointer ran past the end of the unit.
     IpOutOfBounds { ip: usize },
     /// A function was not in the unit or the context.
-    MissingFunction { hash: Hash },
+    ///
+    /// `name` is the dotted name the compiler recorded for the hash, when it
+    /// recorded one — a message about `fn.now` is worth more to a program's
+    /// author than a message about `3f9a…`.
+    MissingFunction { hash: Hash, name: Option<String> },
     /// A function value belongs to a unit other than the one the machine runs.
     ///
     /// One execution runs one unit: a value from another unit cannot be spliced
@@ -365,7 +369,10 @@ impl fmt::Display for VmErrorKind {
             VmErrorKind::IpOutOfBounds { ip } => {
                 write!(f, "instruction pointer {ip} is out of bounds")
             }
-            VmErrorKind::MissingFunction { hash } => write!(f, "missing function {hash:?}"),
+            VmErrorKind::MissingFunction { hash, name } => match name {
+                Some(name) => write!(f, "no function named `{name}`"),
+                None => write!(f, "no function with hash {hash}"),
+            },
             VmErrorKind::ForeignFunction { hash } => {
                 write!(f, "function {hash:?} belongs to another unit")
             }

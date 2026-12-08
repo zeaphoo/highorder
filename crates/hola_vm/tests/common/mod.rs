@@ -640,7 +640,10 @@ pub fn run_as_future(unit: Unit, name: &str, args: Vec<Value>) -> Result<VmOutco
     let mut vm = Vm::without_runtime(Arc::new(unit));
 
     let Some(info) = vm.unit().function(&entry).copied() else {
-        return Err(VmError::new(VmErrorKind::MissingFunction { hash: entry }));
+        return Err(VmError::new(VmErrorKind::MissingFunction {
+            hash: entry,
+            name: None,
+        }));
     };
 
     for arg in args {

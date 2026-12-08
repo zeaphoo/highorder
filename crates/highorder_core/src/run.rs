@@ -128,6 +128,63 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn calls_a_builtin_function() {
+        // A pure function needs no host capability, so `App::new` installs the
+        // builtins itself and `run` need not know they exist.
+        let path = temp_file(
+            "builtin",
+            r#"
+Program {
+    locals: { title: "héllo" }
+    ConsoleOut { text: {{ str(len(locals.title)) + "/" + locals.title }} }
+}
+"#,
+        );
+        let console = Shared::new(MemoryConsole::new());
+
+        let code = run_file_with_console(
+            RunOptions {
+                file: &path,
+                program: None,
+            },
+            console.clone(),
+        )
+        .await
+        .expect("a builtin call should run");
+
+        assert_eq!(code, 0);
+        assert_eq!(console.borrow().unwrap().output(), "5/héllo\n");
+
+        let _ = fs::remove_file(path);
+    }
+
+    #[tokio::test]
+    async fn a_missing_function_names_itself() {
+        let path = temp_file(
+            "missing",
+            r#"Program { ConsoleOut { text: {{ nope(1) }} } }"#,
+        );
+        let console = Shared::new(MemoryConsole::new());
+
+        let error = run_file_with_console(
+            RunOptions {
+                file: &path,
+                program: None,
+            },
+            console,
+        )
+        .await
+        .expect_err("an unknown function is an error");
+
+        assert!(
+            error.to_string().contains("no function named `nope`"),
+            "unexpected message: {error}"
+        );
+
+        let _ = fs::remove_file(path);
+    }
+
+    #[tokio::test]
     async fn selects_a_named_program() {
         let path = temp_file(
             "multi",

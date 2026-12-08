@@ -318,7 +318,7 @@ impl Vm {
                     None
                 }
             })
-            .ok_or_else(|| VmError::new(VmErrorKind::MissingFunction { hash: name }))?;
+            .ok_or_else(|| self.missing_function(name))?;
 
         self.call(hash, args)
     }
@@ -346,7 +346,7 @@ impl Vm {
         let info = *self
             .unit
             .function(&hash)
-            .ok_or_else(|| VmError::new(VmErrorKind::MissingFunction { hash }))?;
+            .ok_or_else(|| self.missing_function(hash))?;
 
         let args = args.into_iter().collect::<Vec<_>>();
 
@@ -881,9 +881,7 @@ impl Vm {
                 // associated call can also name one of them (this is how a
                 // compiled loop asks a list for `next`).
                 let Some(protocol) = Protocol::from_hash(hash) else {
-                    return Err(VmError::new(VmErrorKind::MissingFunction {
-                        hash: associated,
-                    }));
+                    return Err(self.missing_function(associated));
                 };
 
                 let mut values = Vec::with_capacity(args.saturating_sub(1));
@@ -897,9 +895,7 @@ impl Vm {
                         self.store(out, value)?;
                         Ok(None)
                     }
-                    None => Err(VmError::new(VmErrorKind::MissingFunction {
-                        hash: associated,
-                    })),
+                    None => Err(self.missing_function(associated)),
                 }
             }
             Kind::LoadInstanceFn { addr, hash, out } => {
@@ -1022,7 +1018,7 @@ impl Vm {
         let info = *self
             .unit
             .function(&hash)
-            .ok_or_else(|| VmError::new(VmErrorKind::MissingFunction { hash }))?;
+            .ok_or_else(|| self.missing_function(hash))?;
 
         let UnitFn::Offset {
             offset,
@@ -1108,7 +1104,18 @@ impl Vm {
             return Ok(None);
         }
 
-        Err(VmError::new(VmErrorKind::MissingFunction { hash }))
+        Err(self.missing_function(hash))
+    }
+
+    /// The error for a call to a function nothing answers to.
+    ///
+    /// The compiler records the dotted name of every call site, so the message
+    /// can name the function instead of showing the hash it searched for.
+    fn missing_function(&self, hash: Hash) -> VmError {
+        VmError::new(VmErrorKind::MissingFunction {
+            hash,
+            name: self.unit.name(hash).map(ToOwned::to_owned),
+        })
     }
 
     fn op_call_fn(
@@ -1274,7 +1281,7 @@ impl Vm {
             )));
         }
 
-        Err(VmError::new(VmErrorKind::MissingFunction { hash }))
+        Err(self.missing_function(hash))
     }
 
     // -- containers ------------------------------------------------------

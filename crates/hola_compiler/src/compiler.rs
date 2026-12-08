@@ -200,6 +200,7 @@ impl Compiler {
 
         let result = self.alloc();
         let hash = Hash::type_hash([node.name.as_str()]);
+        self.unit.set_name(hash, node.name.clone());
 
         self.emit(Kind::Call {
             hash,
@@ -529,7 +530,47 @@ impl Compiler {
                 self.place_label(end);
                 Ok(())
             }
-            Expr::Call(_, _) => Err(CompileError::new("function calls are not supported yet")),
+            Expr::Call(callee, args) => {
+                // A call is lowered like a command: the callee's dotted name is
+                // hashed into a `Call`, and the runtime decides whether
+                // anything answers to it. The compiler knows no function names,
+                // so adding `fn.today` is a host change only.
+                let path = call_path(callee).ok_or_else(|| {
+                    CompileError::new(
+                        "only a name or a dotted name can be called, such as `len(x)` or `fn.now()`",
+                    )
+                })?;
+
+                let hash = Hash::type_hash(path.as_slice());
+
+                // Recorded so a call to something absent reads
+                // "no function named `fn.now`" instead of a hash.
+                self.unit.set_name(hash, path.join("."));
+
+                let first = self.alloc_n(args.len());
+
+                // The whole call sits under the callee's name, so a failure
+                // inside it reads `Program.body.ConsoleOut.text.len` rather
+                // than stopping at the property which contained the call.
+                self.with_path(path.join("."), |compiler| {
+                    for (index, arg) in args.iter().enumerate() {
+                        compiler.compile_expr(arg, first + index)?;
+                    }
+
+                    // HOLA has no `async` syntax, so a *command* is awaited
+                    // implicitly; a call is a pure function returning a value,
+                    // and awaiting it would only add an instruction
+                    // (`vm-async.md` §3).
+                    compiler.emit(Kind::Call {
+                        hash,
+                        addr: Address::new(first),
+                        args: args.len(),
+                        out,
+                    });
+
+                    Ok(())
+                })
+            }
         }
     }
 
@@ -686,6 +727,22 @@ impl Compiler {
         };
 
         self.emit(Kind::Store { value, out });
+    }
+}
+
+/// The dotted name a call site refers to, e.g. `["fn", "len"]`.
+///
+/// `Get` is how the parser spells `fn.len` in a call position, so a chain of
+/// them is a path rather than a field read.
+fn call_path(callee: &Expr) -> Option<Vec<&str>> {
+    match callee {
+        Expr::Variable(name) => Some(vec![name.as_str()]),
+        Expr::Get(base, field) => {
+            let mut path = call_path(base)?;
+            path.push(field.as_str());
+            Some(path)
+        }
+        _ => None,
     }
 }
 
