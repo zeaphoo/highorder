@@ -55,6 +55,10 @@ pub enum Expr {
     Grouping(Box<Expr>),           // For grouping with parentheses (expr)
     List(Vec<Expr>),               // For list literals [item1, item2, ...]
     ListGet(Box<Expr>, Box<Expr>), // For list access list[index]
+    // `list[start:end]`; either bound may be omitted (`[1:]`, `[:2]`, `[:]`).
+    Slice(Box<Expr>, Option<Box<Expr>>, Option<Box<Expr>>),
+    // `base?.field`: `null` when `base` is `null`, instead of failing.
+    OptionalGet(Box<Expr>, String),
     // `condition ? then : other`
     Conditional(Box<Expr>, Box<Expr>, Box<Expr>),
     // `left ?? right`, which is `left` unless it is `null`

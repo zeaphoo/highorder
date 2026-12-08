@@ -638,6 +638,12 @@ impl Vm {
                 value,
             } => self.op_object_index_set(target, slot, index, value),
             Kind::IndexGet { target, index, out } => self.op_index_get(target, index, out),
+            Kind::IndexSlice {
+                target,
+                start,
+                end,
+                out,
+            } => self.op_index_slice(target, start, end, out),
             Kind::IndexSet {
                 target,
                 index,
@@ -1409,6 +1415,52 @@ impl Vm {
                 index: index_info,
             })),
         }
+    }
+
+    fn op_index_slice(
+        &mut self,
+        target: Address,
+        start: Option<Address>,
+        end: Option<Address>,
+        out: Output,
+    ) -> Result<Option<VmHalt>, VmError> {
+        let value = self.stack.at(target).clone();
+
+        // A bound is an ordinary expression, so it can be missing too. Reading
+        // `null` as "the default" is what a slice of a missing value needs;
+        // §5.2's propagation already answered the target.
+        let bound = |vm: &mut Self, addr: Option<Address>| -> Result<Option<i64>, VmError> {
+            let Some(addr) = addr else {
+                return Ok(None);
+            };
+
+            let value = vm.stack.at(addr).clone();
+
+            if value.is_null() {
+                return Ok(None);
+            }
+
+            match value.as_signed() {
+                Some(bound) => Ok(Some(bound)),
+                None => Err(VmError::new(VmErrorKind::ExpectedType {
+                    expected: "int",
+                    actual: value.type_info(),
+                })),
+            }
+        };
+
+        let start = bound(self, start)?;
+        let end = bound(self, end)?;
+
+        let sliced = hola_bytecode::convert::slice(&value, start, end).map_err(|error| {
+            VmError::new(VmErrorKind::ExpectedType {
+                expected: "string, list or tuple",
+                actual: error.actual,
+            })
+        })?;
+
+        self.store(out, sliced)?;
+        Ok(None)
     }
 
     fn op_index_set(

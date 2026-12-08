@@ -533,6 +533,18 @@ pub enum Kind {
         index: Address,
         value: Address,
     },
+    /// Get `target[start:end]`, a slice.
+    ///
+    /// An omitted bound is `None` rather than a value, so "from the start" and
+    /// "a slot holding `null`" cannot be confused. Negative bounds count from
+    /// the end and out-of-range bounds clamp, as `docs/hola/expressions.md`
+    /// §5.5 describes.
+    IndexSlice {
+        target: Address,
+        start: Option<Address>,
+        end: Option<Address>,
+        out: Output,
+    },
     /// Get tuple element `index` of the value at `addr`.
     TupleIndexGetAt {
         addr: Address,
@@ -693,6 +705,7 @@ impl Kind {
             Kind::ObjectIndexSet { .. } => "object-index-set",
             Kind::IndexGet { .. } => "index-get",
             Kind::IndexSet { .. } => "index-set",
+            Kind::IndexSlice { .. } => "index-slice",
             Kind::TupleIndexGetAt { .. } => "tuple-index-get-at",
             Kind::TupleIndexSet { .. } => "tuple-index-set",
             Kind::Range { .. } => "range",
@@ -794,6 +807,12 @@ impl fmt::Display for Kind {
                 value,
             } => write!(f, " {target} {slot} {index} {value}"),
             Kind::IndexGet { target, index, out } => write!(f, " {target} {index} {out}"),
+            Kind::IndexSlice {
+                target,
+                start,
+                end,
+                out,
+            } => write!(f, " {target} {start:?} {end:?} {out}"),
             Kind::IndexSet {
                 target,
                 index,

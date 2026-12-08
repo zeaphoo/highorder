@@ -1,4 +1,4 @@
-use hola_bytecode::inst::{InstArithmeticOp, Kind};
+use hola_bytecode::inst::{InstArithmeticOp, InstValue, Kind};
 use hola_compiler::compile_source;
 use hola_core::Hash;
 
@@ -332,4 +332,75 @@ fn a_call_that_is_not_a_name_is_a_compile_error() {
         error.to_string().contains("can be called"),
         "unexpected message: {error}"
     );
+}
+
+#[test]
+fn an_optional_get_is_a_checked_access() {
+    // `a?.b` fills the slot with `null` first, then only overwrites it when the
+    // base is not `null` (`expressions.md` §5.2).
+    let compiled = compile_source(
+        r#"
+Program {
+    locals: { user: { name: "Hola" } }
+    ConsoleOut { text: {{ locals.user?.name }} }
+}
+"#,
+    )
+    .unwrap();
+
+    let kinds = compiled.programs[0]
+        .unit
+        .iter_instructions()
+        .map(|(_, inst)| inst.kind)
+        .collect::<Vec<_>>();
+
+    let jump = kinds
+        .iter()
+        .position(|kind| matches!(kind, Kind::JumpIfNull { .. }))
+        .expect("the access is skipped when the base is null");
+
+    assert!(
+        matches!(
+            kinds[jump - 1],
+            Kind::Store {
+                value: InstValue::Null,
+                ..
+            }
+        ),
+        "the slot is filled with null first: {:?}",
+        kinds[jump - 1]
+    );
+    assert!(
+        matches!(kinds[jump + 1], Kind::ObjectIndexGetAt { .. }),
+        "the guard falls through to the ordinary access: {:?}",
+        kinds[jump + 1]
+    );
+}
+
+#[test]
+fn a_slice_is_lowered_with_only_the_bounds_it_has() {
+    for (source, want_start, want_end) in [
+        ("list[1:3]", true, true),
+        ("list[1:]", true, false),
+        ("list[:3]", false, true),
+        ("list[:]", false, false),
+    ] {
+        let compiled = compile_source(&format!(
+            r#"Program {{ locals: {{ list: [1, 2, 3] }} ConsoleOut {{ text: {{{{ locals.{source} }}}} }} }}"#
+        ))
+        .unwrap();
+
+        let slice = compiled.programs[0]
+            .unit
+            .iter_instructions()
+            .map(|(_, inst)| inst.kind)
+            .find_map(|kind| match kind {
+                Kind::IndexSlice { start, end, .. } => Some((start, end)),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{source} should lower to a slice"));
+
+        assert_eq!(slice.0.is_some(), want_start, "{source}");
+        assert_eq!(slice.1.is_some(), want_end, "{source}");
+    }
 }

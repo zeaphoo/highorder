@@ -387,6 +387,62 @@ impl Compiler {
 
                 Ok(())
             }
+            Expr::OptionalGet(base, field) => {
+                // `base?.field` is `.` with a check: `null` base gives `null`
+                // and the access is skipped (`expressions.md` §5.2). The slot is
+                // filled with `null` first so the skipped path still has an
+                // answer.
+                let base_slot = self.alloc();
+                self.compile_expr(base, base_slot)?;
+
+                self.emit(Kind::Store {
+                    value: InstValue::Null,
+                    out,
+                });
+
+                let end = self.fresh_label();
+                self.jump_if_null_to(base_slot, end);
+
+                let slot = self.unit.insert_object_keys(vec![field.clone()]);
+
+                self.emit(Kind::ObjectIndexGetAt {
+                    addr: Address::new(base_slot),
+                    slot,
+                    index: 0,
+                    out,
+                });
+
+                self.place_label(end);
+                Ok(())
+            }
+            Expr::Slice(target, start, end) => {
+                let target_slot = self.alloc();
+                self.compile_expr(target, target_slot)?;
+
+                let bound = |compiler: &mut Self,
+                             bound: &Option<Box<Expr>>|
+                 -> Result<Option<Address>, CompileError> {
+                    let Some(bound) = bound else {
+                        return Ok(None);
+                    };
+
+                    let slot = compiler.alloc();
+                    compiler.compile_expr(bound, slot)?;
+                    Ok(Some(Address::new(slot)))
+                };
+
+                let start = bound(self, start)?;
+                let end = bound(self, end)?;
+
+                self.emit(Kind::IndexSlice {
+                    target: Address::new(target_slot),
+                    start,
+                    end,
+                    out,
+                });
+
+                Ok(())
+            }
             Expr::Unary(operator, inner) => {
                 let value = self.alloc();
                 self.compile_expr(inner, value)?;

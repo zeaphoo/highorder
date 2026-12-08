@@ -29,19 +29,20 @@ pub enum TokenKind {
     Comment,       // // ...
 
     // Expression-specific tokens
-    Plus,     // +
-    Minus,    // -
-    Star,     // *
-    Slash,    // /
-    Percent,  // %
-    StarStar, // **
-    Question, // ?
-    In,       // in
-    Bang,     // !
-    Equal,    // =
-    LParen,   // (
-    RParen,   // )
-    Dot,      // .
+    Plus,        // +
+    Minus,       // -
+    Star,        // *
+    Slash,       // /
+    Percent,     // %
+    StarStar,    // **
+    Question,    // ?
+    QuestionDot, // ?.
+    In,          // in
+    Bang,        // !
+    Equal,       // =
+    LParen,      // (
+    RParen,      // )
+    Dot,         // .
 
     // Two-character tokens
     BangEqual,    // !=
@@ -184,7 +185,16 @@ impl<'a> Tokenizer<'a> {
             }
             '/' => Some(self.make_token(TokenKind::Slash, "/".to_string(), start_pos)),
             '%' => Some(self.make_token(TokenKind::Percent, "%".to_string(), start_pos)),
-            '?' => Some(self.make_token(TokenKind::Question, "?".to_string(), start_pos)),
+            '?' => {
+                // `?.` is optional chaining; a single `?` is `??` or `?:`,
+                // which the parser decides from the token after it.
+                if self.peek_char() == Some(&'.') {
+                    self.advance_char();
+                    Some(self.make_token(TokenKind::QuestionDot, "?.".to_string(), start_pos))
+                } else {
+                    Some(self.make_token(TokenKind::Question, "?".to_string(), start_pos))
+                }
+            }
             ':' => Some(self.make_token(TokenKind::Colon, ":".to_string(), start_pos)),
             '(' => Some(self.make_token(TokenKind::LParen, "(".to_string(), start_pos)),
             ')' => Some(self.make_token(TokenKind::RParen, ")".to_string(), start_pos)),

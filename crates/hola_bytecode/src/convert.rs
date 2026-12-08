@@ -74,6 +74,80 @@ pub fn length(value: &Value) -> Option<usize> {
     None
 }
 
+/// A value which cannot be sliced.
+#[derive(Debug, Clone, Copy)]
+pub struct NotSliceable {
+    /// The type which has no notion of a range of items.
+    pub actual: TypeInfo,
+}
+
+/// `value[start:end]`, a slice (`docs/hola/expressions.md` §5.5).
+///
+/// Both bounds are optional, negative bounds count from the end, and a bound
+/// outside the value clamps rather than failing — `[0:999]` is the whole thing.
+/// A string slices by **characters**, so `"héllo"[1:3]` is two characters and
+/// not three bytes.
+///
+/// `null` slices to `null`: a missing value propagates instead of failing
+/// (§5.2), which is what makes `{{ user.tags[0:2] }}` safe on an object without
+/// `tags`.
+pub fn slice(value: &Value, start: Option<i64>, end: Option<i64>) -> Result<Value, NotSliceable> {
+    if value.is_null() {
+        return Ok(Value::null());
+    }
+
+    let not_sliceable = NotSliceable {
+        actual: value.type_info(),
+    };
+
+    if let Some(string) = value.as_string() {
+        let chars = string.as_str().chars().collect::<std::vec::Vec<_>>();
+        let (from, to) = bounds(chars.len(), start, end);
+
+        return Ok(Value::string(
+            chars[from..to].iter().collect::<std::string::String>(),
+        ));
+    }
+
+    if let Some(values) = value.as_vec() {
+        let (from, to) = bounds(values.len(), start, end);
+
+        return Ok(Value::vec(values.as_slice()[from..to].to_vec()));
+    }
+
+    if let Some(values) = value.as_tuple() {
+        let (from, to) = bounds(values.len(), start, end);
+
+        return Ok(Value::tuple(values.as_slice()[from..to].to_vec()));
+    }
+
+    Err(not_sliceable)
+}
+
+/// Resolve the two bounds of a slice against a length.
+///
+/// `start` defaults to the beginning, `end` to the length, negatives count from
+/// the end, anything outside clamps, and a reversed pair is empty.
+fn bounds(len: usize, start: Option<i64>, end: Option<i64>) -> (usize, usize) {
+    let len = i64::try_from(len).unwrap_or(i64::MAX);
+    let resolve = |bound: i64| {
+        let bound = if bound < 0 { len + bound } else { bound };
+        bound.clamp(0, len)
+    };
+
+    let from = start.map(resolve).unwrap_or(0);
+    let to = end.map(resolve).unwrap_or(len);
+
+    let from = usize::try_from(from).unwrap_or(0);
+    let to = usize::try_from(to).unwrap_or(0);
+
+    if from > to {
+        (to, to)
+    } else {
+        (from, to)
+    }
+}
+
 /// A failed conversion.
 #[derive(Debug, Clone, Copy)]
 pub enum CastError {
@@ -132,6 +206,39 @@ mod tests {
         assert_eq!(length(&Value::string("héllo")), Some(5));
         assert_eq!(length(&Value::vec(vec![Value::integer(1)])), Some(1));
         assert_eq!(length(&Value::null()), None);
+    }
+
+    #[test]
+    fn slices_count_characters_and_clamp() {
+        let string = Value::string("héllo");
+
+        assert_eq!(slice(&string, None, Some(2)).unwrap(), Value::string("hé"));
+        assert_eq!(
+            slice(&string, Some(1), Some(3)).unwrap(),
+            Value::string("él")
+        );
+        assert_eq!(slice(&string, Some(2), None).unwrap(), Value::string("llo"));
+        assert_eq!(slice(&string, Some(-2), None).unwrap(), Value::string("lo"));
+        // Out of range clamps, and a reversed pair is empty rather than an
+        // error.
+        assert_eq!(
+            slice(&string, Some(0), Some(99)).unwrap(),
+            Value::string("héllo")
+        );
+        assert_eq!(slice(&string, Some(3), Some(1)).unwrap(), Value::string(""));
+        // A missing value propagates.
+        assert_eq!(slice(&Value::null(), None, Some(2)).unwrap(), Value::null());
+
+        let list = Value::vec(vec![
+            Value::integer(1),
+            Value::integer(2),
+            Value::integer(3),
+        ]);
+        assert_eq!(
+            slice(&list, Some(1), None).unwrap(),
+            Value::vec(vec![Value::integer(2), Value::integer(3)])
+        );
+        assert!(slice(&Value::integer(1), None, None).is_err());
     }
 
     #[test]

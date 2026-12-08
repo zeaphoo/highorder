@@ -57,6 +57,9 @@ impl<'a> ExpressionParser<'a> {
                 TokenKind::Dot => {
                     expr = self.parse_get_expression(expr)?;
                 }
+                TokenKind::QuestionDot => {
+                    expr = self.parse_optional_get(expr)?;
+                }
                 TokenKind::LParen => {
                     expr = self.parse_call_expression(expr)?;
                 }
@@ -178,7 +181,7 @@ impl<'a> ExpressionParser<'a> {
             | TokenKind::GreaterEqual => Precedence::Comparison,
             TokenKind::AndAnd => Precedence::And,
             TokenKind::OrOr => Precedence::Or,
-            TokenKind::Dot | TokenKind::LParen => Precedence::Call,
+            TokenKind::Dot | TokenKind::QuestionDot | TokenKind::LParen => Precedence::Call,
             TokenKind::LBracket => Precedence::Index,
             _ => Precedence::None,
         }
@@ -330,10 +333,52 @@ impl<'a> ExpressionParser<'a> {
         Ok(Expr::List(items))
     }
 
+    /// `base?.field`, the checked form of `.`.
+    fn parse_optional_get(&mut self, left: Expr) -> Result<Expr, String> {
+        self.advance(); // consume '?.'
+        let token = self.advance();
+        if token.kind == TokenKind::Identifier {
+            Ok(Expr::OptionalGet(Box::new(left), token.value.clone()))
+        } else {
+            Err("Expect property name after '?.'.".to_string())
+        }
+    }
+
+    /// `list[index]` or a slice `list[start:end]`.
+    ///
+    /// A `:` anywhere inside the brackets makes it a slice; either bound may be
+    /// left out, so `[:2]`, `[1:]` and `[:]` are all slices.
     fn parse_list_get(&mut self, left: Expr) -> Result<Expr, String> {
         self.advance(); // consume '['
-        let index = self.parse_precedence(Precedence::Assignment)?;
+
+        if self.peek().kind == TokenKind::Colon {
+            self.advance(); // consume ':'
+            let end = self.parse_optional_bound()?;
+            self.consume(TokenKind::RBracket, "Expect ']' after slice.")?;
+            return Ok(Expr::Slice(Box::new(left), None, end));
+        }
+
+        let first = self.parse_precedence(Precedence::Assignment)?;
+
+        if self.peek().kind == TokenKind::Colon {
+            self.advance(); // consume ':'
+            let end = self.parse_optional_bound()?;
+            self.consume(TokenKind::RBracket, "Expect ']' after slice.")?;
+            return Ok(Expr::Slice(Box::new(left), Some(Box::new(first)), end));
+        }
+
         self.consume(TokenKind::RBracket, "Expect ']' after index.")?;
-        Ok(Expr::ListGet(Box::new(left), Box::new(index)))
+        Ok(Expr::ListGet(Box::new(left), Box::new(first)))
+    }
+
+    /// The `end` of a slice, which is omitted by a `]`.
+    fn parse_optional_bound(&mut self) -> Result<Option<Box<Expr>>, String> {
+        if self.peek().kind == TokenKind::RBracket {
+            return Ok(None);
+        }
+
+        Ok(Some(Box::new(
+            self.parse_precedence(Precedence::Assignment)?,
+        )))
     }
 }

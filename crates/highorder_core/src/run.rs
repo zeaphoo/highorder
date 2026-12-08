@@ -159,6 +159,44 @@ Program {
     }
 
     #[tokio::test]
+    async fn slices_and_optional_access_run() {
+        // One expression, so a failure names the piece which broke.
+        let path = temp_file(
+            "slice",
+            r#"
+Program {
+    locals: {
+        title: "héllo"
+        tags: [1, 2, 3, 4]
+        user: { name: "Hola" }
+    }
+    ConsoleOut {
+        text: {{ locals.title[1:3] + "/" + str(locals.tags[1:3]) + "/" + locals.user?.name + "/" + str(locals.user?.missing) + "/" + str(locals.nothere?.name) }}
+    }
+}
+"#,
+        );
+        let console = Shared::new(MemoryConsole::new());
+
+        run_file_with_console(
+            RunOptions {
+                file: &path,
+                program: None,
+            },
+            console.clone(),
+        )
+        .await
+        .expect("slices and optional access should run");
+
+        assert_eq!(
+            console.borrow().unwrap().output(),
+            "él/[2, 3]/Hola/null/null\n"
+        );
+
+        let _ = fs::remove_file(path);
+    }
+
+    #[tokio::test]
     async fn a_missing_function_names_itself() {
         let path = temp_file(
             "missing",
