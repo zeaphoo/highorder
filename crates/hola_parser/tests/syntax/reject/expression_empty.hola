@@ -1,0 +1,2 @@
+// expect: Unexpected end of expression
+Program { a: {{ }} }

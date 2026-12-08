@@ -1,0 +1,2 @@
+// expect: `1e3`
+Program { a: {{ 1e3 }} }

@@ -1,0 +1,8 @@
+// A line comment.
+Program {
+    // indented comment
+    a: 1
+}
+/* a block comment
+   over two lines */
+Program { b: 2 }

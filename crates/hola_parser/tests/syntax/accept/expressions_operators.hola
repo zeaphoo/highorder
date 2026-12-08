@@ -1,0 +1,16 @@
+// The precedence ladder of docs/hola/grammar.ebnf (§1.1), weakest first:
+// `?:` / `??`, `||`, `&&`, `==`, `<` / `in`, `+`, `*` / `%`, `**`, unary, postfix.
+Program {
+    or:      {{ a || b }}
+    and:     {{ a && b }}
+    equal:   {{ a == b || a != c }}
+    compare: {{ a < b || a <= b || a > b || a >= b }}
+    member:  {{ a in b }}
+    sum:     {{ 1 + 2 - 3 }}
+    product: {{ 1 * 2 / 3 % 4 }}
+    power:   {{ 2 ** 3 ** 2 }}
+    unary:   {{ !a || -b }}
+    grouping:{{ (1 + 2) * 3 }}
+    coalesce:{{ a ?? b }}
+    conditional: {{ a ? b : c }}
+}

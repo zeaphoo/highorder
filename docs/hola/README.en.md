@@ -17,7 +17,7 @@ currently written in Chinese; this README is the English entry point.
 | [language-spec.md](./language-spec.md) | Lexing, objects, properties, lists, literals, `{{ }}` expressions | Implemented syntax |
 | [design.md](./design.md) | Document layer / runtime boundary, expressions, flow, system objects | Design conventions |
 | [expressions.md](./expressions.md) | Expression entry points, grammar, precedence, semantics, compatibility | Draft specification |
-| [grammar.ebnf](./grammar.ebnf) / [grammar.peg](./grammar.peg) | Formal grammar | Maintained with the implementation |
+| [grammar.ebnf](./grammar.ebnf) | Formal grammar | Executable cases in `crates/hola_parser/tests/syntax/`; change both together |
 | [namespace.md](./namespace.md) | Namespaces in type names (`System.String`) | Syntax implemented; compiler conversion needs work |
 | [io-objects.md](./io-objects.md) | `Program` entry, `ConsoleOut`/`ConsoleInput` console I/O | v0 implemented |
 | [builtin-objects.md](./builtin-objects.md) | Core objects, data model, commands, events, built-in functions | Runtime reference |

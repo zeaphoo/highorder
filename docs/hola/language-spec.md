@@ -4,7 +4,8 @@
 > 表达式规范见 [expressions.md](./expressions.md)；内置对象和运行时语义见
 > [builtin-objects.md](./builtin-objects.md)。
 >
-> 形式化语法见 [grammar.ebnf](./grammar.ebnf) 和 [grammar.peg](./grammar.peg)。
+> 形式化语法见 [grammar.ebnf](./grammar.ebnf)；可执行的用例在
+> `crates/hola_parser/tests/syntax/`（`accept/` 与 `reject/`），两者必须同步。
 
 ## 1. 基本约定
 

@@ -1,0 +1,2 @@
+// expect: Unknown `&`
+Program { a: {{ 1 & 2 }} }

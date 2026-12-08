@@ -1,6 +1,4 @@
 use crate::position::{BytePos, Span};
-use std::iter::Peekable;
-use std::str::Chars;
 
 #[derive(Debug, PartialEq, Clone)]
 pub struct Token {
@@ -69,14 +67,19 @@ enum TokenizerState {
     InExpression,
 }
 
-pub struct Tokenizer<'a> {
-    source: &'a str,
-    chars: Peekable<Chars<'a>>,
+pub struct Tokenizer {
+    /// The source as characters, with a cursor.
+    ///
+    /// Characters rather than a `Peekable<Chars>`, because reading a number
+    /// needs to look one past the current character to tell `1.5` from `1.`
+    /// and `1..2`, and a peekable iterator cannot look that far.
+    chars: Vec<char>,
+    cursor: usize,
     state: TokenizerState,
     current_pos: BytePos,
 }
 
-impl<'a> Iterator for Tokenizer<'a> {
+impl Iterator for Tokenizer {
     type Item = Token;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -87,18 +90,19 @@ impl<'a> Iterator for Tokenizer<'a> {
     }
 }
 
-impl<'a> Tokenizer<'a> {
-    pub fn new(source: &'a str) -> Self {
+impl Tokenizer {
+    pub fn new(source: &str) -> Self {
         Tokenizer {
-            source,
-            chars: source.chars().peekable(),
+            chars: source.chars().collect(),
+            cursor: 0,
             state: TokenizerState::Default,
             current_pos: BytePos(0),
         }
     }
 
     fn advance_char(&mut self) -> Option<char> {
-        if let Some(ch) = self.chars.next() {
+        if let Some(&ch) = self.chars.get(self.cursor) {
+            self.cursor += 1;
             self.current_pos = self.current_pos.shift(ch);
             Some(ch)
         } else {
@@ -106,8 +110,13 @@ impl<'a> Tokenizer<'a> {
         }
     }
 
-    fn peek_char(&mut self) -> Option<&char> {
-        self.chars.peek()
+    fn peek_char(&self) -> Option<&char> {
+        self.chars.get(self.cursor)
+    }
+
+    /// The character `offset` positions after the cursor.
+    fn peek_char_at(&self, offset: usize) -> Option<&char> {
+        self.chars.get(self.cursor + offset)
     }
 
     fn make_token(&self, kind: TokenKind, value: String, start_pos: BytePos) -> Token {
@@ -150,6 +159,10 @@ impl<'a> Tokenizer<'a> {
                     }
                 }
             }
+            // Only a sign before a number, never an operator: the document
+            // layer has no arithmetic, and `parse_value` rejects anything else
+            // after it.
+            '-' => Some(self.make_token(TokenKind::Minus, "-".to_string(), start_pos)),
             '#' => self.read_color(start_pos),
             '"' | '\'' => self.read_string(ch, start_pos),
             c if c.is_ascii_alphabetic() || c == '_' => self.read_identifier(c, start_pos),
@@ -274,7 +287,14 @@ impl<'a> Tokenizer<'a> {
             }
             value.push(self.advance_char().unwrap());
         }
-        Some(self.make_token(TokenKind::Unknown, value, start_pos))
+
+        // Ran out of input before the closing quote: the whole run is what the
+        // parser will report, so it keeps the opening quote and everything
+        // after it.
+        let mut raw = String::from(quote);
+        raw.push_str(&value);
+
+        Some(self.make_token(TokenKind::Unknown, raw, start_pos))
     }
 
     fn read_identifier(&mut self, first: char, start_pos: BytePos) -> Option<Token> {
@@ -308,18 +328,53 @@ impl<'a> Tokenizer<'a> {
     fn read_number(&mut self, first: char, start_pos: BytePos) -> Option<Token> {
         let mut value = String::new();
         value.push(first);
-        while let Some(&c) = self.peek_char() {
-            if c.is_ascii_digit() || c == '.' || c == '_' {
-                if c != '_' {
-                    value.push(self.advance_char().unwrap());
+        self.take_digits(&mut value);
+
+        // A fraction only when the dot is followed by a digit. `1.` and `1..2`
+        // therefore end the number at the dot, instead of building `1.` /
+        // `1..2` and failing to parse them as a float further down.
+        if self.peek_char() == Some(&'.')
+            && self.peek_char_at(1).is_some_and(|c| c.is_ascii_digit())
+        {
+            value.push(self.advance_char().unwrap());
+            self.take_digits(&mut value);
+        }
+
+        // A number glued to anything else (`1e3`, `0x10`, `1abc`) is not a
+        // number we understand. Reporting it as one token is what makes it an
+        // error: reading just the `1` would run the expression with a silently
+        // wrong value.
+        if self
+            .peek_char()
+            .is_some_and(|c| c.is_alphanumeric() || *c == '_')
+        {
+            let mut raw = value;
+
+            while let Some(&c) = self.peek_char() {
+                if c.is_alphanumeric() || c == '_' || c == '.' {
+                    raw.push(self.advance_char().unwrap());
                 } else {
-                    self.advance_char(); // consume '_'
+                    break;
                 }
+            }
+
+            return Some(self.make_token(TokenKind::Unknown, raw, start_pos));
+        }
+
+        Some(self.make_token(TokenKind::NumberLiteral, value, start_pos))
+    }
+
+    /// Consume digits, dropping the `_` separators.
+    fn take_digits(&mut self, value: &mut String) {
+        while let Some(&c) = self.peek_char() {
+            if c == '_' {
+                self.advance_char();
+            } else if c.is_ascii_digit() {
+                value.push(self.advance_char().unwrap());
             } else {
                 break;
             }
         }
-        Some(self.make_token(TokenKind::NumberLiteral, value, start_pos))
     }
 
     fn read_comment(&mut self, start_pos: BytePos) -> Option<Token> {

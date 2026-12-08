@@ -1,0 +1,13 @@
+// Lists: empty, single line, multi line, holes, trailing comma.
+Program {
+    empty: []
+    flat: [1, 2, 3]
+    holes: [, 1, , 2]
+    trailing: [1, 2, 3,]
+    spread: [
+        1
+        2
+        3
+    ]
+    nested: [[1], [2, [3]]]
+}

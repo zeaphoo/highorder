@@ -1,0 +1,11 @@
+// The document layer: named objects, anonymous objects, properties, children.
+// An object name is a type name, so it starts with an upper-case letter
+// (`grammar.ebnf` §1); a lower-case word is a property, which needs a `:`.
+Program {
+    name: "objects"
+    empty: { }
+    anonymous: {}
+    "quoted key": 1
+    Child { }
+    Deep { Inner { value: 1 } }
+}

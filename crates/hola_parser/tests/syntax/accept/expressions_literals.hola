@@ -1,0 +1,8 @@
+// Literals and containers inside an expression block.
+Program {
+    list: {{ [] }}
+    list_values: {{ [1, "two", true, null] }}
+    nested: {{ [[1], [2]] }}
+    grouping_of_list: {{ ([1]) }}
+    string_concat: {{ "a" + 'b' }}
+}

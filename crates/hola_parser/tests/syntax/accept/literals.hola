@@ -1,0 +1,17 @@
+// Every literal the lexer knows.
+Program {
+    str: "double"
+    quoted: 'single'
+    escapes: "tab\there\nnewline \\ \"quote\""
+    int: 42
+    negative: -7
+    separated: 1_000_000
+    float: 3.5
+    yes: true
+    no: false
+    nothing: null
+    color3: #F0A
+    color4: #F0A8
+    color6: #FF00AA
+    color8: #FF00AA80
+}

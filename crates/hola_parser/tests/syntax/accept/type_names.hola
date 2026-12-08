@@ -1,0 +1,3 @@
+// A type name may be a dotted path.
+System.String { value: "x" }
+System.Collections.Generic.List { count: 0 }

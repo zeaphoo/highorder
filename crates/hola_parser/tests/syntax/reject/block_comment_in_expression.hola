@@ -1,0 +1,3 @@
+// expect: Star
+// A block comment is only recognised outside `{{ ... }}`.
+Program { a: {{ 1 /* two */ }} }

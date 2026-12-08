@@ -16,12 +16,8 @@ jobs:
         with:
           components: rustfmt
       - uses: Swatinem/rust-cache@v2
-      # Only the crates that are formatted today: `hola_parser` and
-      # `highorder_core` predate rustfmt and still carry pre-existing diffs,
-      # so a workspace-wide check would fail on code this change never touched.
-      - run: >
-          cargo fmt -p hola_core -p hola_bytecode -p hola_vm
-          -p hola_compiler -p hola_system -- --check
+      # Every crate is formatted now, so the check is the whole workspace.
+      - run: cargo fmt --all -- --check
       - run: cargo test --workspace
 
   miri:

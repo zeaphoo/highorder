@@ -21,7 +21,6 @@ enum Precedence {
     Power,       // ** (right associative)
     Call,        // . ()
     Index,       // []
-    Primary,
 }
 
 // The main function to parse an expression.
@@ -83,19 +82,27 @@ impl<'a> ExpressionParser<'a> {
         let token = self.advance();
         match token.kind {
             TokenKind::NumberLiteral => {
-                let num = if token.value.contains('.') {
-                    LiteralKind::Number(crate::ast::NumberValue::Float(
-                        token.value.parse().unwrap(),
-                    ))
+                // The tokenizer only produces well-formed numbers, so this is
+                // the second half of the same rule: a literal which does not fit
+                // is an error, never a silently different value (an integer too
+                // large for `i64` used to become a float).
+                let number = if token.value.contains('.') {
+                    token
+                        .value
+                        .parse::<f64>()
+                        .map(crate::ast::NumberValue::Float)
+                        .map_err(|_| format!("invalid number literal `{}`", token.value))?
                 } else {
-                    match token.value.parse::<i64>() {
-                        Ok(iv) => LiteralKind::Number(crate::ast::NumberValue::Int(iv)),
-                        Err(_) => LiteralKind::Number(crate::ast::NumberValue::Float(
-                            token.value.parse().unwrap(),
-                        )),
-                    }
+                    token
+                        .value
+                        .parse::<i64>()
+                        .map(crate::ast::NumberValue::Int)
+                        .map_err(|_| {
+                            format!("integer literal `{}` does not fit in 64 bits", token.value)
+                        })?
                 };
-                Ok(Expr::Literal(num))
+
+                Ok(Expr::Literal(LiteralKind::Number(number)))
             }
             TokenKind::StringLiteral => Ok(Expr::Literal(LiteralKind::String(token.value.clone()))),
             TokenKind::ColorLiteral => Ok(Expr::Literal(LiteralKind::Color(token.value.clone()))),
@@ -122,10 +129,7 @@ impl<'a> ExpressionParser<'a> {
                 self.cursor -= 1; // Step back to re-process the bracket
                 self.parse_list()
             }
-            _ => Err(format!(
-                "Unexpected token for prefix expression: {:?}",
-                token.kind
-            )),
+            _ => Err(describe_unexpected(token, "in an expression")),
         }
     }
 
@@ -216,6 +220,19 @@ impl<'a> ExpressionParser<'a> {
         &self.tokens[self.cursor]
     }
 
+    /// Advance, or report `message` when the expression ended.
+    ///
+    /// `advance` indexes the token slice directly, so anything which consumes a
+    /// token without peeking first has to go through this — `{{ 1. }}` ends
+    /// right after the dot.
+    fn expect_token(&mut self, message: &str) -> Result<&'a Token, String> {
+        if self.cursor >= self.tokens.len() {
+            return Err(message.to_string());
+        }
+
+        Ok(self.advance())
+    }
+
     fn consume(&mut self, kind: TokenKind, message: &str) -> Result<(), String> {
         if self.peek().kind == kind {
             self.advance();
@@ -257,11 +274,11 @@ impl<'a> ExpressionParser<'a> {
 
     fn parse_get_expression(&mut self, left: Expr) -> Result<Expr, String> {
         self.advance(); // Consume dot
-        let token = self.advance();
+        let token = self.expect_token("Expect property name after '.'.")?;
         if token.kind == TokenKind::Identifier {
             Ok(Expr::Get(Box::new(left), token.value.clone()))
         } else {
-            Err("Expect property name after '.'.".to_string())
+            Err(describe_unexpected(token, "after '.'"))
         }
     }
 
@@ -336,11 +353,11 @@ impl<'a> ExpressionParser<'a> {
     /// `base?.field`, the checked form of `.`.
     fn parse_optional_get(&mut self, left: Expr) -> Result<Expr, String> {
         self.advance(); // consume '?.'
-        let token = self.advance();
+        let token = self.expect_token("Expect property name after '?.'.")?;
         if token.kind == TokenKind::Identifier {
             Ok(Expr::OptionalGet(Box::new(left), token.value.clone()))
         } else {
-            Err("Expect property name after '?.'.".to_string())
+            Err(describe_unexpected(token, "after '?.'"))
         }
     }
 
@@ -380,5 +397,20 @@ impl<'a> ExpressionParser<'a> {
         Ok(Some(Box::new(
             self.parse_precedence(Precedence::Assignment)?,
         )))
+    }
+}
+
+/// A message which quotes the token, so a lexer accident is visible.
+///
+/// `Unknown` carries the text the tokenizer refused (`1e3`, `0x10`, an
+/// unterminated string), and a bare `Unknown` in a message would hide it.
+fn describe_unexpected(token: &Token, where_: &str) -> String {
+    if token.value.is_empty() {
+        format!("Unexpected token {:?} {where_}.", token.kind)
+    } else {
+        format!(
+            "Unexpected token {:?} `{}` {where_}.",
+            token.kind, token.value
+        )
     }
 }

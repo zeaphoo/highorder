@@ -1,0 +1,2 @@
+// expect: `0x10`
+Program { a: {{ 0x10 }} }

@@ -14,7 +14,7 @@ Hola（HighOrder Language）是 HighOrder 平台的声明式应用描述语言�
 | [language-spec.md](./language-spec.md) | 词法、对象、属性、列表、字面量、`{{ }}` 表达式 | 已实现语法 |
 | [design.md](./design.md) | 文档层/运行时边界、表达式、流程与系统对象约定 | 设计约定 |
 | [expressions.md](./expressions.md) | 表达式入口、语法、优先级、语义、兼容规则 | 规范草案 |
-| [grammar.ebnf](./grammar.ebnf) / [grammar.peg](./grammar.peg) | 语法形式化描述 | 与实现同步维护 |
+| [grammar.ebnf](./grammar.ebnf) | 语法形式化描述 | 可执行用例在 `crates/hola_parser/tests/syntax/`；两者必须同改 |
 | [namespace.md](./namespace.md) | 类型名中的命名空间（`System.String`） | 语法已实现，编译转换待完善 |
 | [io-objects.md](./io-objects.md) | `Program` 入口、`ConsoleOut`/`ConsoleInput` 控制台 I/O | v0 已实现 |
 | [net-objects.md](./net-objects.md) | `Fetch`：一次等待内的并发请求、JSON 读取、TLS 信任 | 已实现（HTTP + HTTPS，系统信任库） |
@@ -37,17 +37,16 @@ Hola（HighOrder Language）是 HighOrder 平台的声明式应用描述语言�
 
 ## 编辑器
 
-语法有两个消费者，边界必须写清（目前只有这条约定，尚未成文为 spec）：
+语法只有一个权威，编辑器的目标是**不再有第二份实现**：
 
-- **语义权威**只有一个：`crates/hola_parser`（→ `hola_compiler` → `hola_bytecode`）。
+- **语义权威**：`crates/hola_parser`（→ `hola_compiler` → `hola_bytecode`）。
   程序怎么跑，由它决定。
-- **编辑器**（`packages/codemirror-hola` 的 lezer 文法、`packages/hola-compiler`
-  的 JS 实现）只服务于 CodeMirror 里的编辑体验：高亮、缩进、补全、诊断。
-  它**不产出**任何被信任的东西，允许与语义权威存在差异，但差异必须落在
-  「不改变程序运行结果」的范围内（例如是否高亮一个将来才支持的属性）。
-
-待写的 spec 要回答：编辑器侧支持到哪一层（仅高亮 / 还是也要预览与诊断）、
-文法如何与 `grammar.ebnf` 同步、JS 实现与 Rust 实现共享哪些用例。
+- **编辑器**（`packages/codemirror-hola`）：目标是把同一个解析器编成 WASM 在
+  浏览器里跑（`crates/hola_wasm`），高亮与诊断都来自它，用
+  `crates/hola_parser/tests/syntax/` 那套语料验证两边一致。
+  编辑器**不产出**任何被信任的东西 —— 程序仍然只在服务端/CLI 里跑。
+- 现状与计划见 `vm-migration.md` 与**待写的** `editor-support.md`：lezer 文法
+  目前只覆盖对象层，`{{ ... }}` 还不能高亮；`packages/hola-compiler` 已无调用者。
 
 ## 设计约定
 

@@ -1,0 +1,2 @@
+// expect: '}}'
+Program { a: {{ 1 + 2 }

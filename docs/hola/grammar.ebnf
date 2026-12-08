@@ -1,152 +1,207 @@
-(* Hola language grammar in EBNF *)
+(* Hola language grammar, in EBNF. *)
 
-(* ---------- 1. Syntax level ---------- *)
+(* =====================================================================
+   This file describes what crates/hola_parser accepts today. It is the
+   human-readable half of one spec; the executable half is
+   crates/hola_parser/tests/syntax/ (accept/ and reject/), and every rule
+   below has a case there.
 
-holaFile        = { lineBreak } ,
+   Rule for changing syntax: the parser, a section here, and a corpus file
+   change in the same commit. A grammar that cannot fail a build is a
+   grammar that will drift — this one did, for three syntax generations.
+
+   Notation: { x } is zero or more, [ x ] is optional, x | y is a choice.
+   Strings are literal characters. This is a description, not an input to a
+   generator; it is deliberately loose about whitespace and written to be
+   read next to the parser.
+   ===================================================================== *)
+
+(* ---------- 1. Document layer ---------- *)
+
+holaFile        = { lineBreak | comment } ,
                   object ,
-                  { { lineBreak } , object } ,
-                  { lineBreak } ;
+                  { { lineBreak | comment } , object } ,
+                  { lineBreak | comment } ;
 
+(* An object name is a type name, so it begins with an upper-case letter.
+   A lower-case word starts a property instead. A dotted name is one object
+   named `System.String`, not a nested one. *)
 object          = [ typeName ] , lBrace , [ objectBody ] , rBrace ;
 
-(* TypeName supports namespace with dot-separated parts:
-   - Single identifier: String
-   - Two parts: System.String
-   - Multiple parts: System.Collections.Generic.List *)
 typeName        = upperIdent , { dot , upperIdent } ;
 
 objectBody      = item , { separator , item } , [ separator ] ;
 
-item            = property | subObject ;
-
-subObject       = object ;
+item            = property | object ;
 
 property        = propertyKey , colon , value ;
 
 propertyKey     = propertyName | stringLiteral ;
 
-value           = nullLiteral
-                | boolLiteral
-                | numberLiteral
+value           = sign , numberLiteral
                 | stringLiteral
+                | nullLiteral
+                | boolLiteral
+                | colorLiteral
                 | list
                 | object
                 | expressionBlock ;
 
+(* A sign, when present, must be followed by a number literal: the document
+   layer has no arithmetic, so `-1` is a value and `- 1` / `-(1 + 2)` are
+   not. Anything else needs an expression block. *)
+sign            = [ minus ] ;
+
 list            = lBracket , [ listElements ] , rBracket ;
 
-listElements    = [ value ] ,
-                  { separator , [ value ] } ;
+(* A missing element — a leading, trailing or doubled separator — is `null`,
+   so `[, 1]` is a two-item list. *)
+listElements    = [ value ] , { separator , [ value ] } ;
 
 separator       = comma | lineBreak ;
 
+(* An expression block is a single line: there is no newline token in
+   expression mode, so a line break inside one is an error rather than
+   whitespace. Block comments are also only recognised outside it. *)
 expressionBlock = lBraceLBrace , expression , rBraceRBrace ;
 
 
-(* ---------- 1.1 Expression grammar ---------- *)
-(* NOTE: this is the legacy/current subset. The canonical target expression
-   grammar is defined in expressions.md. *)
+(* ---------- 2. Expressions ---------- *)
+(* Precedence, loosest first. Each level parses the one below it and then
+   loops on its own operator, so `1 + 2 * 3` is `1 + (2 * 3)`.
+   See also expressions.md, which gives the meaning rather than the shape. *)
 
-expression              = logicalOrExpression ;
+(* `a ? b : c` and `a ?? b`, both introduced by `?`. *)
+expression          = conditionalExpression ;
 
-logicalOrExpression     = logicalAndExpression ,
-                          { orOperator , logicalAndExpression } ;
+conditionalExpression = coalesceExpression ,
+                        [ questionMark , expression , colon , expression ] ;
 
-orOperator              = orOr ;           (* || *)
+coalesceExpression  = orExpression ,
+                      { questionMark , questionMark , orExpression } ;
 
-logicalAndExpression    = equalityExpression ,
-                          { andOperator , equalityExpression } ;
+orExpression        = andExpression , { orOr , andExpression } ;
 
-andOperator             = andAnd ;         (* && *)
+andExpression       = inExpression , { andAnd , inExpression } ;
 
-equalityExpression      = relationalExpression ,
-                          { equalityOperator , relationalExpression } ;
+(* `in` binds looser than `==`, so `a in b == c` is `a in (b == c)`. *)
+inExpression        = equalityExpression , { inKeyword , equalityExpression } ;
 
-equalityOperator        = equalEqual       (* == *)
-                        | bangEqual ;      (* != *)
+equalityExpression  = comparisonExpression ,
+                      { ( equalEqual | bangEqual ) , comparisonExpression } ;
 
-relationalExpression    = additiveExpression ,
-                          { relationalOperator , additiveExpression } ;
+comparisonExpression = additiveExpression ,
+                       { ( less | lessEqual | greater | greaterEqual ) ,
+                         additiveExpression } ;
 
-relationalOperator      = less             (* < *)
-                        | lessEqual        (* <= *)
-                        | greater          (* > *)
-                        | greaterEqual     (* >= *)
-                        | inKeyword ;      (* in *)
-
-additiveExpression      = multiplicativeExpression ,
-                          { additiveOperator , multiplicativeExpression } ;
-
-additiveOperator        = plus             (* + *)
-                        | minus ;          (* - *)
+additiveExpression  = multiplicativeExpression ,
+                      { ( plus | minus ) , multiplicativeExpression } ;
 
 multiplicativeExpression = unaryExpression ,
-                           { multiplicativeOperator , unaryExpression } ;
+                           { ( star | slash | percent ) , unaryExpression } ;
 
-multiplicativeOperator  = star             (* * *)
-                        | slash ;          (* / *)
+(* A unary operator binds looser than `**`, so `-2 ** 2` is `-(2 ** 2)`. *)
+unaryExpression     = ( bang | minus ) , unaryExpression
+                    | powerExpression ;
 
-unaryExpression         = unaryOperator , unaryExpression
-                        | postfixExpression ;
+(* `**` is right associative: its right-hand side is parsed at the unary
+   level, so `2 ** 3 ** 2` is `2 ** (3 ** 2)`. *)
+powerExpression     = postfixExpression , [ starStar , unaryExpression ] ;
 
-unaryOperator           = bang             (* ! *)
-                        | minus ;          (* - *)
+postfixExpression   = primaryExpression , { postfix } ;
 
-postfixExpression       = memberExpression ;
+postfix             = dot , ident                       (* obj.name *)
+                    | questionDot , ident               (* obj?.name *)
+                    | lParen , [ argumentList ] , rParen (* f(...) *)
+                    | lBracket , expression , rBracket  (* list[i] *)
+                    | slice ;
 
-memberExpression        = primaryExpression ,
-                          { memberSuffix } ;
+(* Either bound may be left out. `[a:b]`, `[a:]`, `[:b]` and `[:]` are all
+   slices; a plain `[i]` is an index, see `postfix` above. *)
+slice               = lBracket , [ expression ] , colon , [ expression ] ,
+                      rBracket ;
 
-memberSuffix            = dot , identifier                     (* obj.prop *)
-                        | lParen , [ argumentList ] , rParen   (* call(...) *)
-                        | lBracket , expression , rBracket ;   (* list[index] or obj[propExpr] *)
+primaryExpression   = literal
+                    | ident
+                    | lParen , expression , rParen
+                    | listLiteral ;
 
-primaryExpression       = literal
-                        | identifier
-                        | lParen , expression , rParen
-                        | listLiteral ;
+literal             = stringLiteral
+                    | numberLiteral
+                    | boolLiteral
+                    | nullLiteral
+                    | colorLiteral ;
 
-literal                 = stringLiteral
-                        | numberLiteral
-                        | boolLiteral
-                        | nullLiteral
-                        | colorLiteral ;
+listLiteral         = lBracket , [ expressionList ] , rBracket ;
 
-listLiteral             = lBracket , [ expressionList ] , rBracket ;
+expressionList      = expression , { comma , expression } ;
 
-expressionList          = expression , { comma , expression } ;
+argumentList        = expression , { comma , expression } ;
 
-argumentList            = expression , { comma , expression } ;
+(* A call target is a name or a dotted name (`len`, `fn.len`); the compiler
+   hashes it and the runtime decides whether anything answers. *)
 
 
-(* ---------- 2. Lexical level (tokens) ---------- *)
+(* ---------- 3. Lexical level ---------- *)
 
 letter          = "A".."Z" | "a".."z" | "_" ;
 
 digit           = "0".."9" ;
 
-identifier      = letter , { letter | digit } ;
+ident           = letter , { letter | digit } ;
 
 upperIdent      = ("A".."Z" | "_") , { letter | digit } ;
 
 lowerIdent      = "a".."z" , { letter | digit } ;
 
-propertyName    = lowerIdent - ("true" | "false" | "null") ;
+(* A lower-case word in document position is a property key, except for the
+   three keywords. `in` is a keyword only inside an expression, so a property
+   may still be called `in`. *)
+propertyName    = lowerIdent - ( "true" | "false" | "null" | "in" ) ;
 
 nullLiteral     = "null" ;
 
 boolLiteral     = "true" | "false" ;
 
+(* No exponent and no hexadecimal: `1e3` and `0x10` are errors rather than
+   silently becoming `1` and `0`. A number glued to letters is one rejected
+   token. `_` is a separator and is dropped. A fraction needs at least one
+   digit after the dot, so `1.` ends the number at the dot. *)
 numberLiteral   = digit , { digit | "_" } ,
                   [ "." , digit , { digit | "_" } ] ;
 
-stringLiteral   = '"' , { stringChar } , '"'
-                | "'" , { stringChar } , "'" ;
+stringLiteral   = '"' , { stringChar - '"' } , '"'
+                | "'" , { stringChar - "'" } , "'" ;
 
-stringChar      = ( anyChar - lineBreak - '"' - "'" )
-                | escapeSequence ;
+(* An unknown escape is the character itself (`\q` is `q`). An unterminated
+   string is a rejected token, not a string. *)
+escapeSequence  = "\\" , ( "n" | "r" | "t" | "v" | "b" | "f" | "a"
+                         | "\\" | '"' | "'" | anyChar ) ;
 
-escapeSequence  = '\\' , ( "n" | "r" | "t" | "v" | "b" | "f" | "a" | anyChar ) ;
+(* 3, 4, 6 or 8 hexadecimal digits; any other length is a rejected token. *)
+colorLiteral    = "#" , hexDigit , hexDigit , hexDigit ,
+                  [ hexDigit ,
+                    [ hexDigit ,
+                      [ hexDigit ,
+                        [ hexDigit , [ hexDigit , [ hexDigit , [ hexDigit ] ] ] ] ] ] ] ] ;
+
+hexDigit        = "0".."9" | "A".."F" | "a".."f" ;
+
+(* `//` to the end of the line, and `/* ... */` — the block form only outside
+   an expression block, where `/` is always division. *)
+comment         = lineComment | blockComment ;
+
+lineComment     = "//" , { anyChar - lineBreak } ;
+
+blockComment    = "/*" , { anyChar - "*/" } , "*/" ;
+
+(* A line break is a token: it separates items and ends a comment. Blanks are
+   skipped and never reach the parser. *)
+lineBreak       = "\n" ;
+
+whiteSpace      = " " | "\t" | "\r" ;
+
+anyChar         = ? any single Unicode character ? ;
 
 lBrace          = "{" ;
 
@@ -160,11 +215,19 @@ lBracket        = "[" ;
 
 rBracket        = "]" ;
 
+lParen          = "(" ;
+
+rParen          = ")" ;
+
 colon           = ":" ;
 
 comma           = "," ;
 
-semicolon       = ";" ;
+dot             = "." ;
+
+questionMark    = "?" ;
+
+questionDot     = "?." ;
 
 plus            = "+" ;
 
@@ -172,17 +235,13 @@ minus           = "-" ;
 
 star            = "*" ;
 
+starStar        = "**" ;
+
 slash           = "/" ;
 
+percent         = "%" ;
+
 bang            = "!" ;
-
-equal           = "=" ;
-
-lParen          = "(" ;
-
-rParen          = ")" ;
-
-dot             = "." ;
 
 equalEqual      = "==" ;
 
@@ -201,38 +260,3 @@ andAnd          = "&&" ;
 orOr            = "||" ;
 
 inKeyword       = "in" ;
-
-lineBreak       = "\n" ;
-
-whiteSpace      = " " | "\t" | "\r" ;
-
-(* whiteSpace is ignored by the tokenizer and does not appear as a token. *)
-
-
-(* ---------- 3. Comment token (lexical; parser currently does not skip it) ---------- *)
-
-(* Note: blockComment (/* */) is only supported in default mode, NOT inside expression blocks {{ ... }}. *)
-
-comment         = lineComment | blockComment ;
-
-lineComment     = "/" , "/" , { notLineBreak } ;
-
-blockComment    = "/" , "*" , { blockCommentChar } , "*" , "/" ;
-
-blockCommentChar = ? any single Unicode character, with the restriction that the sequence "*/" terminates the block comment ? ;
-
-notLineBreak    = anyChar - lineBreak ;
-
-anyChar         = ? any single Unicode character ? ;
-
-(* Color literal: '#' followed by 3/4/6/8 hexadecimal digits,
-   matching the Rust tokenizer's read_color implementation. *)
-
-hexDigit        = "0".."9" | "A".."F" | "a".."f" ;
-
-colorLiteral    = "#" , (
-                      hexDigit , hexDigit , hexDigit
-                    | hexDigit , hexDigit , hexDigit , hexDigit
-                    | hexDigit , hexDigit , hexDigit , hexDigit , hexDigit , hexDigit
-                    | hexDigit , hexDigit , hexDigit , hexDigit , hexDigit , hexDigit , hexDigit , hexDigit
-                  ) ;

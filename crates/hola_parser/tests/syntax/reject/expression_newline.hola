@@ -1,0 +1,7 @@
+// expect: Unknown
+// An expression block is single-line: the tokenizer has no
+// newline token in expression mode.
+Program {
+    a: {{ 1 +
+        2 }}
+}

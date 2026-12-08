@@ -1,0 +1,11 @@
+// An expression may be any value position, including a list item and a child
+// object's property.
+Program {
+    locals: {
+        list: [1, {{ 1 + 1 }}, [{{ 2 * 2 }}]]
+        calc: {{ 3 ** 2 }}
+    }
+    Child {
+        value: {{ locals.calc }}
+    }
+}

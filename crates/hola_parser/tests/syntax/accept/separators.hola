@@ -1,0 +1,6 @@
+// Either a comma or a line break separates items, and a trailing one is fine.
+Program { a: 1, b: 2, }
+Program {
+    a: 1
+    b: 2,
+}

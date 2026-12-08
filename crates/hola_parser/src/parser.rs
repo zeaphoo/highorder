@@ -1,15 +1,15 @@
-use crate::ast::{AstRoot, LiteralKind, ObjectNode, PropertyValue};
+use crate::ast::{AstRoot, LiteralKind, NumberValue, ObjectNode, PropertyValue};
 use crate::expression_parser;
 use crate::tokenizer::{Token, TokenKind, Tokenizer};
 use std::collections::HashMap;
 use std::iter::Peekable;
 
-pub struct Parser<'a> {
-    tokens: Peekable<Tokenizer<'a>>,
+pub struct Parser {
+    tokens: Peekable<Tokenizer>,
 }
 
-impl<'a> Parser<'a> {
-    pub fn new(source: &'a str) -> Self {
+impl Parser {
+    pub fn new(source: &str) -> Self {
         Parser {
             tokens: Tokenizer::new(source).peekable(),
         }
@@ -78,7 +78,7 @@ impl<'a> Parser<'a> {
                     let child = self.parse_object()?;
                     children.push(child);
                 }
-                _ => return Err(format!("Unexpected token in object: {:?}", token.kind)),
+                _ => return Err(describe_unexpected(token, "in an object")),
             }
             self.consume_separators();
         }
@@ -107,6 +107,39 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_value(&mut self) -> Result<PropertyValue, String> {
+        // A negative number is a value, not arithmetic: `offset: -1` should not
+        // need an expression block. Only a number may follow the sign, so this
+        // stays a literal rather than the start of an expression.
+        if self.peek_if(TokenKind::Minus).is_some() {
+            self.tokens.next();
+
+            let number = self
+                .tokens
+                .next()
+                .ok_or("Expect a number after '-' in a value.")?;
+
+            if number.kind != TokenKind::NumberLiteral {
+                return Err(describe_unexpected(&number, "after '-' in a value"));
+            }
+
+            let negated = format!("-{}", number.value);
+
+            let number =
+                if number.value.contains('.') {
+                    NumberValue::Float(
+                        negated
+                            .parse()
+                            .map_err(|_| format!("invalid number literal `{negated}`"))?,
+                    )
+                } else {
+                    NumberValue::Int(negated.parse().map_err(|_| {
+                        format!("integer literal `{negated}` does not fit in 64 bits")
+                    })?)
+                };
+
+            return Ok(PropertyValue::Literal(LiteralKind::Number(number)));
+        }
+
         let token = self
             .tokens
             .peek()
@@ -158,7 +191,7 @@ impl<'a> Parser<'a> {
                 Ok(PropertyValue::Object(self.parse_object()?))
             }
             TokenKind::LBraceLBrace => self.parse_expression_block(),
-            _ => Err(format!("Unexpected token for a value: {:?}", token.kind)),
+            _ => Err(describe_unexpected(token, "as a value")),
         }
     }
 
@@ -221,6 +254,15 @@ impl<'a> Parser<'a> {
             if token.kind == TokenKind::RBraceRBrace {
                 break;
             }
+
+            // A token the lexer refused is reported here rather than as a
+            // missing `}}`: an unterminated string swallows the rest of the
+            // line, `}}` included, and "expect `}}`" would point at the wrong
+            // thing.
+            if token.kind == TokenKind::Unknown {
+                return Err(describe_unexpected(token, "in an expression"));
+            }
+
             expr_tokens.push(self.tokens.next().unwrap());
         }
 
@@ -257,16 +299,6 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn consume_linebreaks(&mut self) {
-        while let Some(token) = self.tokens.peek() {
-            if token.kind == TokenKind::LineBreak {
-                self.tokens.next();
-            } else {
-                break;
-            }
-        }
-    }
-
     fn consume_separators(&mut self) {
         while let Some(token) = self.tokens.peek() {
             if token.kind == TokenKind::LineBreak
@@ -278,5 +310,21 @@ impl<'a> Parser<'a> {
                 break;
             }
         }
+    }
+}
+
+/// A message which quotes the token, so a lexer accident is visible.
+///
+/// The same helper as the expression parser's: `Unknown` carries the text the
+/// tokenizer refused (`1e3`, `0x10`, an unterminated string), and a message
+/// without it would hide what the program actually said.
+fn describe_unexpected(token: &Token, where_: &str) -> String {
+    if token.value.is_empty() {
+        format!("Unexpected token {:?} {where_}.", token.kind)
+    } else {
+        format!(
+            "Unexpected token {:?} `{}` {where_}.",
+            token.kind, token.value
+        )
     }
 }
