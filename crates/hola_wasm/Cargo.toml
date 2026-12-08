@@ -1,0 +1,18 @@
+[package]
+name = "hola_wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The Hola parser, compiled to WebAssembly for the editor"
+
+# `cdylib` for the browser, `rlib` so the tree builder can be tested natively.
+# The logic lives in plain Rust and is covered by `cargo test`; the `extern "C"`
+# functions at the bottom are the only part that needs a browser.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Deliberately the only dependency. The ABI is three `extern "C"` functions over
+# a `u32` blob rather than `wasm-bindgen`, so this needs no tooling beyond
+# `cargo build --target wasm32-unknown-unknown` and adds no crate to the parser.
+hola_parser = { path = "../hola_parser" }
