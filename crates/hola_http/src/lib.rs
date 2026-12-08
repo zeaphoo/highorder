@@ -16,6 +16,7 @@
 
 mod client;
 mod fetch;
+pub mod json;
 
 pub use client::{ClientError, HttpClient, RequestSpec, Response};
 pub use fetch::{install, install_with, DEFAULT_TIMEOUT, FETCH};

@@ -23,7 +23,9 @@ const SLOW: Duration = Duration::from_millis(120);
 async fn serve() -> SocketAddr {
     let app = Router::new()
         .route("/slow/{name}", get(slow))
-        .route("/status/{code}", get(status));
+        .route("/status/{code}", get(status))
+        .route("/json", get(json))
+        .route("/not-json", get(not_json));
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -42,6 +44,14 @@ async fn slow(Path(name): Path<String>) -> String {
 
 async fn status(Path(code): Path<u16>) -> (StatusCode, String) {
     (StatusCode::from_u16(code).unwrap(), format!("status {code}"))
+}
+
+async fn json() -> &'static str {
+    r#"{"user":{"name":"ada"},"ids":[1,2,3],"ok":true,"missing":null}"#
+}
+
+async fn not_json() -> &'static str {
+    "<html>not json</html>"
 }
 
 /// Run a program and return what it printed.
@@ -181,14 +191,18 @@ async fn one_unreachable_source_does_not_fail_the_others() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn https_is_reported_rather_than_quietly_failing() {
+async fn https_is_attempted_rather_than_reported_as_unsupported() {
+    // Nothing listens on port 1, so the answer has to be the connection rather
+    // than "https is unsupported" — which is what proves the TLS path is wired.
+    // A full handshake needs a server with a trusted certificate, which the
+    // client unit tests and a manual check cover.
     let source = r#"Program {
         Fetch {
             into: "fetched"
             sources: [
                 {
                     name: "web"
-                    url: "https://example.com/"
+                    url: "https://127.0.0.1:1/"
                 }
             ]
         }
@@ -200,5 +214,111 @@ async fn https_is_reported_rather_than_quietly_failing() {
 
     let output = run(source).await;
 
-    assert!(output.contains("HTTPS"), "output: {output:?}");
+    assert!(output.contains("request failed"), "output: {output:?}");
+    assert!(!output.contains("unsupported"), "output: {output:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_body_read_as_json_is_an_ordinary_value() {
+    let addr = serve().await;
+
+    let source = format!(
+        r#"Program {{
+            Fetch {{
+                into: "fetched"
+                sources: [
+                    {{
+                        name: "doc"
+                        url: "http://{addr}/json"
+                        as: "json"
+                    }}
+                ]
+            }}
+            ConsoleOut {{
+                text: {{{{ locals.fetched.doc.body.user.name }}}}
+                end: "|"
+            }}
+            ConsoleOut {{
+                text: {{{{ locals.fetched.doc.body.ids[1] }}}}
+                end: "|"
+            }}
+            ConsoleOut {{
+                text: {{{{ locals.fetched.doc.body.ok }}}}
+                end: "|"
+            }}
+            ConsoleOut {{
+                text: {{{{ locals.fetched.doc.body.missing }}}}
+            }}
+        }}"#
+    );
+
+    let output = run(&source).await;
+
+    assert_eq!(output, "ada|2|true|null\n", "output: {output:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_body_which_is_not_json_keeps_its_status() {
+    let addr = serve().await;
+
+    let source = format!(
+        r#"Program {{
+            Fetch {{
+                into: "fetched"
+                sources: [
+                    {{
+                        name: "doc"
+                        url: "http://{addr}/not-json"
+                        as: "json"
+                    }}
+                ]
+            }}
+            ConsoleOut {{
+                text: {{{{ locals.fetched.doc.status }}}}
+                end: "|"
+            }}
+            ConsoleOut {{
+                text: {{{{ locals.fetched.doc.error }}}}
+            }}
+        }}"#
+    );
+
+    let output = run(&source).await;
+
+    assert!(output.starts_with("200|"), "output: {output:?}");
+    assert!(output.contains("not JSON"), "output: {output:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn as_must_be_text_or_json() {
+    let source = r#"Program {
+        Fetch {
+            into: "fetched"
+            sources: [
+                {
+                    name: "doc"
+                    url: "http://127.0.0.1:1/"
+                    as: "xml"
+                }
+            ]
+        }
+    }"#;
+
+    let compiled = compile_source(source).expect("the source should compile");
+    let program = compiled.select(None).expect("one program");
+
+    let console = Shared::new(MemoryConsole::new());
+
+    let mut context = RuntimeContext::new();
+    hola_http::install(&mut context);
+    ConsoleHost::new(console.clone()).install(&mut context);
+
+    let entry = Hash::type_hash([program.entry()]);
+    let mut vm = Vm::new(Arc::new(context), Arc::new(program.unit.clone()));
+    vm.enter(entry, []).expect("the entry exists");
+
+    let mut execution = VmExecution::new(vm);
+    let error = execution.resume().await.expect_err("`as` is checked");
+
+    assert!(error.to_string().contains("text"), "error: {error}");
 }

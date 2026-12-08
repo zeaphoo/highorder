@@ -17,7 +17,7 @@ Hola（HighOrder Language）是 HighOrder 平台的声明式应用描述语言�
 | [grammar.ebnf](./grammar.ebnf) / [grammar.peg](./grammar.peg) | 语法形式化描述 | 与实现同步维护 |
 | [namespace.md](./namespace.md) | 类型名中的命名空间（`System.String`） | 语法已实现，编译转换待完善 |
 | [io-objects.md](./io-objects.md) | `Program` 入口、`ConsoleOut`/`ConsoleInput` 控制台 I/O | v0 已实现 |
-| [net-objects.md](./net-objects.md) | `Fetch`：一次等待内的并发请求 | 已实现（HTTP；HTTPS 待定） |
+| [net-objects.md](./net-objects.md) | `Fetch`：一次等待内的并发请求、JSON 读取、TLS 信任 | 已实现（HTTP + HTTPS，系统信任库） |
 | [builtin-objects.md](./builtin-objects.md) | 核心对象、数据模型、命令、事件与内置函数 | 运行时参考 |
 | [query-objects.md](./query-objects.md) | `Query`、`Foreach`、`Match`、`Expr`、`Format` 等 | 运行时参考 |
 | [ui-objects.md](./ui-objects.md) | 界面容器、展示、输入对象与样式 | 运行时参考 |

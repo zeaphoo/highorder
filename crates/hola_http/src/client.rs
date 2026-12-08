@@ -4,9 +4,12 @@
 //! is already in the tree (through the server), so it adds no transport of its
 //! own, and it only speaks what `Fetch` needs:
 //!
-//! - plain HTTP. `https://` is reported as unsupported until a TLS layer is
-//!   wired in — see [`Fetch`](crate::fetch) for why that is a decision and not
-//!   an oversight;
+//! - HTTP and HTTPS. TLS is `rustls` with its `ring` provider, trusting the
+//!   **system** certificate store (`rustls-native-certs`): whatever the
+//!   operator installed is what the program trusts, so a private CA works
+//!   without a rebuild. A self-signed certificate is still refused — `rustls`
+//!   only accepts a chain which reaches a trust anchor, and there is
+//!   deliberately no hook for a custom verifier;
 //! - a request is one round trip: connect, send, read the whole body. A
 //!   document does not stream, and a status plus a body is what it can hold.
 
@@ -16,9 +19,17 @@ use bytes::Bytes;
 use http::{Method, Request};
 use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
+use hyper_rustls::HttpsConnector;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::client::legacy::Client as HyperClient;
 use hyper_util::rt::TokioExecutor;
+
+/// The connector: plain TCP for `http://`, rustls for `https://`.
+///
+/// The system store is the whole trust decision. Reading it can fail (a
+/// container with no CA bundle), which is why building a client is fallible;
+/// the handler reports that at call time rather than pretending HTTPS works.
+type Connector = HttpsConnector<HttpConnector>;
 
 /// Why a request produced no response.
 #[derive(Debug, Clone)]
@@ -83,24 +94,36 @@ impl RequestSpec {
 /// One connection-wide client, shared by every request an app makes.
 #[derive(Debug, Clone)]
 pub struct HttpClient {
-    inner: HyperClient<HttpConnector, Full<Bytes>>,
+    inner: HyperClient<Connector, Full<Bytes>>,
 }
 
-impl Default for HttpClient {
-    fn default() -> Self {
-        Self::new()
-    }
-}
+
 
 impl HttpClient {
     /// Construct a client.
     ///
     /// Connections are pooled by `hyper`, so one client per app is the intended
     /// shape.
-    pub fn new() -> Self {
-        Self {
-            inner: HyperClient::builder(TokioExecutor::new()).build_http(),
-        }
+    pub fn new() -> Result<Self, ClientError> {
+        let mut http = HttpConnector::new();
+        // `hyper` refuses to talk to a scheme other than the one it was built
+        // for; the connector is built for both and picks per request.
+        http.enforce_http(false);
+
+        let tls = hyper_rustls::HttpsConnectorBuilder::new()
+            .with_native_roots()
+            .map_err(|error| {
+                ClientError::new(format!(
+                    "the system certificate store could not be read: {error}"
+                ))
+            })?
+            .https_or_http()
+            .enable_http1()
+            .wrap_connector(http);
+
+        Ok(Self {
+            inner: HyperClient::builder(TokioExecutor::new()).build(tls),
+        })
     }
 
     /// Make one request, giving up after `timeout`.
@@ -109,11 +132,9 @@ impl HttpClient {
         spec: RequestSpec,
         timeout: Duration,
     ) -> Result<Response, ClientError> {
-        if !spec.url.starts_with("http://") {
-            // `hyper`'s plain connector speaks HTTP only; saying so here is
-            // better than a confusing connection error.
+        if !(spec.url.starts_with("http://") || spec.url.starts_with("https://")) {
             return Err(ClientError::new(format!(
-                "`{}` is not supported yet: only `http://` works, HTTPS needs a TLS layer",
+                "`{}` is not an http:// or https:// URL",
                 spec.url
             )));
         }
@@ -168,20 +189,35 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn https_is_reported_as_unsupported() {
-        let client = HttpClient::new();
+    async fn a_scheme_which_is_not_http_is_reported() {
+        let client = HttpClient::new().expect("the system store is readable");
 
         let error = client
-            .send(RequestSpec::get("https://example.com"), Duration::from_secs(1))
+            .send(RequestSpec::get("ftp://example.com"), Duration::from_secs(1))
             .await
-            .expect_err("no TLS layer");
+            .expect_err("ftp is not http");
 
-        assert!(error.message().contains("HTTPS"), "{error}");
+        assert!(error.message().contains("http://"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn https_is_attempted_over_tls() {
+        let client = HttpClient::new().expect("the system store is readable");
+
+        // Nothing listens on port 1: the error has to be the connection, not
+        // "https is unsupported", which is what proves the TLS path is wired.
+        let error = client
+            .send(RequestSpec::get("https://127.0.0.1:1/"), Duration::from_secs(2))
+            .await
+            .expect_err("nothing listens there");
+
+        assert!(error.message().contains("request failed"), "{error}");
+        assert!(!error.message().contains("unsupported"), "{error}");
     }
 
     #[tokio::test]
     async fn a_refused_connection_is_an_error_not_a_panic() {
-        let client = HttpClient::new();
+        let client = HttpClient::new().expect("the system store is readable");
 
         // Port 1 on loopback is not listening.
         let error = client

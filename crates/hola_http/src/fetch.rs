@@ -19,6 +19,22 @@
 //! }
 //! ```
 //!
+//! # How a body is read
+//!
+//! By default a body is text. `as: "json"` turns it into ordinary HOLA values
+//! (objects, lists, numbers, `null`) with [`crate::json::to_value`], so a
+//! document indexes it with the syntax it already has:
+//!
+//! ```hola
+//! Fetch {
+//!     into: "data"
+//!     sources: [
+//!         { name: "user" url: "http://api/me" as: "json" }
+//!     ]
+//! }
+//! ConsoleOut { text: {{ data.user.body.name }} }
+//! ```
+//!
 //! # What a failure does
 //!
 //! Nothing fails the command: one source which cannot be reached becomes a
@@ -27,12 +43,17 @@
 //! not something which blanks the page. A program which wants the opposite
 //! checks for `error` itself.
 //!
-//! # Why not `https`
+//! # The shapes a source can take
 //!
-//! `hyper`'s plain connector speaks HTTP only. Wrapping it in a TLS layer
-//! (`hyper-rustls` + a root store) is a dependency decision — which store,
-//! whether to allow private roots — that has not been made, so `https://` is
-//! reported as unsupported instead of quietly failing.
+//! | situation | the entry |
+//! |---|---|
+//! | transport failed | `{ error }` |
+//! | answered | `{ status, body }` |
+//! | answered, `as: "json"`, body is not JSON | `{ status, error }` |
+//!
+//! A non-2xx status is not a failure: `status` is part of the value, so a
+//! program decides whether `503` means "retry", "show a placeholder" or
+//! nothing at all.
 
 use std::time::Duration;
 
@@ -44,7 +65,7 @@ use hola_bytecode::shared::Shared;
 use hola_bytecode::stack::Stack;
 use hola_bytecode::value::{Object, Value};
 
-use crate::client::{HttpClient, RequestSpec};
+use crate::client::{ClientError, HttpClient, RequestSpec};
 
 /// The name the command is registered under.
 pub const FETCH: &str = "Fetch";
@@ -53,22 +74,37 @@ pub const FETCH: &str = "Fetch";
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Installs `Fetch` into a runtime context.
+///
+/// Building the client can fail — a machine with no certificate store cannot do
+/// TLS — and that failure is reported when the command is called rather than
+/// when the app is assembled: a document which never fetches should still run.
 pub fn install(context: &mut RuntimeContext) {
-    install_with(context, HttpClient::new());
+    install_client(context, HttpClient::new());
 }
 
 /// Installs `Fetch` over a client the caller owns.
 ///
 /// One client per app: `hyper` pools the connections inside it.
 pub fn install_with(context: &mut RuntimeContext, client: HttpClient) {
-    let client = Shared::new(client);
+    install_client(context, Ok(client));
+}
+
+fn install_client(context: &mut RuntimeContext, client: Result<HttpClient, ClientError>) {
+    let client = client.map(Shared::new);
 
     context.function(
         [FETCH],
         FunctionHandler::with_shared(FETCH, 1, move |stack, addr, _, out, host| {
             let request = read_request(stack, addr)?;
 
-            let client = client.borrow().map_err(VmError::from)?.clone();
+            let client = match &client {
+                Ok(client) => client.borrow().map_err(VmError::from)?.clone(),
+                Err(error) => {
+                    return Err(host_error(format!(
+                        "Fetch is unavailable on this machine: {error}"
+                    )))
+                }
+            };
 
             // The fanning out happens here, in a host future: the machine only
             // sees "a value which is not ready yet".
@@ -92,6 +128,26 @@ struct Source {
     name: String,
     spec: RequestSpec,
     timeout: Duration,
+    /// How the body is read: `None` is text, `Some(..)` is parsed.
+    reader: Reader,
+}
+
+/// How a body is turned into a value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reader {
+    Text,
+    Json,
+}
+
+impl Reader {
+    fn parse(self, body: String) -> Result<Value, String> {
+        match self {
+            Reader::Text => Ok(Value::string(body)),
+            Reader::Json => serde_json::from_str::<serde_json::Value>(&body)
+                .map(|value| crate::json::to_value(&value))
+                .map_err(|error| format!("the body is not JSON: {error}")),
+        }
+    }
 }
 
 fn read_request(stack: &Stack, addr: Address) -> Result<Request, VmError> {
@@ -195,10 +251,24 @@ fn read_source(value: &Value, index: usize, default_timeout: Duration) -> Result
         None => default_timeout,
     };
 
+    let reader = match object.get("as") {
+        None => Reader::Text,
+        Some(value) => match value.as_string().map(|as_| as_.as_str().to_owned()) {
+            Some(as_) if as_ == "text" => Reader::Text,
+            Some(as_) if as_ == "json" => Reader::Json,
+            _ => {
+                return Err(host_error(format!(
+                    "Fetch.sources[{index}].as must be \"text\" or \"json\""
+                )))
+            }
+        },
+    };
+
     Ok(Source {
         name,
         spec,
         timeout,
+        reader,
     })
 }
 
@@ -225,14 +295,14 @@ async fn fetch_all(client: HttpClient, request: Request) -> Value {
 
         set.spawn(async move {
             let result = client.send(source.spec, source.timeout).await;
-            (source.name, result)
+            (source.name, source.reader, result)
         });
     }
 
     let mut result = Object::new();
 
     while let Some(joined) = set.join_next().await {
-        let (name, response) = match joined {
+        let (name, reader, response) = match joined {
             Ok(value) => value,
             Err(error) => {
                 // A task which panicked: name it after the error, since the
@@ -246,7 +316,19 @@ async fn fetch_all(client: HttpClient, request: Request) -> Value {
             Ok(response) => {
                 let mut entry = Object::new();
                 entry.insert("status", Value::integer(i64::from(response.status)));
-                entry.insert("body", Value::string(response.body));
+
+                match reader.parse(response.body) {
+                    Ok(body) => {
+                        entry.insert("body", body);
+                    }
+                    // The request worked and the answer was not what was asked
+                    // for: the status is still worth keeping, since "200 with
+                    // HTML" and "502" call for different things.
+                    Err(error) => {
+                        entry.insert("error", Value::string(error));
+                    }
+                }
+
                 Value::object(entry)
             }
             Err(error) => {

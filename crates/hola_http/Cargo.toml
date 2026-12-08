@@ -12,6 +12,13 @@ http = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["client", "client-legacy", "http1", "tokio"] }
+# TLS: rustls with its `ring` provider, trusting the **system** store
+# (`native-tokio` → `rustls-native-certs`), so an operator's own CA works and
+# nothing is pinned to a compiled-in snapshot. Self-signed certificates are
+# still refused: `rustls` only accepts a chain which reaches a trust anchor, and
+# there is deliberately no hook for a custom verifier.
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "ring", "native-tokio", "tls12"] }
+serde_json = { workspace = true }
 tokio = { workspace = true }
 
 [dev-dependencies]
