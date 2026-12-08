@@ -186,7 +186,7 @@ fn handlers_check_their_argument_count() {
     let context = install(console.clone());
 
     let error = call(&context, "ConsoleOut", vec![]).unwrap_err();
-    assert!(error.to_string().contains("expected 1 arguments, got 0"));
+    assert!(error.to_string().contains("expected 1 argument, got 0"));
 }
 
 #[test]

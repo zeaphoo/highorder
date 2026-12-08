@@ -386,7 +386,8 @@ impl fmt::Display for VmErrorKind {
             VmErrorKind::MissingDropSet { slot } => write!(f, "missing drop set in slot {slot}"),
             VmErrorKind::MissingGlobal { slot } => write!(f, "missing global slot {slot}"),
             VmErrorKind::BadArgumentCount { expected, actual } => {
-                write!(f, "expected {expected} arguments, got {actual}")
+                let plural = if *expected == 1 { "" } else { "s" };
+                write!(f, "expected {expected} argument{plural}, got {actual}")
             }
             VmErrorKind::MissingEnvironment { hash } => {
                 write!(
@@ -506,6 +507,6 @@ mod tests {
     fn expected_type_names_the_actual_type() {
         let kind = VmErrorKind::expected("int", &Value::string("x"));
         assert!(kind.to_string().contains("expected `int`"));
-        assert!(kind.to_string().contains("String"));
+        assert!(kind.to_string().contains("string"));
     }
 }

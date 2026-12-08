@@ -329,7 +329,7 @@ mod tests {
                 &DetachedHost,
             )
             .unwrap_err();
-        assert!(error.to_string().contains("expected 1 arguments, got 2"));
+        assert!(error.to_string().contains("expected 1 argument, got 2"));
     }
 
     #[test]

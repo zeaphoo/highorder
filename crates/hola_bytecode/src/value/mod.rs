@@ -99,6 +99,32 @@ pub enum Repr {
     Any(AnyObj),
 }
 
+/// The names and hashes of the container types.
+///
+/// A container is a Rust struct behind `AnyObj`, so the default
+/// [`TypeInfo::of`] would name it after its Rust path
+/// (`hola_bytecode::value::string::String`), which is what a program's author
+/// would then see in an error. These name the types the way HOLA does.
+fn string_info() -> TypeInfo {
+    TypeInfo::new(Hash::type_hash(["string"]), "string")
+}
+
+fn list_info() -> TypeInfo {
+    TypeInfo::new(Hash::type_hash(["list"]), "list")
+}
+
+fn tuple_info() -> TypeInfo {
+    TypeInfo::new(Hash::type_hash(["tuple"]), "tuple")
+}
+
+fn object_info() -> TypeInfo {
+    TypeInfo::new(Hash::type_hash(["object"]), "object")
+}
+
+fn range_info() -> TypeInfo {
+    TypeInfo::new(Hash::type_hash(["range"]), "range")
+}
+
 /// A value.
 #[derive(Debug, Clone)]
 pub struct Value {
@@ -194,32 +220,35 @@ impl Value {
 
     /// A string.
     pub fn string(value: impl Into<String>) -> Self {
-        Self::any(AnyObj::new(value.into()))
+        Self::any(AnyObj::with_type_info(string_info(), value.into()))
     }
 
     /// A list.
     pub fn vec(values: std::vec::Vec<Value>) -> Self {
-        Self::any(AnyObj::new(Vec::from(values)))
+        Self::any(AnyObj::with_type_info(list_info(), Vec::from(values)))
     }
 
     /// A list built from an iterator.
     pub fn list(values: impl IntoIterator<Item = Value>) -> Self {
-        Self::any(AnyObj::new(Vec::from_iter(values)))
+        Self::any(AnyObj::with_type_info(list_info(), Vec::from_iter(values)))
     }
 
     /// A tuple.
     pub fn tuple(values: std::vec::Vec<Value>) -> Self {
-        Self::any(AnyObj::new(Tuple::from_values(values)))
+        Self::any(AnyObj::with_type_info(
+            tuple_info(),
+            Tuple::from_values(values),
+        ))
     }
 
     /// An object.
     pub fn object(object: Object) -> Self {
-        Self::any(AnyObj::new(object))
+        Self::any(AnyObj::with_type_info(object_info(), object))
     }
 
     /// A range.
     pub fn range(range: Range) -> Self {
-        Self::any(AnyObj::new(range))
+        Self::any(AnyObj::with_type_info(range_info(), range))
     }
 
     /// An optional value.
@@ -838,10 +867,11 @@ mod tests {
     fn type_information() {
         assert_eq!(Value::integer(1).type_name(), "int");
         assert_eq!(Value::null().type_name(), "null");
-        assert_eq!(
-            Value::string("x").type_name(),
-            "hola_bytecode::value::string::String"
-        );
+        // The container types are named the way HOLA names them, not after
+        // their Rust path, which is what an error message shows.
+        assert_eq!(Value::string("x").type_name(), "string");
+        assert_eq!(Value::vec(vec![]).type_name(), "list");
+        assert_eq!(Value::object(Object::new()).type_name(), "object");
         assert!(Value::string("x").is_string());
         assert!(Value::vec(vec![]).is_vec());
         assert!(Value::tuple(vec![]).is_tuple());
