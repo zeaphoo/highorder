@@ -8,7 +8,8 @@
    run two themes.
    ============================================================ */
 
-.ho-app[data-theme="jarvis"] {
+.ho-app[data-theme="jarvis"],
+highorder-app[theme="jarvis"] {
   color-scheme: dark;
   --color-green: #64f0c8;
   --color-amber: #ffb84c;
@@ -63,7 +64,8 @@
   --ho-palette-radius: 0px;
 }
 
-.ho-app[data-theme="sci-fi"] {
+.ho-app[data-theme="sci-fi"],
+highorder-app[theme="sci-fi"] {
   color-scheme: dark;
   --color-green: #00ed3f;
   --color-amber: #ff8800;
@@ -118,7 +120,8 @@
   --ho-palette-radius: 0px;
 }
 
-.ho-app[data-theme="amber"] {
+.ho-app[data-theme="amber"],
+highorder-app[theme="amber"] {
   color-scheme: dark;
   --color-green: #ffb84c;
   --color-amber: #ff9a2e;
@@ -173,7 +176,8 @@
   --ho-palette-radius: 0px;
 }
 
-.ho-app[data-theme="jarvis-light"] {
+.ho-app[data-theme="jarvis-light"],
+highorder-app[theme="jarvis-light"] {
   color-scheme: light;
   --color-green: #1685a9;
   --color-amber: #a07830;
@@ -228,7 +232,8 @@
   --ho-palette-radius: 0px;
 }
 
-.ho-app[data-theme="dark"] {
+.ho-app[data-theme="dark"],
+highorder-app[theme="dark"] {
   color-scheme: dark;
   --color-green: #e5e5e5;
   --color-amber: #fbbf24;
@@ -283,7 +288,8 @@
   --ho-palette-radius: 0.5rem;
 }
 
-.ho-app[data-theme="light"] {
+.ho-app[data-theme="light"],
+highorder-app[theme="light"] {
   color-scheme: light;
   --color-green: #171717;
   --color-amber: #d97706;
@@ -338,7 +344,8 @@
   --ho-palette-radius: 0.5rem;
 }
 
-.ho-app[data-theme="neon-pink"] {
+.ho-app[data-theme="neon-pink"],
+highorder-app[theme="neon-pink"] {
   color-scheme: dark;
   --color-green: #ff6bcb;
   --color-amber: #e7c15f;
@@ -393,7 +400,8 @@
   --ho-palette-radius: 5px;
 }
 
-.ho-app[data-theme="tucan"] {
+.ho-app[data-theme="tucan"],
+highorder-app[theme="tucan"] {
   color-scheme: dark;
   --color-green: #fc7f2c;
   --color-amber: #e7c15f;
@@ -448,7 +456,8 @@
   --ho-palette-radius: 5px;
 }
 
-.ho-app[data-theme="teal-city"] {
+.ho-app[data-theme="teal-city"],
+highorder-app[theme="teal-city"] {
   color-scheme: dark;
   --color-green: #7cd0b0;
   --color-amber: #e7c15f;
@@ -503,7 +512,8 @@
   --ho-palette-radius: 5px;
 }
 
-.ho-app[data-theme="kanagawa-dark"] {
+.ho-app[data-theme="kanagawa-dark"],
+highorder-app[theme="kanagawa-dark"] {
   color-scheme: dark;
   --color-green: #c8c092;
   --color-amber: #e7c15f;

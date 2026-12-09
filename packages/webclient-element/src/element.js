@@ -5,7 +5,10 @@
  *  - no global CSS, no global variables, no global singletons
  *  - one state bag per instance (two elements on a page are independent)
  *  - no history API writes, no service worker, no document.body portals
- *  - host communicates through attributes/properties, methods and events only
+ *  - host communicates through attributes/properties, methods and events only;
+ *    a render tree is the one option that is a property, not an attribute
+ *  - no global CSS: whatever the renderer needs is injected into this shadow
+ *    root, so the client's classes cannot touch the host page (and vice versa)
  */
 
 import SHELL_STYLES from './style.css?inline'
@@ -17,17 +20,28 @@ export const TAG_NAME = 'highorder-app'
 // the embedder may pin it, so it travels next to `theme` rather than inside it.
 export const OBSERVED_ATTRIBUTES = Object.freeze(['endpoint', 'locale', 'theme', 'design'])
 
+/**
+ * Options that are set as JS properties rather than attributes: a render tree is
+ * an object (frozen, from the core's protocol), so there is nothing sensible to
+ * serialize into an attribute.
+ */
+export const PROPERTIES = Object.freeze(['tree'])
+
 const DEFAULTS = Object.freeze({
   endpoint: '',
   locale: 'en',
   theme: 'auto',
   design: '',
+  tree: null,
 })
 
 const EVENTS = Object.freeze({
   ready: 'highorder:ready',
   change: 'highorder:change',
   error: 'highorder:error',
+  // Emitted by the renderer when a drawn object is used; `detail` is
+  // `{ type, props }` — the object's name and its properties, not a closure.
+  action: 'highorder:action',
 })
 
 let instanceCounter = 0
@@ -66,6 +80,15 @@ export class HighOrderAppElement extends HTMLElement {
   /** Read-only snapshot of the current options. */
   get options() {
     return { ...this.#options }
+  }
+
+  /** The render tree to draw; `null` means "the client's own shell". */
+  get tree() {
+    return this.#options.tree
+  }
+
+  set tree(value) {
+    this.#setProperty('tree', value ?? null)
   }
 
   /** Replaces the renderer (used when the real client UI lands). */
@@ -109,7 +132,16 @@ export class HighOrderAppElement extends HTMLElement {
   configure(partial = {}) {
     const changed = {}
     for (const [key, value] of Object.entries(partial)) {
-      if (!OBSERVED_ATTRIBUTES.includes(key) || value === undefined) {
+      if (value === undefined) {
+        continue
+      }
+
+      if (PROPERTIES.includes(key)) {
+        this.#setProperty(key, value)
+        continue
+      }
+
+      if (!OBSERVED_ATTRIBUTES.includes(key)) {
         continue
       }
       const next = value === null ? DEFAULTS[key] : String(value)
@@ -138,6 +170,18 @@ export class HighOrderAppElement extends HTMLElement {
         this.#options[key] = value
       }
     }
+  }
+
+  /**
+   * Properties are options too, but they are not attributes: nothing is
+   * reflected, so there is no round trip through a string.
+   */
+  #setProperty(key, value) {
+    if (this.#options[key] === value) {
+      return
+    }
+    this.#options[key] = value
+    this.#update()
   }
 
   #reflect(changed) {

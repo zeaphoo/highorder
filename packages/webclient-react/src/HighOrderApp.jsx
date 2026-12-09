@@ -3,6 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 
 import { HighOrderProvider, useHighOrder } from './AppContext.jsx'
 import { PortalHost, usePortalContainer } from './PortalHost.jsx'
+import { RenderTree } from './render/RenderTree.jsx'
 import { Badge, Button, Panel, Separator, Spinner, StatusText } from './skin/index.jsx'
 
 /**
@@ -10,14 +11,29 @@ import { Badge, Button, Panel, Separator, Spinner, StatusText } from './skin/ind
  *   - as a component (apps/webapp, own pages)
  *   - through createElementRenderer() which mounts it inside the
  *     <highorder-app> custom element for third-party embedding
+ *
+ * Either way the look comes from the `--ho-*` contract (see ../style.css), which
+ * a theme pack fills in; the client itself has only a light and a dark palette.
  */
-export function HighOrderApp({ endpoint = '', locale = 'en', theme = 'light', design, onEvent }) {
+/**
+ * `tree` is a core render-protocol node: when one is given, the client draws it
+ * instead of its own shell — that is the path a server-described page takes.
+ * `onAction(type, props)` is how the tree talks back; without it the objects
+ * render, but nothing happens when they are used.
+ */
+export function HighOrderApp({
+  endpoint = '',
+  locale = 'en',
+  theme = 'light',
+  design,
+  tree = null,
+  onEvent,
+  onAction,
+}) {
   return (
     <HighOrderProvider endpoint={endpoint} locale={locale} onEvent={onEvent}>
       <div className="ho-app" data-theme={theme} data-design={design} data-testid="highorder-app">
-        <PortalHost>
-          <Shell />
-        </PortalHost>
+        <PortalHost>{tree ? <RenderTree node={tree} onAction={onAction} /> : <Shell />}</PortalHost>
       </div>
     </HighOrderProvider>
   )

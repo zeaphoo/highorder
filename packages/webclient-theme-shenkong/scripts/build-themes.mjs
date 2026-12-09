@@ -8,7 +8,11 @@
  *    (a missing token is a broken theme, an unknown one is a typo);
  *  - every selector is scoped to `.ho-app` — never `:root`, never a bare
  *    element — because the client is embeddable and two instances on one page
- *    may run different themes;
+ *    may run different themes. The one deliberate exception is
+ *    `highorder-app[theme]`: the custom element is the host of a shadow root,
+ *    and custom properties set on it inherit *into* the shadow tree, which is
+ *    how the element path is themed without injecting the pack. Note the
+ *    attribute there is `theme`, the element's own API, not `data-theme`;
  *  - each block also sets the `--ho-palette-*` values the client's styling
  *    contract reads, so a loaded pack re-points the client at the theme without
  *    depending on which stylesheet came first.
@@ -76,8 +80,11 @@ function themeBlock(theme) {
     const tokens = Object.keys(CONTRACT).map((key) => `  --${key}: ${theme.tokens[key]};`)
     const palette = PALETTE.map(([name, token]) => `  --ho-palette-${name}: ${theme.tokens[token]};`)
 
+    // `.ho-app` is the client's own root (React path); `highorder-app` is the
+    // custom element (embedding path), whose custom properties inherit into its
+    // shadow root. Same values, two hosts.
     return [
-        `.ho-app[data-theme="${theme.id}"] {`,
+        `.ho-app[data-theme="${theme.id}"],\nhighorder-app[theme="${theme.id}"] {`,
         `  color-scheme: ${theme.dark ? 'dark' : 'light'};`,
         ...tokens,
         ...palette,

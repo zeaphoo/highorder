@@ -1,12 +1,15 @@
 /*
  * Base plumbing that is not a colour: the terminal aesthetic's geometry.
  *
- * Everything is scoped to `.ho-app`, never `:root` — the same reason the themes
- * are. Upstream keeps these on `:root` because shenkong-ui owns the whole page;
- * a HighOrder client can be one element on somebody else's page.
+ * Scoped to the client's root and to the custom element's host, never `:root` —
+ * the same reason the themes are. Upstream keeps these on `:root` because
+ * shenkong-ui owns the whole page; a HighOrder client can be one element on
+ * somebody else's page, and custom properties set on the host reach the shadow
+ * tree inside it.
  */
 
-.ho-app {
+.ho-app,
+highorder-app {
   /* Hairline borders. Components read it instead of hard-coding 1px so a theme
    * (or a dense variant) can change the weight in one place. */
   --border-width: 1px;

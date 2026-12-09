@@ -109,6 +109,9 @@ importers:
       '@highorder/webclient-element':
         specifier: workspace:*
         version: link:../webclient-element
+      '@highorder/webclient-theme-shenkong':
+        specifier: workspace:*
+        version: link:../webclient-theme-shenkong
       '@tailwindcss/vite':
         specifier: ^4.3.5
         version: 4.3.5(vite@7.3.8(@types/node@26.6.5)(jiti@2.7.0)(lightningcss@1.33.0))

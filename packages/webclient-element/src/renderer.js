@@ -8,6 +8,9 @@
  *   renderer(ctx) -> { update?(options), destroy?() }
  *
  * `ctx` = { host, root, options, emit }
+ *
+ * `options.tree` is a core render-protocol node (an object, not an attribute),
+ * so a renderer can either draw it or fall back to its own UI.
  */
 
 export const RENDER_SLOT = Symbol.for('highorder.renderer')

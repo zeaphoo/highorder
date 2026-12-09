@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>&lt;highorder-app&gt; + React renderer + a theme pack</title>
+    <style>
+      /* Host page styles. They deliberately do NOT reach inside the elements —
+       * for the same reason the elements' styles do not reach out here. */
+      body {
+        margin: 0;
+        padding: 32px;
+        font-family: system-ui, sans-serif;
+        background: #f1f5f9;
+        color: #0f172a;
+      }
+      h1 { font-size: 16px; margin: 0 0 4px; }
+      p { margin: 0 0 16px; font-size: 13px; color: #475569; }
+      .box { padding: 16px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; }
+      .box + .box { margin-top: 16px; }
+      code { font: 12px ui-monospace, monospace; background: #e2e8f0; padding: 1px 4px; border-radius: 3px; }
+    </style>
+  </head>
+  <body>
+    <h1>Two instances, two themes, one document</h1>
+    <p>
+      Loaded through <code>&lt;highorder-app&gt;</code> + <code>createElementRenderer()</code>.
+      The pack's CSS is on this page only; the client's stylesheet is injected into
+      each shadow root, and the theme travels in as inherited custom properties.
+    </p>
+    <div class="box"><highorder-app id="one" theme="jarvis" design="terminal" locale="zh"></highorder-app></div>
+    <div class="box"><highorder-app id="two" theme="dark" design="plain" locale="en"></highorder-app></div>
+    <script type="module" src="/src/element-demo.jsx"></script>
+  </body>
+</html>

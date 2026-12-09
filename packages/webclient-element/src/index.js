@@ -6,9 +6,9 @@
  * through the RENDER_SLOT hook while the core is migrated step by step.
  */
 
-import { HighOrderAppElement, OBSERVED_ATTRIBUTES, TAG_NAME } from './element.js'
+import { HighOrderAppElement, OBSERVED_ATTRIBUTES, PROPERTIES, TAG_NAME } from './element.js'
 
-export { HighOrderAppElement, OBSERVED_ATTRIBUTES, TAG_NAME }
+export { HighOrderAppElement, OBSERVED_ATTRIBUTES, PROPERTIES, TAG_NAME }
 export { RENDER_SLOT } from './renderer.js'
 
 /** Events emitted by the element (all composed, so they cross the shadow boundary). */
@@ -16,6 +16,9 @@ export const EVENTS = Object.freeze({
   ready: 'highorder:ready',
   change: 'highorder:change',
   error: 'highorder:error',
+  // Emitted by the renderer when a drawn object is used; `detail` is
+  // `{ type, props }` — the object's name and its properties, not a closure.
+  action: 'highorder:action',
 })
 
 /** Registers <highorder-app> (idempotent). */

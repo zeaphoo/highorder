@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 // enters through the RENDER_SLOT hook below — this test is the proof that the
 // seam works in both directions.
 import { RENDER_SLOT } from '@highorder/webclient-element'
+import { el } from '@highorder/webclient-core'
 
 import { createElementRenderer } from '../src/index.js'
 
@@ -20,14 +21,14 @@ const flush = async (rounds = 4) => {
   }
 }
 
-function mountElement(attrs = {}) {
-  const el = document.createElement('highorder-app')
+function mountElement(attrs = {}, options) {
+  const element = document.createElement('highorder-app')
   for (const [key, value] of Object.entries(attrs)) {
-    el.setAttribute(key, value)
+    element.setAttribute(key, value)
   }
-  el[RENDER_SLOT] = createElementRenderer()
-  document.body.append(el)
-  return el
+  element[RENDER_SLOT] = createElementRenderer(options)
+  document.body.append(element)
+  return element
 }
 
 afterEach(() => {
@@ -86,5 +87,63 @@ describe('<highorder-app> + React client integration', () => {
 
     expect(el.shadowRoot.querySelector('[data-testid="highorder-app"]')).toBeNull()
     expect(el.shadowRoot.querySelector('.ho-app').textContent).toBe('')
+  })
+})
+
+describe('inside the shadow root', () => {
+  it('carries the client stylesheet with it, since document CSS cannot cross', async () => {
+    const element = mountElement({ locale: 'en' })
+    await flush()
+
+    const style = element.shadowRoot.querySelector('style[data-ho-client]')
+    expect(style).not.toBeNull()
+    // The class the whole look hangs off, and a token declaration: proof the
+    // sheet is the real one and not an empty string.
+    expect(style.textContent).toContain('.ho-panel')
+    expect(style.textContent).toContain('--ho-color-bg')
+  })
+
+  it('injects extra styles, which is how a theme pack gets in', async () => {
+    const element = mountElement({ locale: 'en', theme: 'jarvis' }, { styles: 'highorder-app{--probe:1}.ho-app[data-theme="jarvis"]{--probe:2}' })
+    await flush()
+
+    const style = element.shadowRoot.querySelector('style[data-ho-client]')
+    expect(style.textContent).toContain('--probe:2')
+  })
+
+  it('renders a render tree handed over as a property, and reports actions', async () => {
+    const element = mountElement({ locale: 'en' })
+    await flush()
+
+    const events = []
+    element.addEventListener('highorder:action', (event) => events.push(event.detail))
+
+    element.tree = el('Column', {}, [
+      el('Title', { title: 'From a tree' }),
+      el('Button', { text: 'Run' }),
+    ])
+    await flush()
+
+    expect(element.shadowRoot.textContent).toContain('From a tree')
+    // The shell it would otherwise draw is gone.
+    expect(element.shadowRoot.textContent).not.toContain('Not connected')
+
+    const button = [...element.shadowRoot.querySelectorAll('button')].find((node) => node.textContent === 'Run')
+    button.click()
+    await flush()
+
+    expect(events).toEqual([
+      { type: 'Button', props: expect.objectContaining({ text: 'Run' }) },
+    ])
+  })
+
+  it('removes the injected stylesheet when the element goes away', async () => {
+    const element = mountElement()
+    await flush()
+    expect(element.shadowRoot.querySelector('style[data-ho-client]')).not.toBeNull()
+
+    element.remove()
+    await flush()
+    expect(element.shadowRoot.querySelector('style[data-ho-client]')).toBeNull()
   })
 })

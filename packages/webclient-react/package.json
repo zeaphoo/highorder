@@ -25,6 +25,7 @@
   },
   "devDependencies": {
     "@highorder/webclient-element": "workspace:*",
+    "@highorder/webclient-theme-shenkong": "workspace:*",
     "@tailwindcss/vite": "^4.3.5",
     "@vitejs/plugin-react": "^5.2.0",
     "jsdom": "^24.1.0",

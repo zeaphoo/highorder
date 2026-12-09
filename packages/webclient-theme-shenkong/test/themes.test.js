@@ -59,7 +59,8 @@ describe('generated stylesheet', () => {
 
     it('has one block per theme, including the default', () => {
         for (const id of THEME_IDS) {
-            expect(css).toContain(`.ho-app[data-theme="${id}"] {`)
+            expect(css).toContain(`.ho-app[data-theme="${id}"],`)
+            expect(css).toContain(`highorder-app[theme="${id}"] {`)
         }
 
         expect(css.match(/^\.ho-app\[data-theme=/gm)).toHaveLength(THEMES.length)
@@ -67,7 +68,7 @@ describe('generated stylesheet', () => {
 
     it('bridges every theme onto the palette the client reads', () => {
         for (const theme of THEMES) {
-            const block = css.slice(css.indexOf(`.ho-app[data-theme="${theme.id}"] {`))
+            const block = css.slice(css.indexOf(`.ho-app[data-theme="${theme.id}"],`))
             const body = block.slice(0, block.indexOf('}\n') + 1)
 
             expect(body).toContain(`--ho-palette-bg: ${theme.tokens.background};`)
@@ -93,8 +94,10 @@ describe('scoping — the pack must stay embeddable', () => {
 
             for (const selector of selectors) {
                 // The client is embedded: one element on somebody else's page,
-                // possibly next to another instance with another theme.
-                expect(selector, `${name}: ${selector}`).toMatch(/^\.ho-app\b/)
+                // possibly next to another instance with another theme. The
+                // custom element is allowed because its custom properties
+                // inherit into its own shadow root and nowhere else.
+                expect(selector, `${name}: ${selector}`).toMatch(/^(\.ho-app|highorder-app)\b/)
                 expect(selector, `${name}: ${selector}`).not.toMatch(/:root\b/)
             }
         }
@@ -102,7 +105,17 @@ describe('scoping — the pack must stay embeddable', () => {
 
     it('keeps the generated blocks scoped, not global', () => {
         for (const selector of selectorsOf(readGeneratedCss())) {
-            expect(selector).toMatch(/^\.ho-app\[data-theme="[\w-]+"\]$/)
+            expect(selector).toMatch(/^(\.ho-app|highorder-app)\[(data-)?theme="[\w-]+"\]$/)
+        }
+    })
+
+    it('themes the element host as well as the client root', () => {
+        // The attribute on the host is the element's own `theme`, not
+        // `data-theme`: that one belongs to `.ho-app`.
+        // Document stylesheets cannot cross a shadow root, but custom properties
+        // inherit through one — so the element's own palette comes from here.
+        for (const id of THEME_IDS) {
+            expect(readGeneratedCss()).toContain(`highorder-app[theme="${id}"]`)
         }
     })
 })

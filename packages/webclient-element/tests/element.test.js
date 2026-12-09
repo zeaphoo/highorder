@@ -41,7 +41,24 @@ describe('<highorder-app> shell', () => {
       theme: 'dark',
       endpoint: 'http://localhost:8080',
       design: '',
+      tree: null,
     })
+  })
+
+  it('takes a render tree as a property and hands it to the renderer', () => {
+    const el = mount()
+    const tree = { kind: 'text', text: 'hi' }
+    const rendered = { update: vi.fn(), destroy: vi.fn() }
+    el[RENDER_SLOT] = vi.fn(() => rendered)
+    el.tree = tree
+
+    // A property is not an attribute: nothing to reflect, and nothing stringified.
+    expect(el.tree).toBe(tree)
+    expect(el.hasAttribute('tree')).toBe(false)
+    expect(rendered.update).toHaveBeenLastCalledWith(expect.objectContaining({ tree }))
+
+    el.configure({ tree: null })
+    expect(el.options.tree).toBeNull()
   })
 
   it('emits a composed ready event once assigned', () => {

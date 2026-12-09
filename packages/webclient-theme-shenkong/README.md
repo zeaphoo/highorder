@@ -107,10 +107,12 @@ frames, rounded corners instead of the notch).
   block only feeds the compilation whose stylesheet imports
   `tailwindcss/utilities.css`, so wiring them means deciding who owns the
   Tailwind root — the host application. Until then skins use `var(--surface)`.
-- **The `<highorder-app>` element path.** Document stylesheets do not cross a
-  shadow root, so neither this pack nor the skins reach the element's content
-  yet; the theme has to be injected into the shadow root (or the element has to
-  inherit it from the host). `.ho-app[data-theme]` selectors cannot match the
-  host element today.
+- **The element path's notches.** An embedded instance is themed by inheritance
+  (`highorder-app[theme="…"]` in the generated blocks), and the client's
+  stylesheet is injected into the shadow root by the React renderer. What does
+  *not* cross the boundary is this pack's non-colour plumbing
+  (`--clip-corner-*`, `--border-width`) — pass `theme.css?inline` to
+  `createElementRenderer({ styles })` if you want the notches inside, or accept
+  square panels there.
 - **More of the object set.** Table, tabs, menu, select-as-popup, charts… The
   primitives present are the ones the client's own shell needed.

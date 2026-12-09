@@ -12,7 +12,7 @@
     "test:core": "pnpm --filter @highorder/webclient-core test",
     "dev:react": "pnpm --filter @highorder/webclient-react dev",
     "build:react": "pnpm --filter @highorder/webclient-react build",
-    "test:react": "pnpm --filter @highorder/webclient-react test",
+    "test:react": "pnpm --filter @highorder/webclient-element build && pnpm --filter @highorder/webclient-react test",
     "dev:webapp": "pnpm --filter @highorder/webapp dev",
     "build:webapp": "pnpm --filter @highorder/webapp build",
     "test:theme": "pnpm --filter @highorder/webclient-theme-shenkong test",
