@@ -78,16 +78,39 @@ are enforced by that test:
   bare element. The client is embedded in somebody else's page, possibly next
   to another instance running another theme.
 
+## How the client uses it
+
+The skins live in `@highorder/webclient-react` (`src/skin/`) and read the
+`--ho-*` contract only, so they render with this pack, with the client's
+built-in palette, or with a host's own colours:
+
+| pack token | contract token | what it paints |
+|---|---|---|
+| `--background` | `--ho-color-bg` | page and panels |
+| `--surface-raised` | `--ho-color-surface` | panel headers, inputs |
+| `--text-secondary` | `--ho-color-fg` | body text |
+| `--text-muted` | `--ho-color-muted` | labels, eyebrow text |
+| `--border` | `--ho-color-border` | hairlines |
+| `--accent-primary` | `--ho-color-accent`, `--ho-color-success` | buttons, badges, progress |
+| `--text-warning` / `--text-danger` | `--ho-color-warning` / `--ho-color-danger` | warnings, errors |
+| `--glow-green` / `--glow-red` | `--ho-glow-accent` / `--ho-glow-danger` | focus and hover glows |
+| `--text-glow-green` | `--ho-text-glow-accent` | phosphor text |
+| `--radius` | `--ho-radius` | corners (0 in the terminal themes) |
+
+`design` also reaches the skins: `[data-design="plain"]` renders the plain
+variants (progress track instead of `[=== ]`, an SVG ring instead of ASCII
+frames, rounded corners instead of the notch).
+
 ## Not here yet
 
-- **Component skins.** This pack is variables only; the client still draws its
-  placeholder card. The skins (button, panel, badge, table, …) are the next
-  step, and they read these tokens.
 - **Tailwind utility aliases** (`ho:bg-surface`, `ho:text-muted`). A `@theme`
   block only feeds the compilation whose stylesheet imports
   `tailwindcss/utilities.css`, so wiring them means deciding who owns the
   Tailwind root — the host application. Until then skins use `var(--surface)`.
 - **The `<highorder-app>` element path.** Document stylesheets do not cross a
-  shadow root, so the pack has to be injected into it (or the element has to
-  inherit the theme from the host). `.ho-app[data-theme]` selectors cannot match
-  the host element today.
+  shadow root, so neither this pack nor the skins reach the element's content
+  yet; the theme has to be injected into the shadow root (or the element has to
+  inherit it from the host). `.ho-app[data-theme]` selectors cannot match the
+  host element today.
+- **More of the object set.** Table, tabs, menu, select-as-popup, charts… The
+  primitives present are the ones the client's own shell needed.

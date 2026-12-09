@@ -1,6 +1,18 @@
 import { useState } from 'react'
 
-import { HighOrderApp } from '@highorder/webclient-react'
+import {
+  Badge,
+  Button,
+  Field,
+  HighOrderApp,
+  Input,
+  Panel,
+  Progress,
+  Select,
+  Separator,
+  Spinner,
+  StatusText,
+} from '@highorder/webclient-react'
 import {
   THEMES,
   DEFAULT_THEME,
@@ -80,6 +92,60 @@ export default function App() {
           <div className="page__frame">
             <HighOrderApp endpoint={endpoint} locale={locale} theme={theme} design={design} />
           </div>
+        </section>
+
+        <section className="page__client">
+          {/* The skins, in every state — the quickest way to see what a theme
+              does to the parts, not just to the background. */}
+          <Panel
+            notch
+            title="Skins"
+            actions={<Badge tone="active">primitives</Badge>}
+          >
+            <div className="ho:flex ho:flex-wrap ho:gap-2">
+              <Badge tone="active">ACTIVE</Badge>
+              <Badge tone="scanning">SCANNING</Badge>
+              <Badge tone="warning">WARNING</Badge>
+              <Badge tone="critical">CRITICAL</Badge>
+              <Badge tone="offline">OFFLINE</Badge>
+            </div>
+
+            <Separator label="buttons" />
+            <div className="ho:flex ho:flex-wrap ho:gap-2">
+              <Button variant="primary">EXEC</Button>
+              <Button>GHOST</Button>
+              <Button variant="danger">ABORT</Button>
+              <Button variant="primary" size="sm">
+                SM
+              </Button>
+            </div>
+
+            <Separator label="progress" />
+            <Progress value={68} label="load" />
+            <Progress value={12} showValue={false} />
+
+            <Separator label="status" />
+            <StatusText label="link" tone="active">
+              online
+            </StatusText>
+            <StatusText label="queue" tone="offline">
+              0 jobs
+            </StatusText>
+
+            <Separator label="waiting" />
+            <Spinner label="polling" />
+
+            <Separator label="input" />
+            <Field label="name" htmlFor="demo-name">
+              <Input id="demo-name" defaultValue="hola" />
+            </Field>
+            <Field label="locale" htmlFor="demo-locale" hint="native select, styled">
+              <Select id="demo-locale" defaultValue="zh">
+                <option value="zh">zh</option>
+                <option value="en">en</option>
+              </Select>
+            </Field>
+          </Panel>
         </section>
 
         <footer className="page__footer">

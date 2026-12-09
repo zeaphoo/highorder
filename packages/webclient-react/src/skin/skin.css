@@ -1,0 +1,479 @@
+/*
+ * The skins: what the objects actually look like.
+ *
+ * Every rule reads the `--ho-*` contract and nothing else, so the same markup
+ * renders with the client's built-in palette and with any theme pack — the pack
+ * only changes values. The two design languages (shenkong's `data-design`) are
+ * handled here as well: the default is the terminal one (ASCII glyphs, hairline
+ * boxes, no rounding), and `[data-design="plain"]` swaps in the conventional
+ * ones (a real track, an SVG ring).
+ *
+ * Class names keep the client's `ho-` prefix: an embedded instance must not
+ * collide with the host page's own.
+ */
+
+@layer components {
+  /* ── Panel ─────────────────────────────────────────────────────────── */
+  .ho-panel {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    background: var(--ho-color-bg);
+    border: 1px solid var(--ho-color-border);
+    border-radius: var(--ho-radius);
+    color: var(--ho-color-fg);
+    overflow: hidden;
+  }
+
+  /* The clipped corner is the terminal pack's shape; without the pack the
+   * variable is missing and the panel simply keeps its radius. */
+  .ho-panel--notch {
+    border-radius: 0;
+    clip-path: var(--clip-corner-md);
+  }
+
+  /* `notch` asks for "the design language's corner", not for a clip: the plain
+   * design keeps its radius. */
+  [data-design='plain'] .ho-panel--notch {
+    clip-path: none;
+    border-radius: var(--ho-radius);
+  }
+
+  .ho-panel__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.45rem 0.75rem;
+    background: var(--ho-color-surface);
+    border-bottom: 1px solid var(--ho-color-border);
+  }
+
+  .ho-panel__title {
+    margin: 0;
+    font-size: var(--ho-text-label);
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ho-color-muted);
+  }
+
+  .ho-panel__actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .ho-panel__body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    padding: 0.9rem;
+  }
+
+  /* ── Button ────────────────────────────────────────────────────────── */
+  .ho-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    padding: 0.3rem 0.7rem;
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: inherit;
+    background: transparent;
+    border: 1px solid var(--ho-color-border);
+    border-radius: var(--ho-radius);
+    cursor: pointer;
+    transition: color 120ms, border-color 120ms, background-color 120ms, box-shadow 120ms;
+  }
+
+  .ho-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .ho-btn:focus-visible {
+    outline: none;
+    border-color: var(--ho-color-accent);
+    box-shadow: var(--ho-glow-accent);
+  }
+
+  /* Primary reads as the theme's accent; ghost is the quiet default; danger
+   * spells "this stops something". */
+  .ho-btn--primary {
+    color: var(--ho-color-accent);
+    border-color: var(--ho-color-accent);
+  }
+
+  .ho-btn--primary:hover:not(:disabled) {
+    color: var(--ho-color-bg);
+    background: var(--ho-color-accent);
+    box-shadow: var(--ho-glow-accent);
+  }
+
+  .ho-btn--ghost {
+    border-color: transparent;
+    color: var(--ho-color-fg);
+  }
+
+  .ho-btn--ghost:hover:not(:disabled) {
+    color: var(--ho-color-accent);
+    border-color: var(--ho-color-border);
+  }
+
+  .ho-btn--danger {
+    color: var(--ho-color-danger);
+    border-color: var(--ho-color-danger);
+  }
+
+  .ho-btn--danger:hover:not(:disabled) {
+    color: var(--ho-color-bg);
+    background: var(--ho-color-danger);
+    box-shadow: var(--ho-glow-danger);
+  }
+
+  .ho-btn--sm {
+    padding: 0.1rem 0.4rem;
+    font-size: 0.65rem;
+  }
+
+  /* ── Badge ─────────────────────────────────────────────────────────── */
+  .ho-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.05rem 0.4rem;
+    font-size: var(--ho-text-label);
+    font-weight: 500;
+    letter-spacing: 0.1em;
+    line-height: 1.6;
+    text-transform: uppercase;
+    white-space: nowrap;
+    border: 1px solid currentColor;
+    border-radius: var(--ho-radius);
+  }
+
+  .ho-badge--active {
+    color: var(--ho-color-success);
+    text-shadow: var(--ho-text-glow-accent);
+    box-shadow: inset 0 0 8px color-mix(in srgb, var(--ho-color-success) 12%, transparent);
+  }
+
+  .ho-badge--scanning {
+    color: var(--ho-color-accent);
+    border-color: var(--ho-color-accent);
+  }
+
+  .ho-badge--warning {
+    color: var(--ho-color-warning);
+  }
+
+  .ho-badge--critical {
+    color: var(--ho-color-danger);
+    box-shadow: inset 0 0 8px color-mix(in srgb, var(--ho-color-danger) 14%, transparent);
+  }
+
+  .ho-badge--offline {
+    color: var(--ho-color-muted);
+    border-color: var(--ho-color-border);
+  }
+
+  .ho-badge__glyph--blink {
+    animation: ho-blink 1s step-end infinite;
+  }
+
+  /* ── Status line ───────────────────────────────────────────────────── */
+  .ho-status {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    min-width: 0;
+    font-size: 0.8rem;
+  }
+
+  .ho-status__label {
+    flex: none;
+    font-size: var(--ho-text-label);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ho-color-muted);
+  }
+
+  .ho-status__value {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ho-status--active .ho-status__value {
+    color: var(--ho-color-success);
+  }
+
+  .ho-status--warning .ho-status__value {
+    color: var(--ho-color-warning);
+  }
+
+  .ho-status--critical .ho-status__value {
+    color: var(--ho-color-danger);
+  }
+
+  .ho-status--offline .ho-status__value {
+    color: var(--ho-color-muted);
+  }
+
+  /* ── Separator ─────────────────────────────────────────────────────── */
+  .ho-sep {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    width: 100%;
+  }
+
+  .ho-sep__line {
+    flex: 1;
+    height: 1px;
+    background: var(--ho-color-border);
+  }
+
+  .ho-sep__label {
+    font-size: 0.6rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: var(--ho-color-muted);
+  }
+
+  .ho-sep--vertical {
+    width: 1px;
+    height: 100%;
+    min-height: 1rem;
+    align-self: stretch;
+    background: var(--ho-color-border);
+  }
+
+  /* ── Progress ──────────────────────────────────────────────────────── */
+  .ho-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    width: 100%;
+  }
+
+  .ho-progress__label {
+    font-size: var(--ho-text-label);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ho-color-muted);
+  }
+
+  .ho-progress__row {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+  }
+
+  .ho-progress__ascii {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: 0.75rem;
+    color: var(--ho-color-accent);
+    text-shadow: var(--ho-text-glow-accent);
+    white-space: pre;
+  }
+
+  .ho-progress__bracket {
+    color: var(--ho-color-muted);
+    text-shadow: none;
+  }
+
+  .ho-progress__track {
+    display: none;
+    flex: 1;
+    height: 0.5rem;
+    background: var(--ho-color-surface);
+    border: 1px solid var(--ho-color-border);
+    border-radius: var(--ho-radius);
+    overflow: hidden;
+  }
+
+  .ho-progress__fill {
+    height: 100%;
+    background: var(--ho-color-accent);
+    transition: width 200ms ease;
+  }
+
+  .ho-progress__value {
+    flex: none;
+    margin-left: 0.25rem;
+    font-size: 0.65rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--ho-color-muted);
+  }
+
+  [data-design='plain'] .ho-progress__ascii {
+    display: none;
+  }
+
+  [data-design='plain'] .ho-progress__track {
+    display: flex;
+  }
+
+  /* ── Spinner ───────────────────────────────────────────────────────── */
+  .ho-spinner {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.8rem;
+    color: var(--ho-color-accent);
+  }
+
+  .ho-spinner__frames {
+    display: inline-block;
+    width: 1ch;
+    text-align: center;
+    text-shadow: var(--ho-text-glow-accent);
+    user-select: none;
+  }
+
+  .ho-spinner__ring {
+    display: none;
+    width: 1em;
+    height: 1em;
+    animation: ho-spin 900ms linear infinite;
+  }
+
+  .ho-spinner__label {
+    letter-spacing: 0.08em;
+    color: var(--ho-color-muted);
+    animation: ho-blink 1.4s step-end infinite;
+  }
+
+  [data-design='plain'] .ho-spinner__frames {
+    display: none;
+  }
+
+  [data-design='plain'] .ho-spinner__ring {
+    display: inline-block;
+  }
+
+  /* ── Field / input / select ────────────────────────────────────────── */
+  .ho-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+
+  .ho-field__label {
+    font-size: var(--ho-text-label);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ho-color-muted);
+  }
+
+  .ho-field__hint {
+    font-size: 0.7rem;
+    color: var(--ho-color-muted);
+  }
+
+  .ho-input,
+  .ho-select {
+    min-width: 0;
+    font: inherit;
+    font-size: 0.8rem;
+    color: inherit;
+    padding: 0.25rem 0.5rem;
+    background: var(--ho-color-bg);
+    border: 1px solid var(--ho-color-border);
+    border-radius: var(--ho-radius);
+    outline: none;
+  }
+
+  .ho-input:focus-visible,
+  .ho-select:focus-visible {
+    border-color: var(--ho-color-accent);
+    box-shadow: var(--ho-glow-accent);
+  }
+
+  /* ── Misc text ─────────────────────────────────────────────────────── */
+  .ho-muted {
+    color: var(--ho-color-muted);
+  }
+
+  .ho-eyebrow {
+    font-size: var(--ho-text-label);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ho-color-muted);
+  }
+
+  /* ── Dialog (Radix portal, inside the client root) ─────────────────── */
+  .ho-overlay {
+    position: fixed;
+    inset: 0;
+    background: color-mix(in srgb, var(--ho-color-bg) 75%, transparent);
+  }
+
+  .ho-dialog {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    min-width: 280px;
+    max-width: min(90vw, 420px);
+    padding: 0.9rem;
+    background: var(--ho-color-bg);
+    color: var(--ho-color-fg);
+    border: 1px solid var(--ho-color-border);
+    border-radius: var(--ho-radius);
+    box-shadow: var(--ho-glow-accent);
+  }
+
+  .ho-dialog__title {
+    margin: 0;
+    font-size: var(--ho-text-label);
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ho-color-muted);
+  }
+}
+
+@keyframes ho-blink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes ho-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@layer components {
+  /* Error text — one line of danger colour, wrapping allowed (transport errors
+   * are long and there is no better place for them yet). */
+  .ho-error {
+    margin: 0;
+    font-size: 0.75rem;
+    white-space: pre-wrap;
+    color: var(--ho-color-danger);
+  }
+}

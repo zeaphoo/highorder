@@ -31,10 +31,17 @@ const outFile = join(here, '..', 'src', 'themes.generated.css')
 /** The client's contract, mapped onto the pack's vocabulary. */
 const PALETTE = [
     ['bg', 'background'],
+    ['surface', 'surface-raised'],
     ['fg', 'text-secondary'],
     ['muted', 'text-muted'],
     ['border', 'border'],
     ['accent', 'accent-primary'],
+    ['success', 'accent-primary'],
+    ['warning', 'text-warning'],
+    ['danger', 'text-danger'],
+    ['glow', 'glow-green'],
+    ['glow-danger', 'glow-red'],
+    ['text-glow', 'text-glow-green'],
     ['radius', 'radius'],
 ]
 

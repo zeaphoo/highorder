@@ -16,6 +16,9 @@
 @layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities);
+/* The component classes (and everything that draws pixels) live in the skins,
+ * which read the tokens below. This file owns the contract, not the look. */
+@import "./skin/skin.css";
 
 /* Be explicit: v4's automatic source detection starts from the project root
  * and would not reliably see this package when a host app compiles the CSS. */
@@ -44,6 +47,20 @@
   --ho-color-border: var(--ho-palette-border, #e5e7eb);
   --ho-color-accent: var(--ho-palette-accent, #2563eb);
   --ho-radius: var(--ho-palette-radius, 8px);
+
+  /* What the skins need beyond the five colours above. Same indirection, same
+   * reason: a pack supplies them, and a host can set one without a pack. */
+  --ho-color-surface: var(--ho-palette-surface, #f9fafb);
+  --ho-color-success: var(--ho-palette-success, #15803d);
+  --ho-color-warning: var(--ho-palette-warning, #b45309);
+  --ho-color-danger: var(--ho-palette-danger, #b91c1c);
+  --ho-glow-accent: var(--ho-palette-glow, none);
+  --ho-glow-danger: var(--ho-palette-glow-danger, none);
+  --ho-text-glow-accent: var(--ho-palette-text-glow, none);
+  --ho-letter-spacing: 0.08em;
+
+  /* The label/eyebrow size used by panel headers, badges and field labels. */
+  --ho-text-label: 0.68rem;
 
   box-sizing: border-box;
   font-family: var(--ho-font-family);
@@ -77,57 +94,4 @@
 .ho-app *::before,
 .ho-app *::after {
   box-sizing: border-box;
-}
-
-@layer components {
-  .ho-card {
-    border: 1px solid var(--ho-color-border);
-    border-radius: var(--ho-radius);
-    padding: 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .ho-btn {
-    font: inherit;
-    padding: 4px 12px;
-    border: 1px solid var(--ho-color-border);
-    border-radius: var(--ho-radius);
-    background: transparent;
-    color: inherit;
-    cursor: pointer;
-  }
-
-  .ho-btn:hover {
-    border-color: var(--ho-color-accent);
-    color: var(--ho-color-accent);
-  }
-
-  .ho-muted {
-    color: var(--ho-color-muted);
-  }
-
-  .ho-overlay {
-    position: fixed;
-    inset: 0;
-    background: rgb(0 0 0 / 0.45);
-  }
-
-  .ho-dialog {
-    position: fixed;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    min-width: 280px;
-    max-width: min(90vw, 420px);
-    padding: 20px;
-    border-radius: var(--ho-radius);
-    border: 1px solid var(--ho-color-border);
-    background: var(--ho-color-bg);
-    color: var(--ho-color-fg);
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
 }

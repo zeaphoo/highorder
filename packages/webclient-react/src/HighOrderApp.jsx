@@ -3,6 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 
 import { HighOrderProvider, useHighOrder } from './AppContext.jsx'
 import { PortalHost, usePortalContainer } from './PortalHost.jsx'
+import { Badge, Button, Panel, Separator, Spinner, StatusText } from './skin/index.jsx'
 
 /**
  * The React client. Two ways to consume it:
@@ -22,9 +23,18 @@ export function HighOrderApp({ endpoint = '', locale = 'en', theme = 'light', de
   )
 }
 
+/** The machine's states, as the badge/status tones they read as. */
+const TONES = {
+  idle: 'offline',
+  connecting: 'scanning',
+  ready: 'active',
+  error: 'critical',
+}
+
 function Shell() {
   const { app, snapshot } = useHighOrder()
   const t = app.t
+  const tone = TONES[snapshot.status] ?? 'idle'
 
   const connect = useCallback(() => {
     app.connect().catch(() => {
@@ -33,54 +43,52 @@ function Shell() {
   }, [app])
 
   return (
-    <div className="ho-card ho:max-w-md">
-      <div className="ho:flex ho:items-baseline ho:justify-between ho:gap-3">
-        <h2 className="ho:text-base ho:font-semibold">{t('app.title')}</h2>
-        <span className="ho-muted ho:text-xs">{snapshot.locale}</span>
-      </div>
-
+    <Panel
+      notch
+      title={t('app.title')}
+      actions={<Badge tone={tone}>{t(`status.${snapshot.status}`)}</Badge>}
+    >
       <p className="ho-muted ho:text-xs">{t('app.tagline')}</p>
 
-      <div className="ho:flex ho:items-center ho:gap-2 ho:text-sm">
-        <strong>{t(`status.${snapshot.status}`)}</strong>
-        {snapshot.endpoint || app.endpoint ? (
-          <code className="ho-muted ho:text-xs">{app.endpoint}</code>
-        ) : (
-          <span className="ho-muted ho:text-xs">—</span>
-        )}
-      </div>
+      <StatusText label="endpoint" tone={snapshot.endpoint || app.endpoint ? tone : 'offline'}>
+        <code>{app.endpoint || '—'}</code>
+      </StatusText>
+
+      {snapshot.status === 'connecting' ? <Spinner label={t('status.connecting')} /> : null}
 
       {snapshot.error ? (
-        <p className="ho:text-xs ho:text-red-600">{String(snapshot.error.message ?? snapshot.error)}</p>
+        <p className="ho-error">{String(snapshot.error.message ?? snapshot.error)}</p>
       ) : null}
 
+      <Separator />
+
       <div className="ho:flex ho:flex-wrap ho:items-center ho:gap-2">
-        <button type="button" className="ho-btn" onClick={connect}>
+        <Button variant="primary" onClick={connect}>
           {snapshot.status === 'error' ? t('action.retry') : t('action.connect')}
-        </button>
+        </Button>
         <LocaleSwitch />
+        <DialogDemo />
       </div>
 
       <p className="ho-muted ho:text-xs">{t('placeholder.note')}</p>
-
-      <DialogDemo />
-    </div>
+    </Panel>
   )
 }
 
 function LocaleSwitch() {
   const { app } = useHighOrder()
+
   return (
     <div className="ho:flex ho:gap-1">
       {app.i18n.locales.map((code) => (
-        <button
+        <Button
           key={code}
-          type="button"
-          className="ho-btn ho:text-xs"
+          size="sm"
+          variant={code === app.i18n.locale ? 'primary' : 'ghost'}
           onClick={() => app.setLocale(code)}
         >
           {code}
-        </button>
+        </Button>
       ))}
     </div>
   )
@@ -94,15 +102,19 @@ function DialogDemo() {
 
   return (
     <Dialog.Root>
-      <Dialog.Trigger className="ho-btn ho:self-start">{t('dialog.open')}</Dialog.Trigger>
+      <Dialog.Trigger asChild>
+        <Button size="sm">{t('dialog.open')}</Button>
+      </Dialog.Trigger>
       <Dialog.Portal container={container}>
         <Dialog.Overlay className="ho-overlay" />
         <Dialog.Content className="ho-dialog">
-          <Dialog.Title className="ho:text-sm ho:font-semibold">{t('dialog.title')}</Dialog.Title>
-          <Dialog.Description className="ho-muted ho:text-xs">
-            {t('dialog.body')}
-          </Dialog.Description>
-          <Dialog.Close className="ho-btn ho:self-start">{t('dialog.close')}</Dialog.Close>
+          <Dialog.Title className="ho-dialog__title">{t('dialog.title')}</Dialog.Title>
+          <Dialog.Description className="ho-muted ho:text-xs">{t('dialog.body')}</Dialog.Description>
+          <Dialog.Close asChild>
+            <Button size="sm" variant="primary" className="ho:self-start">
+              {t('dialog.close')}
+            </Button>
+          </Dialog.Close>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

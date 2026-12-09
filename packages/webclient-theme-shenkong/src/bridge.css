@@ -14,10 +14,17 @@
 
 .ho-app {
   --ho-palette-bg: var(--background);
+  --ho-palette-surface: var(--surface-raised);
   --ho-palette-fg: var(--text-secondary);
   --ho-palette-muted: var(--text-muted);
   --ho-palette-border: var(--border);
   --ho-palette-accent: var(--accent-primary);
+  --ho-palette-success: var(--accent-primary);
+  --ho-palette-warning: var(--text-warning);
+  --ho-palette-danger: var(--text-danger);
+  --ho-palette-glow: var(--glow-green);
+  --ho-palette-glow-danger: var(--glow-red);
+  --ho-palette-text-glow: var(--text-glow-green);
   --ho-palette-radius: var(--radius);
   --ho-palette-font: 'IBM Plex Mono', 'Space Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
