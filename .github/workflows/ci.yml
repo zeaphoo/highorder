@@ -37,9 +37,10 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+      # No `version:` here on purpose: the pnpm version is the one in
+      # package.json (`packageManager`), and passing both makes action-setup
+      # stop with "Multiple versions of pnpm specified".
       - uses: pnpm/action-setup@v4
-        with:
-          version: 9
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -56,9 +57,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      # No `version:` here on purpose: the pnpm version is the one in
+      # package.json (`packageManager`), and passing both makes action-setup
+      # stop with "Multiple versions of pnpm specified".
       - uses: pnpm/action-setup@v4
-        with:
-          version: 9
       - uses: actions/setup-node@v4
         with:
           node-version: 20
