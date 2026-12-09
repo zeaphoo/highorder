@@ -47,7 +47,7 @@ Query {
 
 | 属性 | 必填 | 说明 |
 |---|---|---|
-| `from` | ✅ | 数据源：`object.<ObjectMeta.name>` |
+| `from` | ✅ | 数据源：`object.<Schema.name>` |
 | `filter` | | 过滤；`it` 是当前行（[expressions.md](./expressions.md) §6） |
 | `order_by` | | 排序字段，`-` 前缀表示倒序 |
 | `limit` / `offset` | | 分页 |

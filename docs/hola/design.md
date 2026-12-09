@@ -8,9 +8,9 @@
 ## 1. 文档层与运行时
 
 - **文档层**只定义结构和值，不定义具体业务语义。
-- **运行时对象**（`Page`、`Modal`、`Action`、`ObjectMeta` 等）由 HighOrder
-  解释；类型名通常从 PascalCase 编译为 kebab-case，例如 `ObjectMeta` →
-  `object-meta`。
+- **运行时对象**（`Page`、`Modal`、`Action` 等）与**数据模式**（`Schema`）都由
+  HighOrder 解释；类型名通常从 PascalCase 编译为 kebab-case，例如 `Schema` →
+  `schema`。
 - 语言规范不枚举所有内置对象；对象由 runtime 提供，名称开放，平台可扩展。
 - **可序列化优先**：对象树应保持 JSON 可序列化、可分析、可视觉化编辑。
 

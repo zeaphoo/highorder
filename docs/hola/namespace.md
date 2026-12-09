@@ -93,7 +93,7 @@ MyApp.Services.AuthService {
 ## 编译行为
 
 - 命名空间会保留在对象名中；具体转换由编译器决定。
-- 普通类型名（如 `Page`、`ObjectMeta`）仍然是合法写法，保持向后兼容。
+- 普通类型名（如 `Page`、`Schema`）仍然是合法写法，保持向后兼容。
 - **已知问题**：当前 JS 编译器的 PascalCase → kebab-case 转换只按单段
   类型名处理。带命名空间的类型名（如 `System.String`）需要先拆分命名空间
   再逐段转换，否则可能得到不符合预期的 `type`。迁移或新增命名空间对象时，
@@ -101,7 +101,7 @@ MyApp.Services.AuthService {
 
 ## 命名建议
 
-- 平台内置对象使用 PascalCase，例如 `Page`、`Modal`、`ObjectMeta`；
+- 平台内置对象使用 PascalCase，例如 `Page`、`Modal`、`Schema`；
 - 自定义/扩展对象使用有意义的命名空间，例如 `MyApp.Models.User`；
 - 避免使用小写开头的命名空间段；
 - 避免过深的命名空间，通常 2–4 段足够。

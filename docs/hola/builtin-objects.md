@@ -14,7 +14,7 @@
 |---|---|
 | `Page` | `page` |
 | `PlainText` | `plain-text` |
-| `ObjectMeta` | `object-meta` |
+| `Schema` | `schema` |
 | `RouteConfig` | `route-config` |
 
 顶层对象按类别分组：
@@ -23,7 +23,7 @@
 |---|---|
 | `interfaces` | `Page`、`Modal`、`Component` |
 | `actions` | `Action` |
-| `objects` | `ObjectMeta`、`Attribute`、`Resource`、`Config` |
+| `objects` | `Schema`、`Attribute`、`Resource`、`Config` |
 
 未在映射表中的对象默认归入 `objects`。
 
@@ -187,12 +187,13 @@ Action {
 
 ## 4. 数据模型对象
 
-### 4.1 ObjectMeta
+### 4.1 Schema
 
-定义数据对象（表）。
+**数据的形状**：一张表（实体类型）长什么样。行是普通的 object（有 `_id`、`_version`），
+`Schema` 只描述它们可以有哪些字段。
 
 ```hola
-ObjectMeta {
+Schema {
     name: "todo"
     unique_keys: ["name"]
     Property { name: "content" data_type: "string" required: true }
@@ -202,13 +203,16 @@ ObjectMeta {
 
 | 属性 | 说明 |
 |---|---|
-| `name` | 对象名，后续可用 `object.todo` 引用 |
-| `unique_keys` | 唯一键 |
+| `name` | 表名，行用 `"object.<name>"` 引用（这里是 `object.todo`） |
+| `unique_keys` | 唯一键组合；冲突写入是错误 |
 | `elements` / 子对象 | `Property` 列表 |
+
+行的形状、`_id`/`_version`、可序列化、权限边界见 [data-model.md](./data-model.md)；
+读写命令见 [data-objects.md](./data-objects.md)。
 
 ### 4.2 Property
 
-`ObjectMeta` / `Resource` 的字段定义。
+`Schema` / `Resource` 的字段定义。
 
 ```hola
 Property {

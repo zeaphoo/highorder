@@ -11,12 +11,12 @@
 
 | 概念 | 是什么 | 由谁定义 |
 |---|---|---|
-| **模式（schema）** | `ObjectMeta`：一张表长什么样 | 应用作者，写在 `.hola` 文件里 |
+| **模式（schema）** | `Schema`：一张表长什么样（名字、唯一键、字段） | 应用作者，写在 `.hola` 文件里 |
 | **行（row）** | 一条数据，有 `_id`、版本、字段 | 宿主 store |
 | **引用（reference）** | `object.<name>` 指向一张表；`{ name, object_id }` 指向一行 | 语言里的字符串 + 值 |
 
 ```hola
-ObjectMeta {                 // 模式：名字 + 字段
+Schema {                 // 模式：名字 + 字段
     name: "todo"
     unique_keys: ["title"]
     Property { name: "title" data_type: "string" required: true }
@@ -98,7 +98,7 @@ ObjectMeta {                 // 模式：名字 + 字段
 清单，供实现时对照（也是"为什么它还没实现"的答案）：
 
 1. **存储**：一个可以按键查找、按表遍历的持久化层（文件、SQLite、远端服务都行）；
-2. **模式装载**：从 `.hola` 的 `ObjectMeta` 建表，处理加字段（迁移策略待定）；
+2. **模式装载**：从 `.hola` 的 `Schema` 建表，处理加字段（迁移策略待定）；
 3. **`_id` 生成**：单调或随机，只要唯一；
 4. **版本与冲突检测**；
 5. **原子边界**：`Transaction` 需要的 begin/commit/rollback；
@@ -112,5 +112,5 @@ ObjectMeta {                 // 模式：名字 + 字段
 - **引用完整性**：`data_type: "user_id"`、`lookup` 要不要在删除时检查；
 - **多 store**：一个 `Transaction` 只碰一个 store（[data-objects.md](./data-objects.md) §4.8）；
 - **`Resource` / `Attribute` / `Enum`**：它们在 `builtin-objects.md` §4 里各有参数表，
-  但语义（资源、枚举、属性）还没有像 `ObjectMeta` 这样定过；本版只把
-  `ObjectMeta` + `Property` 当作数据模型的核心。
+  但语义（资源、枚举、属性）还没有像 `Schema` 这样定过；本版只把
+  `Schema` + `Property` 当作数据模型的核心。

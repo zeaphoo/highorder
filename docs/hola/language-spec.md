@@ -25,7 +25,7 @@ Page {
 ```
 
 - **对象名（TypeName）**区分大小写，通常使用 PascalCase，例如 `Modal`、`Page`、
-  `PlainText`、`ObjectMeta`。
+  `PlainText`、`Schema`。
 - **属性名（propertyName）**区分大小写，通常使用 snake_case，例如 `name`、
   `title`、`route`、`text`、`data_type`。
 - **分隔符**：属性和列表元素可以用换行或逗号分隔。换行和逗号在多数位置等价。
@@ -153,7 +153,7 @@ Page {
 |---|---|
 | `Page` | `page` |
 | `PlainText` | `plain-text` |
-| `ObjectMeta` | `object-meta` |
+| `Schema` | `schema` |
 | `DataFormat` | `data-format` |
 | `RouteConfig` | `route-config` |
 
@@ -326,7 +326,7 @@ Page {
 ## 10. 与 HighOrder 的关系
 
 - Hola 语言本身定义**结构、值和表达式**。
-- 对象名（`Page`、`Modal`、`Button`、`ObjectMeta` 等）的语义由 HighOrder
+- 对象名（`Page`、`Modal`、`Button`、`Schema` 等）的语义由 HighOrder
   运行时定义，见 [builtin-objects.md](./builtin-objects.md)。
 - 编写 Hola 文件时：
   - 语法需符合本规范；

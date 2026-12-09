@@ -33,7 +33,7 @@
 | `Query` / `LocalValue` | [query-objects.md](./query-objects.md) §1 | 📝 参数与位置已定义，未实现 |
 | `CreateObject` / `UpdateObject` / `DeleteObject` | [data-objects.md](./data-objects.md) §3 | 📝 写语义（`patch`）、寻址、失败、返回已定义 |
 | `Transaction` | [data-objects.md](./data-objects.md) §4 | 📝 原子/隔离/取消/幂等已定义；**步骤间传值未定** |
-| 数据模型（`ObjectMeta`/`Property`/`_id`/版本/权限） | [data-model.md](./data-model.md) | 📝 已定义表面，**模式演进、引用完整性未定** |
+| 数据模型（`Schema`/`Property`/`_id`/版本/权限） | [data-model.md](./data-model.md) | 📝 已定义表面，**模式演进、引用完整性未定** |
 | `Format` / `Expr` | [query-objects.md](./query-objects.md) §1.5 | 📝 模板语法已定义；`DatetimeFormat` ❓（没有日期类型） |
 | `Page` / `Modal` / `Component` / `ComponentUse` | [builtin-objects.md](./builtin-objects.md) §3 | ❓ 有属性表，**没有"Page 应用如何被服务端执行"的语义** |
 | UI 对象（44 个） | [ui-objects.md](./ui-objects.md) | ❓ 属性表 + 渲染约定；没有渲染器 |
@@ -73,7 +73,7 @@
 2. **会话与全局状态**（❓）：`SetSession` 只有参数名；而 `locals` 每请求重来，
    任何"记住"都需要它。
 3. **`Transaction` 步骤间传值**（📝 缺一条）：没有它，事务无法表达"建了单再改库存"。
-4. **`ObjectMeta` 的模式演进 / 引用完整性**（📝 缺两条）：影响 store 的实现形状。
+4. **`Schema` 的模式演进 / 引用完整性**（📝 缺两条）：影响 store 的实现形状。
 5. **`ValidateLocals` / `ConditionCheck` 的失败报告**（❓）：决定"校验失败"是一次执行
    失败，还是返回一个可读的结果。
 
