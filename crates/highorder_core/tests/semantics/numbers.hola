@@ -1,0 +1,23 @@
+// output:
+// 3.5
+// 2
+// 1
+// 1024
+// -4
+// 7
+// true
+// 3
+// 3
+// 0.30000000000000004
+Program {
+    ConsoleOut { text: {{ str(7 / 2) }} }
+    ConsoleOut { text: {{ str(6 / 3) }} }
+    ConsoleOut { text: {{ str(7 % 2) }} }
+    ConsoleOut { text: {{ str(2 ** 10) }} }
+    ConsoleOut { text: {{ str(-2 ** 2) }} }
+    ConsoleOut { text: {{ str(1 + 2 * 3) }} }
+    ConsoleOut { text: {{ str(1 == 1.0) }} }
+    ConsoleOut { text: {{ str(1.5 + 1.5) }} }
+    ConsoleOut { text: {{ str(3.0) }} }
+    ConsoleOut { text: {{ str(0.1 + 0.2) }} }
+}

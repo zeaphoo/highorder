@@ -1,0 +1,20 @@
+// output:
+// null
+// null
+// null
+// null
+// null
+// null
+// fallback
+// true
+Program {
+    locals: { o: { a: 1 } }
+    ConsoleOut { text: {{ str(locals.missing) }} }
+    ConsoleOut { text: {{ str(locals.missing + 1) }} }
+    ConsoleOut { text: {{ str(locals.missing < 1) }} }
+    ConsoleOut { text: {{ str(locals.missing[0]) }} }
+    ConsoleOut { text: {{ str(locals.missing[0:2]) }} }
+    ConsoleOut { text: {{ str(locals.missing?.a) }} }
+    ConsoleOut { text: {{ str(locals.missing ?? "fallback") }} }
+    ConsoleOut { text: {{ str(locals.missing == null) }} }
+}

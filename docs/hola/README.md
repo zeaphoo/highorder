@@ -15,6 +15,7 @@ Hola（HighOrder Language）是 HighOrder 平台的声明式应用描述语言�
 | [design.md](./design.md) | 文档层/运行时边界、表达式、流程与系统对象约定 | 设计约定 |
 | [expressions.md](./expressions.md) | 表达式入口、语法、优先级、语义、兼容规则 | 规范草案 |
 | [grammar.ebnf](./grammar.ebnf) | 语法形式化描述 | 可执行用例在 `crates/hola_parser/tests/syntax/`；两者必须同改 |
+| [types.md](./types.md) | 值类型：有哪些类型、相等/真值/显示/转换/null 传播 | 可执行用例在 `crates/highorder_core/tests/semantics/`；改语义就同改 |
 | [namespace.md](./namespace.md) | 类型名中的命名空间（`System.String`） | 语法已实现，编译转换待完善 |
 | [io-objects.md](./io-objects.md) | `Program` 入口、`ConsoleOut`/`ConsoleInput` 控制台 I/O | v0 已实现 |
 | [net-objects.md](./net-objects.md) | `Fetch`：一次等待内的并发请求、JSON 读取、TLS 信任 | 已实现（HTTP + HTTPS，系统信任库） |

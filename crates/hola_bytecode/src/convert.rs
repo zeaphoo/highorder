@@ -74,6 +74,53 @@ pub fn length(value: &Value) -> Option<usize> {
     None
 }
 
+/// Every type name `is` and `as` accept.
+///
+/// One list, because three things ask the same question: the `is` operator
+/// (does this value have that type?), the `as` operator and the builtin
+/// conversions (what does that name convert to?), and the compiler (is that a
+/// type name at all, or a typo?). Aliases are included so `is integer` and
+/// `is int` cannot disagree.
+pub const TYPE_NAMES: &[&str] = &[
+    "null", "bool", "boolean", "int", "integer", "uint", "float", "number", "char", "string",
+    "str", "list", "array", "tuple", "object", "range", "function", "iterator",
+];
+
+/// Whether `name` is a type name `is`/`as` accept.
+pub fn is_type_name(name: &str) -> bool {
+    TYPE_NAMES.contains(&name)
+}
+
+/// Whether a value is of the named type (`docs/hola/types.md`).
+///
+/// An unknown name is `false` rather than an error: the compiler rejects one
+/// before a program runs, so a name reaching here is a host-provided string.
+pub fn is_type(value: &Value, name: &str) -> bool {
+    if !is_type_name(name) {
+        return false;
+    }
+
+    match name {
+        "null" => value.is_null(),
+        "bool" | "boolean" => value.is_bool(),
+        "int" | "integer" => value.is_integer(),
+        "uint" => value.as_unsigned().is_some(),
+        "float" => value.is_float(),
+        "number" => value.is_number(),
+        "char" => value.as_char().is_some(),
+        "string" | "str" => value.is_string(),
+        "list" | "array" => value.is_vec(),
+        "tuple" => value.is_tuple(),
+        "object" => value.is_object(),
+        "range" => value.is_range(),
+        "iterator" => value.is_iter(),
+        // A function value is `hola_vm`'s type, which this crate cannot name;
+        // `Vm` answers this one itself (`ops::is_type`).
+        "function" => false,
+        _ => false,
+    }
+}
+
 /// A value which cannot be sliced.
 #[derive(Debug, Clone, Copy)]
 pub struct NotSliceable {

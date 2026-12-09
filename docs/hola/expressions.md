@@ -197,6 +197,9 @@ arguments       = expression { "," expression } ;
 
 ## 5. 语义约定
 
+> 值类型本身（有哪些类型、相等、显示、`is`/`as`）见 [types.md](./types.md)；
+> 本节是运算与求值层面的约定。
+
 ### 5.1 真值
 
 以下值在条件中为 `false`：

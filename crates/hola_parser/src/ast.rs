@@ -267,6 +267,13 @@ pub enum ExprKind {
     Conditional(Box<Expr>, Box<Expr>, Box<Expr>),
     /// `left ?? right`, which is `left` unless it is `null`.
     Coalesce(Box<Expr>, Box<Expr>),
+    /// `value is int` — whether `value` is of the named type.
+    ///
+    /// The right-hand side is a *type name*, not an expression: `int` is not a
+    /// variable, and writing one has to reach the runtime as the string it is.
+    Is(Box<Expr>, String),
+    /// `value as int` — a conversion, which fails rather than answering `null`.
+    As(Box<Expr>, String),
 }
 
 #[derive(Debug, PartialEq, Copy, Clone)]

@@ -1,0 +1,29 @@
+// output:
+// {"a": 1, "b c": 2}
+// {"a": 1, "b c": 2}
+// true
+// [1, "a", null]
+// null
+// null
+// 3
+// 0.30000000000000004
+// héllo
+Program {
+    locals: {
+        first: { "b c": 2, a: 1 }
+        second: { a: 1, "b c": 2 }
+        list: [1, "a", null]
+    }
+    ConsoleOut { text: {{ str(locals.first) }} }
+    ConsoleOut { text: {{ str(locals.second) }} }
+    ConsoleOut { text: {{ str(locals.first == locals.second) }} }
+    ConsoleOut { text: {{ str(locals.list) }} }
+    ConsoleOut { text: {{ str(locals.first.missing) }} }
+    ConsoleOut { text: {{ str(null) }} }
+    ConsoleOut { text: {{ str(3.0) }} }
+    ConsoleOut { text: {{ str(0.1 + 0.2) }} }
+    ConsoleOut { text: {{ "héllo" }} }
+}
+// The display form is for people, so it does not keep the type
+// (docs/hola/types.md §7). Object keys show in source order; equality ignores
+// that order, which is what the `true` above is about.

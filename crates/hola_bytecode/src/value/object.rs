@@ -135,9 +135,14 @@ impl FromIterator<(Arc<str>, Value)> for Object {
 
 impl fmt::Debug for Object {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Sorted for the same reason `Value`'s display sorts: the map's own
+        // order is a hash order, so it is not the same twice.
+        let mut fields = self.iter().collect::<std::vec::Vec<_>>();
+        fields.sort_by(|a, b| a.0.cmp(b.0));
+
         let mut debug = f.debug_map();
 
-        for (key, value) in self.iter() {
+        for (key, value) in fields {
             debug.entry(&&**key, value);
         }
 

@@ -84,8 +84,12 @@ orExpression        = andExpression , { orOr , andExpression } ;
 
 andExpression       = inExpression , { andAnd , inExpression } ;
 
-(* `in` binds looser than `==`, so `a in b == c` is `a in (b == c)`. *)
-inExpression        = equalityExpression , { inKeyword , equalityExpression } ;
+(* `in` binds looser than `==`, so `a in b == c` is `a in (b == c)`.
+   `is` sits at the same level: it is a test, not a comparison.
+   `as` binds tighter than any arithmetic (`1 + 1 as float` is `1 + (1 as float)`).
+   Both take a *type name*, not an expression — `int` is not a variable. *)
+inExpression        = equalityExpression ,
+                      { ( inKeyword | isKeyword ) , typeName , equalityExpression } ;
 
 equalityExpression  = comparisonExpression ,
                       { ( equalEqual | bangEqual ) , comparisonExpression } ;
@@ -97,8 +101,26 @@ comparisonExpression = additiveExpression ,
 additiveExpression  = multiplicativeExpression ,
                       { ( plus | minus ) , multiplicativeExpression } ;
 
-multiplicativeExpression = unaryExpression ,
-                           { ( star | slash | percent ) , unaryExpression } ;
+multiplicativeExpression = castExpression ,
+                           { ( star | slash | percent ) , castExpression } ;
+
+castExpression      = unaryExpression , [ asKeyword , typeName ] ;
+
+(* The names `is` and `as` accept; the same list the runtime answers to
+   (`types.md` §6.1). *)
+typeName            = "null"
+                    | "bool" | "boolean"
+                    | "int" | "integer"
+                    | "uint"
+                    | "float" | "number"
+                    | "char"
+                    | "string" | "str"
+                    | "list" | "array"
+                    | "tuple"
+                    | "object"
+                    | "range"
+                    | "function"
+                    | "iterator" ;
 
 (* A unary operator binds looser than `**`, so `-2 ** 2` is `-(2 ** 2)`. *)
 unaryExpression     = ( bang | minus ) , unaryExpression
@@ -155,9 +177,9 @@ upperIdent      = ("A".."Z" | "_") , { letter | digit } ;
 lowerIdent      = "a".."z" , { letter | digit } ;
 
 (* A lower-case word in document position is a property key, except for the
-   three keywords. `in` is a keyword only inside an expression, so a property
-   may still be called `in`. *)
-propertyName    = lowerIdent - ( "true" | "false" | "null" | "in" ) ;
+   three literal keywords. `in`, `is` and `as` are keywords only inside an
+   expression, so a property may still be called `in`. *)
+propertyName    = lowerIdent - ( "true" | "false" | "null" ) ;
 
 nullLiteral     = "null" ;
 
@@ -260,3 +282,7 @@ andAnd          = "&&" ;
 orOr            = "||" ;
 
 inKeyword       = "in" ;
+
+isKeyword       = "is" ;
+
+asKeyword       = "as" ;

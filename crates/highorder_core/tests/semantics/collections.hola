@@ -1,0 +1,31 @@
+// output:
+// 4
+// two
+// ["two", true]
+// [1, "two", true, null]
+// 1
+// 2
+// null
+// true
+// true
+// true
+// 2
+Program {
+    locals: {
+        list: [1, "two", true, null]
+        map: { a: 1, "b c": 2 }
+        same: { a: 1, "b c": 2 }
+        reordered: { "b c": 2, a: 1 }
+    }
+    ConsoleOut { text: {{ str(len(locals.list)) }} }
+    ConsoleOut { text: {{ str(locals.list[1]) }} }
+    ConsoleOut { text: {{ str(locals.list[1:3]) }} }
+    ConsoleOut { text: {{ str(locals.list) }} }
+    ConsoleOut { text: {{ str(locals.map.a) }} }
+    ConsoleOut { text: {{ str(locals.map["b c"]) }} }
+    ConsoleOut { text: {{ str(locals.map.missing) }} }
+    ConsoleOut { text: {{ str(locals.list == locals.list) }} }
+    ConsoleOut { text: {{ str(locals.map == locals.same) }} }
+    ConsoleOut { text: {{ str(locals.map == locals.reordered) }} }
+    ConsoleOut { text: {{ str(len(locals.map)) }} }
+}

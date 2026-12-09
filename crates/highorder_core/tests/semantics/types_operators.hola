@@ -1,0 +1,25 @@
+// output:
+// true
+// false
+// true
+// true
+// true
+// true
+// true
+// false
+// 2
+// 42
+// 2
+Program {
+    ConsoleOut { text: {{ str(1 is int) }} }
+    ConsoleOut { text: {{ str(1 is float) }} }
+    ConsoleOut { text: {{ str(1 is number) }} }
+    ConsoleOut { text: {{ str(1.0 is number) }} }
+    ConsoleOut { text: {{ str("x" is string) }} }
+    ConsoleOut { text: {{ str(null is null) }} }
+    ConsoleOut { text: {{ str([1] is list) }} }
+    ConsoleOut { text: {{ str([1] is tuple) }} }
+    ConsoleOut { text: {{ str(1 + 1 as float) }} }
+    ConsoleOut { text: {{ str("42" as int) }} }
+    ConsoleOut { text: {{ str(2.9 as int) }} }
+}

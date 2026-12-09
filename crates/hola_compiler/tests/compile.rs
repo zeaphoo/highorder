@@ -1,4 +1,4 @@
-use hola_bytecode::inst::{InstArithmeticOp, InstValue, Kind};
+use hola_bytecode::inst::{InstArithmeticOp, InstOp, InstValue, Kind};
 use hola_compiler::compile_source;
 use hola_core::Hash;
 
@@ -488,4 +488,49 @@ fn a_data_process_is_expanded_rather_than_called() {
         &registry,
     )
     .expect("DataProcess is structure, not a function");
+}
+
+#[test]
+fn a_type_name_which_is_not_a_type_is_a_compile_error() {
+    // `is` answers `false` for an unknown name, so without this check a typo
+    // would silently be false for ever.
+    let source = "Program { ConsoleOut { text: {{ 1 is integerr }} } }\n";
+    let error = compile_source(source).expect_err("not a type name");
+
+    assert!(
+        error.message.contains("unknown type name `integerr`"),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
+fn is_and_as_lower_to_the_type_instructions() {
+    let compiled = compile_source(r#"Program { ConsoleOut { text: {{ 1 is int }} } }"#).unwrap();
+
+    let kinds = compiled.programs[0]
+        .unit
+        .iter_instructions()
+        .map(|(_, inst)| inst.kind)
+        .collect::<Vec<_>>();
+
+    assert!(kinds
+        .iter()
+        .any(|kind| matches!(kind, Kind::Op { op: InstOp::Is, .. })));
+
+    // The type name is a string value, so the instruction compares against an
+    // ordinary operand rather than an immediate.
+    assert!(kinds.iter().any(|kind| matches!(kind, Kind::String { .. })));
+}
+
+#[test]
+fn two_values_without_an_operator_do_not_compile() {
+    // `{{ 1 2 }}` used to evaluate to 1: the parser dropped the rest.
+    let error = compile_source("Program { a: {{ 1 2 }} }").expect_err("that is not one expression");
+
+    assert!(
+        error.message.contains("after the expression"),
+        "{}",
+        error.message
+    );
 }

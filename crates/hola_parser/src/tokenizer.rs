@@ -35,6 +35,8 @@ pub enum TokenKind {
     StarStar,    // **
     Question,    // ?
     QuestionDot, // ?.
+    Is,          // is
+    As,          // as
     In,          // in
     Bang,        // !
     Equal,       // =
@@ -311,9 +313,11 @@ impl Tokenizer {
         let kind = match value.as_str() {
             "true" | "false" => TokenKind::BoolLiteral,
             "null" => TokenKind::NullLiteral,
-            // `in` is an operator, but only inside an expression: a property
-            // may still be called `in`.
+            // `in`, `is` and `as` are operators, but only inside an expression:
+            // a property may still be called `in`, `is` or `as`.
             "in" if self.state == TokenizerState::InExpression => TokenKind::In,
+            "is" if self.state == TokenizerState::InExpression => TokenKind::Is,
+            "as" if self.state == TokenizerState::InExpression => TokenKind::As,
             _ => {
                 if self.state == TokenizerState::Default && first.is_ascii_lowercase() {
                     TokenKind::PropertyName

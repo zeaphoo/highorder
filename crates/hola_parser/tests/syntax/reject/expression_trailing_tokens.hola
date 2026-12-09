@@ -1,0 +1,4 @@
+// expect: after the expression
+// Two values without an operator used to be silently dropped: this evaluated
+// to 1.
+Program { a: {{ 1 2 }} }

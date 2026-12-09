@@ -29,7 +29,22 @@ enum Precedence {
 // The main function to parse an expression.
 pub fn parse_expression(tokens: &[Token]) -> Result<Expr, SyntaxError> {
     let mut parser = ExpressionParser::new(tokens);
-    parser.parse_precedence(Precedence::Assignment)
+    let expression = parser.parse_precedence(Precedence::Assignment)?;
+
+    // Leftover tokens used to be dropped silently, so `{{ 1 2 }}` evaluated to
+    // 1 and `{{ 1 is int }}` evaluated to 1 (before `is` existed): a missing
+    // operator is a mistake, not whitespace.
+    if let Some(token) = tokens.get(parser.cursor) {
+        return Err(SyntaxError::new(
+            format!(
+                "Unexpected token {:?} `{}` after the expression.",
+                token.kind, token.value
+            ),
+            token.span,
+        ));
+    }
+
+    Ok(expression)
 }
 
 struct ExpressionParser<'a> {
@@ -67,6 +82,9 @@ impl<'a> ExpressionParser<'a> {
                 }
                 TokenKind::LBracket => {
                     expr = self.parse_list_get(expr)?;
+                }
+                TokenKind::Is | TokenKind::As => {
+                    expr = self.parse_type_operator(expr)?;
                 }
                 _ => {
                     expr = self.parse_infix(expr)?;
@@ -230,6 +248,8 @@ impl<'a> ExpressionParser<'a> {
             TokenKind::OrOr => Precedence::Or,
             TokenKind::Dot | TokenKind::QuestionDot | TokenKind::LParen => Precedence::Call,
             TokenKind::LBracket => Precedence::Index,
+            TokenKind::Is => Precedence::In,
+            TokenKind::As => Precedence::Unary,
             _ => Precedence::None,
         }
     }
@@ -353,6 +373,31 @@ impl<'a> ExpressionParser<'a> {
             ExprKind::Get(Box::new(left), token.value.clone()),
             span,
         ))
+    }
+
+    /// `value is int` and `value as int`.
+    ///
+    /// The right-hand side is a type name, so it is consumed as one rather than
+    /// parsed as an expression — `int` would otherwise be an unknown variable.
+    fn parse_type_operator(&mut self, value: Expr) -> Result<Expr, SyntaxError> {
+        let operator = self.advance();
+
+        let name = self.expect_token("Expect a type name after `is`/`as`.")?;
+
+        // `null` is a type name as well as a literal, so `is null` is spelled
+        // with the keyword the lexer already knows.
+        if name.kind != TokenKind::Identifier && name.kind != TokenKind::NullLiteral {
+            return Err(unexpected(name, "where a type name belongs"));
+        }
+
+        let span = Span::union_span(value.span, name.span);
+        let kind = if operator.kind == TokenKind::Is {
+            ExprKind::Is(Box::new(value), name.value.clone())
+        } else {
+            ExprKind::As(Box::new(value), name.value.clone())
+        };
+
+        Ok(Expr::new(kind, span))
     }
 
     /// `base?.field`, the checked form of `.`.

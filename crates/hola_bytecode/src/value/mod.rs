@@ -763,9 +763,15 @@ impl fmt::Display for Displayer<'_> {
                 }
 
                 if let Some(object) = this.as_object() {
+                    // Sorted, because the map's own order is a hash order: it
+                    // differs between processes, which would make a program's
+                    // output differ between runs of the same program.
+                    let mut fields = object.iter().collect::<std::vec::Vec<_>>();
+                    fields.sort_by(|a, b| a.0.cmp(b.0));
+
                     write!(f, "{{")?;
 
-                    for (index, (key, value)) in object.iter().enumerate() {
+                    for (index, (key, value)) in fields.into_iter().enumerate() {
                         if index > 0 {
                             write!(f, ", ")?;
                         }

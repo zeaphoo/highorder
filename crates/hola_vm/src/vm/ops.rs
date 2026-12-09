@@ -456,44 +456,24 @@ fn cast(value: Value, target: Value) -> Result<Value, VmError> {
 }
 
 fn is_type(value: &Value, target: &Value) -> Result<bool, VmError> {
-    if let Some(name) = target.as_string() {
-        const NAMES: &[&str] = &[
-            "null", "bool", "boolean", "int", "integer", "uint", "float", "number", "char",
-            "string", "str", "list", "array", "tuple", "object", "range", "function", "iterator",
-        ];
+    let Some(name) = target.as_string() else {
+        return Err(VmError::new(VmErrorKind::ExpectedType {
+            expected: "type name",
+            actual: target.type_info(),
+        }));
+    };
 
-        let name = name.as_str();
-
-        if !NAMES.contains(&name) {
-            return Ok(false);
-        }
-
-        return Ok(match name {
-            "null" => value.is_null(),
-            "bool" | "boolean" => value.is_bool(),
-            "int" | "integer" => value.is_integer(),
-            "uint" => value.as_unsigned().is_some(),
-            "float" => value.is_float(),
-            "number" => value.is_number(),
-            "char" => value.as_char().is_some(),
-            "string" | "str" => value.is_string(),
-            "list" | "array" => value.is_vec(),
-            "tuple" => value.is_tuple(),
-            "object" => value.is_object(),
-            "range" => value.is_range(),
-            "iterator" => value.is_iter(),
-            "function" => value
-                .as_any()
-                .map(|object| object.is::<Function>())
-                .unwrap_or(false),
-            _ => false,
-        });
+    // The list of names and every other answer live with the values
+    // (`hola_bytecode::convert`), so `is` and `as` cannot disagree. A function
+    // value is this crate's type, so it is the one case answered here.
+    if name.as_str() == "function" {
+        return Ok(value
+            .as_any()
+            .map(|object| object.is::<Function>())
+            .unwrap_or(false));
     }
 
-    Err(VmError::new(VmErrorKind::ExpectedType {
-        expected: "type name",
-        actual: target.type_info(),
-    }))
+    Ok(hola_bytecode::convert::is_type(value, name.as_str()))
 }
 
 /// Numeric negation.

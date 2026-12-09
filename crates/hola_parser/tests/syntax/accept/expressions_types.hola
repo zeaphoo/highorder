@@ -1,0 +1,15 @@
+// `is` and `as`: a value tested or converted against a type name. The right
+// hand side is a type name, not an expression, so `int` here is not a variable.
+Program {
+    a: {{ 1 is int }}
+    b: {{ 1 is integer }}
+    c: {{ 1 is float }}
+    d: {{ 1.0 is number }}
+    e: {{ "x" is string }}
+    f: {{ null is null }}
+    g: {{ locals is object }}
+    h: {{ locals is list }}
+    i: {{ 1 as float }}
+    j: {{ "42" as int }}
+    k: {{ 1 + 1 as float }}
+}

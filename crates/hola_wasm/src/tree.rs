@@ -92,6 +92,12 @@ pub enum NodeKind {
     Conditional,
     /// `a ?? b`.
     Coalesce,
+    /// `a is int`.
+    Is,
+    /// `a as int`.
+    As,
+    /// The type name of an `is`/`as`, e.g. the `int`.
+    TypeName,
     /// A `//` or `/* */` comment.
     Comment,
     /// An operator which is not part of a larger construct, e.g. `in`.
@@ -129,6 +135,9 @@ pub const NAMES: &[&str] = &[
     "Slice",
     "Conditional",
     "Coalesce",
+    "Is",
+    "As",
+    "TypeName",
     "Comment",
     "Operator",
     "Punctuation",
@@ -368,6 +377,8 @@ fn expr_node(expression: &Expr) -> Node {
         ExprKind::Slice(..) => NodeKind::Slice,
         ExprKind::Conditional(..) => NodeKind::Conditional,
         ExprKind::Coalesce(..) => NodeKind::Coalesce,
+        ExprKind::Is(..) => NodeKind::Is,
+        ExprKind::As(..) => NodeKind::As,
     };
 
     let mut node = Node::new(kind, expression.span);
@@ -409,6 +420,23 @@ fn expr_node(expression: &Expr) -> Node {
             node.children.push(expr_node(then));
             node.children.push(expr_node(other));
         }
+        ExprKind::Is(value, name) | ExprKind::As(value, name) => {
+            node.children.push(expr_node(value));
+
+            // The AST keeps the type name as a string, not as a node with a
+            // span: it is always the expression's last token, so its range is
+            // the tail of the expression. (The parser rejects trailing tokens,
+            // which is what makes that exact.)
+            let end = expression.span.end.0;
+            let start = end - name.len() as u32;
+
+            node.children.push(Node {
+                kind: NodeKind::TypeName,
+                start,
+                end,
+                children: Vec::new(),
+            });
+        }
         ExprKind::Variable(_) | ExprKind::Literal(_) => {}
     }
 
@@ -434,6 +462,9 @@ fn token_kind(kind: TokenKind) -> Option<NodeKind> {
         TokenKind::Comment => NodeKind::Comment,
         TokenKind::In => NodeKind::Operator,
         TokenKind::Unknown => NodeKind::Unknown,
+        // `is` / `as` are operators; the type name after them is a leaf the
+        // AST adds, like a variable.
+        TokenKind::Is | TokenKind::As => NodeKind::Operator,
 
         TokenKind::Plus
         | TokenKind::Minus
@@ -502,7 +533,8 @@ fn collect_leaves(node: &Node, out: &mut HashSet<(u32, u32)>) {
         | NodeKind::Boolean
         | NodeKind::Null
         | NodeKind::Color
-        | NodeKind::Variable => {
+        | NodeKind::Variable
+        | NodeKind::TypeName => {
             out.insert((node.start, node.end));
         }
         _ => {}
@@ -659,6 +691,8 @@ fn all_token_kinds() -> Vec<TokenKind> {
         TokenKind::In,
         TokenKind::Unknown,
         TokenKind::Eof,
+        TokenKind::Is,
+        TokenKind::As,
     ]
 }
 
@@ -681,7 +715,7 @@ mod tests {
 
     #[test]
     fn every_token_kind_maps_to_something() {
-        assert_eq!(all_token_kinds().len(), 41);
+        assert_eq!(all_token_kinds().len(), 43);
         assert_eq!(token_kind(TokenKind::LineBreak), None);
         assert_eq!(token_kind(TokenKind::Plus), Some(NodeKind::Operator));
         assert_eq!(token_kind(TokenKind::LBrace), Some(NodeKind::Punctuation));
@@ -816,6 +850,25 @@ Program {
             "the tokens still describe the text"
         );
         check(&output.nodes, source.len() as u32, None);
+    }
+
+    #[test]
+    fn is_and_as_carry_their_type_name() {
+        // The type name is a leaf: it is what the editor colours as a type.
+        let source = "Program { a: {{ 1 is int }} b: {{ 2 as float }} }\n";
+        let output = parse(source);
+        let kinds = all_kinds(&output.nodes);
+
+        assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
+
+        let type_name = kinds
+            .iter()
+            .find(|(kind, ..)| *kind == NodeKind::TypeName)
+            .expect("a type name node");
+
+        assert_eq!(&source[type_name.1 as usize..type_name.2 as usize], "int");
+        assert!(kinds.iter().any(|(kind, ..)| *kind == NodeKind::Is));
+        assert!(kinds.iter().any(|(kind, ..)| *kind == NodeKind::As));
     }
 
     #[test]

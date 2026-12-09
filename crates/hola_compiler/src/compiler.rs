@@ -410,6 +410,37 @@ impl<'r> Compiler<'r> {
 
                 Ok(())
             }
+            ExprKind::Is(value, name) | ExprKind::As(value, name) => {
+                // A type name which is not a type is a typo, not a runtime
+                // question: `value is nope` would otherwise answer `false`
+                // for ever.
+                if !hola_bytecode::convert::is_type_name(name) {
+                    return Err(CompileError::new(format!("unknown type name `{name}`"))
+                        .at(expr.span, expr.span));
+                }
+
+                // The type name travels as a string value, which is what the
+                // instruction compares against (`InstOp::Is`/`As` take it as an
+                // ordinary operand, not as an immediate).
+                let value_slot = self.alloc();
+                self.compile_expr(value, value_slot)?;
+
+                let name_slot = self.alloc();
+                let slot = self.unit.insert_string(name.clone());
+
+                self.emit(Kind::String {
+                    slot,
+                    out: Output::keep(Address::new(name_slot)),
+                });
+
+                let operator = match expr.kind {
+                    ExprKind::Is(..) => InstOp::Is,
+                    _ => InstOp::As,
+                };
+
+                self.op(operator, value_slot, name_slot, out);
+                Ok(())
+            }
             ExprKind::OptionalGet(base, field) => {
                 // `base?.field` is `.` with a check: `null` base gives `null`
                 // and the access is skipped (`expressions.md` §5.2). The slot is
