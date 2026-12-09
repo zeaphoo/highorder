@@ -36,6 +36,18 @@ class HolaParser extends Parser {
         this.topID = nodeSet.types[0].id
     }
 
+    /**
+     * A copy of this parser whose node types carry `props` — highlighting,
+     * folding and indentation are NodeProps, and `Tree.build` reads them off
+     * the node set. Mirrors what `LRParser.configure` does upstream; without
+     * it `hola()` has no way to attach the props it passes in.
+     */
+    configure({ props = [] } = {}) {
+        const copy = Object.assign(Object.create(HolaParser.prototype), this)
+        copy.nodeSet = this.nodeSet.extend(...props)
+        return copy
+    }
+
     createParse(input, fragments, ranges) {
         const source = input.read(0, input.length)
         const { nodes } = this.wasm.parse(source)
