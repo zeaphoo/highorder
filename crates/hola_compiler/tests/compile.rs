@@ -560,3 +560,20 @@ fn two_values_without_an_operator_do_not_compile() {
         error.message
     );
 }
+
+#[test]
+fn as_needs_a_concrete_type() {
+    // `as number` used to mean `as float`, which reads as "1" either way.
+    let source = "Program { ConsoleOut { text: {{ 1 as number }} } }\n";
+    let error = compile_source(source).expect_err("`number` is a predicate");
+
+    assert!(
+        error.message.contains("`as` needs a concrete type"),
+        "{}",
+        error.message
+    );
+
+    // Asking is still fine.
+    compile_source("Program { ConsoleOut { text: {{ 1 is number }} } }")
+        .expect("`is number` asks a question");
+}

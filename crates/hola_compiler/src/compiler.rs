@@ -445,6 +445,16 @@ impl<'r> Compiler<'r> {
                         .at(expr.span, expr.span));
                 }
 
+                // `number` asks "is this numeric at all", which a conversion
+                // cannot answer: `as number` used to mean `as float`, and
+                // `str(1 as float)` is "1" — indistinguishable from an int.
+                if matches!(expr.kind, ExprKind::As(..)) && name == "number" {
+                    return Err(CompileError::new(
+                        "`as` needs a concrete type: write `as int` or `as float` (`number` only asks whether a value is numeric)",
+                    )
+                    .at(expr.span, expr.span));
+                }
+
                 // The type name travels as a string value, which is what the
                 // instruction compares against (`InstOp::Is`/`As` take it as an
                 // ordinary operand, not as an immediate).

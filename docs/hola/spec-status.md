@@ -17,6 +17,7 @@
 | 词法与文档结构（对象、属性、列表、注释） | [grammar.ebnf](./grammar.ebnf)、[language-spec.md](./language-spec.md) | ✅ 语料可执行（`hola_parser/tests/syntax/`） |
 | 表达式（运算、优先级、`??`/`?:`/`?.`、切片、调用、`is`/`as`） | [expressions.md](./expressions.md) | ✅ 语料 + 语义用例 |
 | 值类型（7 种、相等、真值、显示、转换、`null` 传播） | [types.md](./types.md) | ✅ 语义用例（`highorder_core/tests/semantics/`） |
+| `bigint`（任意精度整数）/ `decimal`（定点十进制） | [types.md](./types.md) §9.1 | ❓ 名字与边界已定，**六条语义待定**；`number` 现在只做谓词 |
 | 声明而非语句、`into:` 绑定 | [design.md](./design.md) §2、§2.1 | ✅ 语义用例 |
 | 作用域与上下文变量 | [expressions.md](./expressions.md) §6 | ✅ 只定义 `locals`；其余明确"本版不提供" |
 | 纯函数（`len`/`str`/…/`coalesce`） | [builtin-objects.md](./builtin-objects.md) §7 | ✅（11 个）+ 📝 需要能力的那批 |

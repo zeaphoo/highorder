@@ -231,7 +231,9 @@ pub fn cast(value: &Value, target: &str) -> Result<Value, CastError> {
                 actual: value.type_info(),
             })
         }
-        "float" | "number" => value
+        // `number` is deliberately absent: it is the *predicate* "is numeric",
+        // and a conversion has to pick between int and float.
+        "float" => value
             .as_float()
             .map(Value::float)
             .ok_or(CastError::NotConvertible {
