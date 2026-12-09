@@ -155,7 +155,7 @@ Page {
 | `PlainText` | `plain-text` |
 | `ObjectMeta` | `object-meta` |
 | `DataFormat` | `data-format` |
-| `ThingRouteConfig` | `thing-route-config` |
+| `RouteConfig` | `route-config` |
 
 带命名空间的类型名（如 `System.String`）需要先拆分再逐段转换，当前 JS
 编译器尚未完整处理，见 [namespace.md](./namespace.md)。

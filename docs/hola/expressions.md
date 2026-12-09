@@ -311,7 +311,6 @@ arguments       = expression { "," expression } ;
 | `meta` | `formula`、`lookup.filter` | 当前数据对象 |
 | `locals` | Page / Modal / Action | 当前局部值 |
 | `user` | 全局 | 当前登录用户 |
-| `player` | 全局 | 应用用户档案（兼容） |
 | `field` | `TableColumn` | 当前字段/单元格 |
 | `app` | 全局 | 应用信息 |
 | `route` | 全局 | 当前路由 |

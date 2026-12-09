@@ -15,15 +15,15 @@
 | `Page` | `page` |
 | `PlainText` | `plain-text` |
 | `ObjectMeta` | `object-meta` |
-| `ThingRouteConfig` | `thing-route-config` |
+| `RouteConfig` | `route-config` |
 
 顶层对象按类别分组：
 
 | 类别 | 默认对象 |
 |---|---|
 | `interfaces` | `Page`、`Modal`、`Component` |
-| `actions` | `Action`、`Task` |
-| `objects` | `ObjectMeta`、`Attribute`、`Resource`、`Config`、`Currency`、`Variable`、`Item` 及其他 |
+| `actions` | `Action` |
+| `objects` | `ObjectMeta`、`Attribute`、`Resource`、`Config` |
 
 未在映射表中的对象默认归入 `objects`。
 
@@ -37,7 +37,6 @@
 | `meta` | `Property.formula`、`lookup.filter` | 当前数据对象 |
 | `locals` | Page / Modal / Action | 当前表单或流程的局部值 |
 | `user` | 全局 | 当前登录用户 |
-| `player` | 全局 | 当前应用用户档案（兼容字段） |
 | `field` | `TableColumn` | 当前单元格/字段 |
 | `app` | 全局 | 应用信息 |
 | `route` | 全局 | 当前路由 |
@@ -211,7 +210,7 @@ Property {
     name: "owner"
     data_type: "user_id"
     lookup: {
-        from: "player"
+        from: "user"
         filter: "it.user_id == meta.owner"
     }
 }
@@ -302,13 +301,13 @@ Resource {
 | `mutex` | 互斥区间配置 |
 | `elements` / 子对象 | `Property` 列表 |
 
-### 4.6 Config / ThingRouteConfig
+### 4.6 Config / RouteConfig
 
 应用配置。
 
 ```hola
 Config {
-    ThingRouteConfig {
+    RouteConfig {
         device_type: "meetingroom"
         home_url: "/meetingroom"
     }
@@ -318,7 +317,7 @@ Config {
 | 对象 | 属性 |
 |---|---|
 | `Config` | 子对象列表 |
-| `ThingRouteConfig` | `device_type`、`home_url` |
+| `RouteConfig` | `device_type`、`home_url` |
 
 ## 5. 行为与命令对象
 
@@ -469,24 +468,7 @@ formula: "every(meta.todos).done == true"
 新脚本建议使用更明确的集合方法（设计中的 `std.list.*`），例如
 `meta.todos.where(...)` / `meta.todos.count(...)`。
 
-## 8. 预留与兼容类型
-
-以下类型在分类表或渲染器中被识别，但语义由平台扩展或旧版本定义。
-编写新应用时不要依赖未列出的属性。
-
-| 类型 | 说明 |
-|---|---|
-| `Task` | 平台任务（actions 类别） |
-| `Currency` | 虚拟货币（objects 类别，预留） |
-| `Variable` | 变量（objects 类别，预留） |
-| `Item` | 道具/商品（objects 类别，预留） |
-| `Playable` | 可玩内容配置（平台扩展） |
-| `Advertisement` | 广告配置（平台扩展） |
-| `Motion` | 动效（渲染器跳过） |
-| `Thing` | 设备/终端（平台扩展） |
-| `Player` | 应用用户档案（平台扩展） |
-
-## 9. 已知实现差异
+## 8. 已知实现差异
 
 新的 `highorder` Web 客户端仍在迁移中，部分渲染器接受别名：
 
@@ -502,7 +484,7 @@ formula: "every(meta.todos).done == true"
 **语言层面的规范写法**是「子对象」；编译后统一落到 `elements`。别名只用于
 兼容旧渲染器，不应在新代码中使用。
 
-## 10. 相关文档
+## 9. 相关文档
 
 - [language-spec.md](./language-spec.md)：语法
 - [expressions.md](./expressions.md)：表达式规范

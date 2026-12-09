@@ -26,7 +26,7 @@ Query {
 
 | 属性 | 说明 |
 |---|---|
-| `from` | 数据源，如 `object.todo`、`player` |
+| `from` | 数据源，如 `object.todo` |
 | `filter` | 过滤表达式 |
 | `order_by` | 排序，`-` 表示倒序 |
 | `group_by` | 分组字段 |
