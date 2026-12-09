@@ -158,3 +158,9 @@ export async function hola_editor(options) {
         parent: document.getElementById(options["parent_id"])
     })
 }
+
+// The entry file is the whole public surface: `src/` is not published (see
+// .npmignore), so anything a consumer needs has to be re-exported here rather
+// than reached through a deep import that only worked in the repository.
+export { hola } from './hola.js'
+export { holaLinter } from './lint.js'

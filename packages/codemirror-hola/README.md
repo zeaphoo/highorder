@@ -27,6 +27,12 @@ scripts/build-wasm.sh --copy     # from the repository root
 `pnpm dev` and `pnpm build` run it for you (`predev`/`prebuild`). It needs only
 the `wasm32-unknown-unknown` target — no `wasm-bindgen`, no `wasm-pack`.
 
+`pnpm build` writes three files to `dist/`: `index.js` (the ESM entry that
+`package.json` points at), `codemirror_hola_editor.iife.js` (a `<script>` build
+of the same code) and `hola_wasm.wasm` (the parser, for callers who would
+rather load the module themselves). There is no CJS build: CodeMirror 6 and
+lezer are ESM only, so the package does not pretend to be requireable.
+
 ## API Reference
 
 ```js
@@ -35,8 +41,8 @@ import { hola_editor } from '@highorder/codemirror-hola'
 await hola_editor({
     code: 'Program { ConsoleOut { text: "hi" } }',
     parent_id: 'app',
-    // Where the module is, if your bundler does not handle `.wasm` imports.
-    // The default is `./hola_wasm.wasm` next to this package's sources.
+    // Where the module is, if you would rather load it yourself: the bundle
+    // also inlines it, which is what happens when this is omitted.
     wasm: new URL('@highorder/codemirror-hola/hola_wasm.wasm', import.meta.url),
     changed_cb: (code) => {},
 })
@@ -49,7 +55,7 @@ instantiated before an `EditorState` can hold its tree. It returns the
 For a language support without the editor shell:
 
 ```js
-import { hola } from '@highorder/codemirror-hola/src/hola.js'
+import { hola } from '@highorder/codemirror-hola'
 
 const { support } = await hola(wasmUrl)   // a LanguageSupport
 ```
