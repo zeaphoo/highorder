@@ -29,19 +29,10 @@
 
 ## 2. 上下文变量
 
-表达式和命令对象可以读取以下上下文：
-
-| 变量 | 出现位置 | 含义 |
-|---|---|---|
-| `it` | `Query.filter`、`Foreach`、事件处理 | 当前元素/当前行 |
-| `meta` | `Property.formula`、`lookup.filter` | 当前数据对象 |
-| `locals` | Page / Modal / Action | 当前表单或流程的局部值 |
-| `user` | 全局 | 当前登录用户 |
-| `field` | `TableColumn` | 当前单元格/字段 |
-| `app` | 全局 | 应用信息 |
-| `route` | 全局 | 当前路由 |
-| `platform` | 全局 | 平台信息 |
-| `value` | 输入事件 | 当前输入值 |
+本版只有一个根变量：**`locals`**（声明 + `into:` 写回）。其余名字（`it`、`meta`、
+`user`、`app`、`route`、`platform`、`field`、`value`）**不在这一版**，写出来是
+编译期错误；它们将来各自需要什么前提，见
+[expressions.md](./expressions.md) §6。
 
 ## 3. 核心文档对象
 
@@ -173,10 +164,26 @@ Action {
 
 | 属性 | 说明 |
 |---|---|
-| `name` | 动作名 |
-| `locals` | 局部值 |
+| `name` | 动作名，`InvokeAction { name }` 引用它 |
+| `locals` | 局部值，动作自己的 `locals` |
 | `elements` / 子对象 | 命令步骤，按文档顺序执行 |
 | `handlers` | 兼容写法 |
+
+**调用语义**（`InvokeAction { name: "make-todo-done" args: { … } }`）：
+
+| 方面 | 规定 |
+|---|---|
+| 参数绑定 | `args` 的每个键写进该 `Action` 的 `locals`（覆盖同名声明值） |
+| 执行 | 步骤按文档顺序执行，每条等待完成 |
+| 作用域 | 动作有自己的 `locals`；读不到调用者的 `locals`（除非通过 `args` 传入） |
+| 返回值 | 最后一条命令的返回值；没有步骤时是 `null` |
+| 失败 | 动作失败 → 整个 `InvokeAction` 失败，调用者剩余步骤不执行 |
+| 递归 | 允许自调用；深度受执行嵌套上限约束（`MAX_VALUE_DEPTH` 之外的执行深度由预算兜住） |
+| 并发 | 动作在**同一个执行**里同步跑完，不另起任务 |
+
+> **未实现**：`Action` 不是命令，编译器不会为它产生代码，`InvokeAction` 也还没有
+> handler。上面这些是定义；实现时它需要一个"在执行内部调用另一段命令"的能力，
+> 而当前 VM 只有"调用函数"（P4），还没有"调用一段对象树"。
 
 ## 4. 数据模型对象
 
@@ -370,30 +377,81 @@ ValidateLocals {
 | `SetSession` | `session`、`user` | 设置会话 |
 | `ClearSession` | — | 清除会话 |
 
-## 6. 事件
+## 6. 事件与钩子
 
-元素通过 `events` 绑定事件：
+### 6.1 是什么
+
+事件是**元素**上的属性，值是一条命令（或命令列表）。它回答"用户点了这个按钮之后
+跑哪些命令"。钩子是**页面/对象级**的同类东西，回答"什么时候、在什么条件下跑"。
 
 ```hola
 Button {
     text: "Done"
-    events: {
-        click: UpdateObject {
-            name: "object.todo"
-            object_id: {{ it._id }}
-            value: { done: true }
+    events: { click: UpdateObject { name: "object.todo" object_id: {{ locals.todo_id }} value: { done: true } } }
+}
+```
+
+### 6.2 值的形状
+
+| 写法 | 含义 |
+|---|---|
+| `click: Cmd { … }` | 一条命令 |
+| `click: [ Cmd { … } Cmd2 { … } ]` | 按顺序执行（**没有原子性**，见 [data-objects.md](./data-objects.md) §4.6） |
+| `click: []` | 什么也不做 |
+
+命令**不能**在里面再包命令（`Cmd { … Cmd { … } }` 是编译期错误）——要顺序执行就
+用列表。
+
+### 6.3 执行语义
+
+| 问题 | 规定 |
+|---|---|
+| 谁触发 | 渲染器/客户端，不是语言层 |
+| 在哪执行 | 服务端一次执行（与 `Program` 同一条执行路径，见 [design.md](./design.md) §4） |
+| 顺序 | 列表按书写顺序，逐个 `await` 完毕再下一个 |
+| 失败 | 一条命令失败 → 该事件剩余的命令不执行，整个执行失败（本版没有错误处理语句） |
+| 能读什么 | 该元素的 `locals`（`{{ locals.x }}`）；`it`/`value` **本版不提供**（[expressions.md](./expressions.md) §6.2） |
+| 能写什么 | `into:` 写该元素的 `locals`；数据命令写存储 |
+| 返回值 | 事件没有返回值；最后一条命令的返回值被丢弃 |
+| 幂等 | 由命令自己保证（数据写入用 `if_version`/`idempotency_key`） |
+
+### 6.4 事件名
+
+常见事件名：`click`、`change`、`changed`、`check`、`toggle`、`select`、`input`。
+名字由渲染器定义：语言层不校验，未知事件名不报错（渲染器不认识就不触发）。
+
+兼容写法：`handlers: { click: … }` 与 `events` 等价。
+
+### 6.5 钩子 `hooks`
+
+页面级钩子：
+
+```hola
+Page {
+    name: "home"
+    hooks: {
+        load: {
+            condition: {{ locals.ready == false }}
+            handlers: [ Query { from: "object.todo" into: "todos" } ]
         }
     }
 }
 ```
 
-- 事件值可以是单个命令对象，也可以是**命令列表**（按顺序执行）：
-  `click: [ ValidateLocals { … } UpdateObject { … } ]`。
-- 一个命令对象**不能**在里面再放命令：`ConsoleOut { … ConsoleOut { … } }` 是编译期
-  错误。要顺序执行就写成兄弟或列表。
-- 常见事件名：`click`、`change`、`changed`、`check`、`toggle`、`select`、`input`。
-- 兼容写法：`handlers: { click: ... }`。
-- 页面级钩子使用 `hooks`，包含 `condition` 和 `handlers`。
+| 属性 | 说明 |
+|---|---|
+| 键名 | 钩子名（`load`、`unload`、`refresh`…），由渲染器定义 |
+| `condition` | 可省略；为 `false` 时不执行（本版未接入，见下） |
+| `handlers` | 一条命令或命令列表 |
+
+> `hooks[].condition` 与旧文档里的 `Property.condition` 一样，属于**未接入**的
+> 兼容槽位：它们是字符串表达式，本版不求值（[expressions.md](./expressions.md)
+> §6.3）。写 `{{ … }}` 也不会被求值 —— 这个位置还没有实现。
+
+### 6.6 本版状态
+
+事件与钩子**都没有实现**：没有渲染器，也没有 `Page`/`Button` 的 handler。
+上面这些是形状约定，供实现时对照。
 
 ## 7. 内置函数（`fn.*`）
 

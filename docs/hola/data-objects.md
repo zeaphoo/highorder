@@ -7,6 +7,9 @@
 > `Query` 作为命令、`CreateObject`/`UpdateObject`/`DeleteObject`、`Transaction`
 > 都没有实现。本文先把语义定死，实现逐条跟上。
 >
+> 这些命令操作的东西（表、行、`_id`、版本、权限）定义在
+> [data-model.md](./data-model.md)。
+>
 > 相关：[builtin-objects.md](./builtin-objects.md) §5 命令对象、
 > [query-objects.md](./query-objects.md) `Query`/`Foreach`、
 > [net-objects.md](./net-objects.md) `Fetch`。

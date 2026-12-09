@@ -88,15 +88,37 @@ Match {
 | `Match` | `value`、`elements`（`CaseValue`）、`default` |
 | `CaseValue` | `case`、`value` |
 
-### 1.5 Expr / Format / DatetimeFormat
+### 1.5 Expr / Format / DatetimeFormat（兼容对象）
 
-| 对象 | 属性 | 说明 |
-|---|---|---|
-| `Expr` | `expr` | 保留的内置表达式对象，特殊场景使用 |
-| `Format` | `format` | 字符串模板，如 `"{it.name}"` |
-| `DatetimeFormat` | `value`、`format` | 日期格式化，如 `YYYY-MM-DD` |
+这三个是**旧表达式的载体**：`Expr` 把一段字符串当表达式求值，`Format` 把一段
+字符串当模板展开。本版把它们定义为兼容对象，并指向唯一的规范写法 `{{ ... }}`。
 
-新代码优先使用 `{{ ... }}`；`Expr` 保留用于需要显式表达式节点的特殊场景。
+| 对象 | 属性 | 语义 | 状态 |
+|---|---|---|---|
+| `Expr` | `expr` | 把字符串当**表达式**求值：`Expr { expr: "it.done" }` ≡ `{{ it.done }}` | 未实现 |
+| `Format` | `format` | 把字符串当**模板**展开：`Format { format: "{it.name}" }` ≡ `{{ it.name }}`（文本形式） | 未实现 |
+| `DatetimeFormat` | `value`、`format` | 日期格式化 | **不可用**：语言里没有日期类型（[types.md](./types.md) §9） |
+
+#### 模板语法（`Format.format`）
+
+因为 `Format` 的 `format` 只是一个字符串，模板规则必须写死，否则每个渲染器都会
+发明一套：
+
+- `{路径}` 是占位符，`路径` 按**当前上下文**解析（与 `{{ }}` 同一套名字）：
+  `{it.name}`、`{locals.title}`；
+- 值按 [types.md](./types.md) §7 显示（`null` 显示为 `null`，字符串不带引号）；
+- `{{` 与 `}}` 是字面花括号；
+- 不闭合的 `{` 是错误；路径不存在得到 `null`（与表达式一致，不是空串）；
+- 没有位置参数（第 N 个占位符取第 N 个值）：`Format` 只认名字。
+
+> 与 VM 的关系：`hola_vm` 里有一条 `Kind::Format`（**位置** `{}` / `{:.2}`），
+> 那是 `{{ }}` 字符串模板的底层指令，**没有生产者**（[vm-testing.md](./vm-testing.md)
+> §3.1）。`Format` 对象走的是上面这套**命名**路径，两者不是同一个东西，不要混。
+
+#### `{{ }}` 与 `Format` 的选择
+
+新代码一律用 `{{ }}`：它是语言的一部分（有语法、有类型、有编译期检查），
+`Format` 只是字符串。`Format` 保留的唯一理由是旧文件与旧渲染器。
 
 ### 1.6 DataFormat / DataFilter / DataExtract
 

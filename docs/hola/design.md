@@ -29,7 +29,7 @@ HOLA **没有语句层**：没有赋值（`x = 1`、`a.b = 1`）、没有 `if`/`
 | 声明一组局部值 | `locals: { ... }` |
 | 读取局部值 | `{{ locals.x }}` |
 | 让命令的结果成为局部值 | 命令的 `into: "x"`，见 §2.1 |
-| 修改平台持有的状态 | 对象（`UpdateObject`、`SetSession`…），由 runtime 解释 |
+| 修改平台持有的状态 | 对象：存储里的行用 `UpdateObject`（[data-objects.md](./data-objects.md)），会话用 `SetSession`（**未定义**，见 [spec-status.md](./spec-status.md) §3） |
 | 分支 | 表达式里的 `?:`；流程分支用对象 |
 | 重复 | 集合对象（`Foreach`/`Query`），由 runtime/编译器展开 |
 
