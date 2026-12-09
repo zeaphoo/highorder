@@ -325,14 +325,37 @@ Config {
 
 ### 5.1 DataProcess
 
-命令序列容器。
+**把多条命令放进一个只接受单个对象的位置**（`events.click`、`hooks.handlers`、
+`confirm.click`、`Action` 的步骤）。
 
 ```hola
-DataProcess {
-    UpdateObject { ... }
-    InvokeAction { ... }
+Action {
+    name: "save"
+    DataProcess {
+        ValidateLocals { name: { required: true } }
+        UpdateObject { name: "object.todo" object_id: {{ locals.id }} value: { done: true } }
+    }
 }
+
+Button { text: "Save" events: { click: DataProcess {
+    ConsoleOut { text: "saving" }
+    InvokeAction { name: "save" }
+} } }
 ```
+
+它的全部语义就是"按文档顺序执行子命令"，而且**不是运行时对象**：
+
+| 方面 | 事实 |
+|---|---|
+| 谁实现 | **编译器**：把子命令展开成同级命令，不产生 `Call`（`compiler.rs`） |
+| 运行时 | VM 不知道它存在；不需要注册（有测试钉住它不进函数表） |
+| 属性 | **没有**。`DataProcess { into: "x" }` 是编译期错误（以前会被静默忽略） |
+| 空容器 | 编译期错误（`DataProcess groups nothing`） |
+| 原子性 | **没有**：前面的步骤失败了也已经在 `locals`/存储里生效了。要"全成功或全不生效"用 `Transaction`，见 [data-objects.md](./data-objects.md) §4 |
+| 步骤间传值 | 可以：`into:` 之后，后续命令与表达式立刻能读到 |
+| 错误定位 | 展开后仍保留路径：`Program.DataProcess.ConsoleOut.text` |
+
+一句话：`DataProcess` 是**语法上的分组**，不是执行单元。
 
 ### 5.2 数据命令
 

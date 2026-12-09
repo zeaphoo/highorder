@@ -26,7 +26,8 @@ runtime 只需提供三个对象：
 | `ConsoleInput` | 命令 | 读取一行，绑定到 `locals` |
 
 作用域只有一个：`locals`。命令通过 `into` 把结果写进去。
-命令容器 `DataProcess` 也支持：按子对象顺序执行。
+命令容器 `DataProcess` 也支持：按子对象顺序执行（它只是编译器的分组，见
+[builtin-objects.md](./builtin-objects.md) §5.1）。
 
 编译器**不硬编码** `ConsoleOut` / `ConsoleInput`：每个命令对象都 lowering 为
 `Call { hash, addr, args }`，由 runtime 决定实现哪些对象。`DataProcess` 是

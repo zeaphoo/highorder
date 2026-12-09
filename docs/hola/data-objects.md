@@ -196,7 +196,8 @@ error: a transaction may only contain data operations; `Fetch` cannot be rolled 
 
 | | `DataProcess` | `Transaction` |
 |---|---|---|
-| 谁来执行 | **VM** 逐个执行子命令 | **宿主**一次应用整个 body |
+| 是什么 | **编译器的分组**：子命令展开成同级命令，VM 不知道它存在 | **一个命令**：body 是数据，宿主一次应用 |
+| 谁来执行 | 展开后的那些命令，各自走自己的 handler | 宿主，在自己的原子边界内 |
 | 失败语义 | 前面的步骤已经生效 | 全部不生效 |
 | 步骤间传值 | 可以（`into:` + 后续表达式） | 不行（body 提前求值） |
 | 用途 | 普通命令序列 | 必须一起成功的数据变更 |

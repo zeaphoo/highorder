@@ -204,6 +204,23 @@ impl<'r> Compiler<'r> {
 
     fn compile_command_inner(&mut self, node: &ObjectNode) -> Result<(), CompileError> {
         if node.name == "DataProcess" {
+            // A sequence container, not a command: the children become siblings
+            // and no `Call` is emitted, so the machine never sees it. That also
+            // means it has nothing to configure — a property here would be read
+            // by nobody, which is the kind of silence worth breaking.
+            if let Some(property) = node.properties.iter().next() {
+                return Err(CompileError::new(
+                    "DataProcess is a container and takes no properties; it only groups commands",
+                )
+                .at(property.span, node.span));
+            }
+
+            if node.children.is_empty() {
+                return Err(
+                    CompileError::new("DataProcess groups nothing").at(node.span, node.span)
+                );
+            }
+
             for child in &node.children {
                 self.compile_command(child)?;
             }

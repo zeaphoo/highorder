@@ -534,3 +534,29 @@ fn two_values_without_an_operator_do_not_compile() {
         error.message
     );
 }
+
+#[test]
+fn a_data_process_takes_no_properties() {
+    // Its children become siblings, so a property here would be read by
+    // nobody — which used to happen silently.
+    let source = "Program {\n    DataProcess { into: \"x\" ConsoleOut { text: \"a\" } }\n}\n";
+    let error = compile_source(source).expect_err("a container has nothing to configure");
+
+    assert!(
+        error.message.contains("DataProcess is a container"),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
+fn an_empty_data_process_is_a_mistake() {
+    let source = "Program {\n    DataProcess { }\n}\n";
+    let error = compile_source(source).expect_err("it groups nothing");
+
+    assert!(
+        error.message.contains("groups nothing"),
+        "{}",
+        error.message
+    );
+}

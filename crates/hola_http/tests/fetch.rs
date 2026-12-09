@@ -2,7 +2,7 @@
 
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::extract::Path;
 use axum::http::StatusCode;
@@ -35,11 +35,24 @@ fn the_declared_names_are_what_install_registers() {
 /// How long the slow route waits before answering.
 const SLOW: Duration = Duration::from_millis(120);
 
+/// How long a rendezvous is allowed to take before the test calls it dead.
+///
+/// Generous: the point is to fail in seconds rather than hang, not to measure.
+const RENDEZVOUS: Duration = Duration::from_secs(10);
+
 /// A server whose routes answer slowly, so "did these run at once" is
 /// observable: two sources take about `SLOW` together and `2 * SLOW` in sequence.
+///
+/// `/pair/*` is the same question answered without a clock: two requests must
+/// both be in flight before either answers, so a client which sent them one
+/// after the other would wait for `RENDEZVOUS` instead of passing. The timing
+/// version flakes under a loaded machine; this one cannot.
 async fn serve() -> SocketAddr {
+    let both = Arc::new(tokio::sync::Barrier::new(2));
+
     let app = Router::new()
         .route("/slow/{name}", get(slow))
+        .route("/pair/{name}", get(move |path| pair(path, both)))
         .route("/status/{code}", get(status))
         .route("/json", get(json))
         .route("/not-json", get(not_json));
@@ -57,6 +70,18 @@ async fn serve() -> SocketAddr {
 async fn slow(Path(name): Path<String>) -> String {
     tokio::time::sleep(SLOW).await;
     format!("body of {name}")
+}
+
+/// Answer only once both requests have arrived.
+async fn pair(
+    Path(name): Path<String>,
+    both: Arc<tokio::sync::Barrier>,
+) -> Result<String, StatusCode> {
+    if tokio::time::timeout(RENDEZVOUS, both.wait()).await.is_err() {
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    Ok(format!("body of {name}"))
 }
 
 async fn status(Path(code): Path<u16>) -> (StatusCode, String) {
@@ -105,6 +130,9 @@ async fn run(source: &str) -> String {
 async fn one_command_fetches_every_source_at_once() {
     let addr = serve().await;
 
+    // Both routes only answer once *both* requests have arrived, so this cannot
+    // pass unless the two are in flight together — and it cannot flake on a
+    // loaded machine, because no clock is involved.
     let source = format!(
         r#"Program {{
             Fetch {{
@@ -112,11 +140,11 @@ async fn one_command_fetches_every_source_at_once() {
                 sources: [
                     {{
                         name: "a"
-                        url: "http://{addr}/slow/a"
+                        url: "http://{addr}/pair/a"
                     }}
                     {{
                         name: "b"
-                        url: "http://{addr}/slow/b"
+                        url: "http://{addr}/pair/b"
                     }}
                 ]
             }}
@@ -131,16 +159,11 @@ async fn one_command_fetches_every_source_at_once() {
         }}"#
     );
 
-    let started = Instant::now();
-    let output = run(&source).await;
-    let elapsed = started.elapsed();
+    let output = tokio::time::timeout(RENDEZVOUS, run(&source))
+        .await
+        .expect("the two sources were not fetched at once");
 
     assert_eq!(output, "body of abody of b", "output: {output:?}");
-
-    assert!(
-        elapsed < SLOW * 2,
-        "the two requests took {elapsed:?}, which is sequential"
-    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
