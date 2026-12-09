@@ -79,6 +79,34 @@ jobs:
       # would have noticed.
       - run: pnpm build:webapp
 
+  e2e:
+    # A real browser against the real binary. What only this job can see: a
+    # shadow root that was actually styled, a theme that arrived by custom
+    # property inheritance, the SPA fallback on a deep link, and a recording
+    # driving the client. The unit tests stop at markup and CSS text.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Playwright starts the servers itself; it needs them built, not run.
+      - run: cargo build -p highorder
+      - run: pnpm build:webapp && pnpm build:sim
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm exec playwright test
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-traces
+          path: test-results
+          retention-days: 7
+
   miri:
     # The runtime contains three `unsafe` sites (a `static` `Value` behind an
     # `AssertSync` wrapper, the no-op waker, and `Pin::get_unchecked_mut` in

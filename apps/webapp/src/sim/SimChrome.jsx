@@ -6,11 +6,22 @@
  * a real host would listen to. Nothing here reaches into the client.
  */
 
+import { useEffect, useState } from 'react'
+
 import './sim.css'
 
 const MAX = 8
 
 export default function SimChrome({ source, transport, events }) {
+  // The transport records into an array nobody notifies us about, so the chrome
+  // samples it. A dev panel that only redrew on React state would miss exactly
+  // the calls it exists to show.
+  const [, setTick] = useState(0)
+  useEffect(() => {
+    const id = setInterval(() => setTick((tick) => tick + 1), 400)
+    return () => clearInterval(id)
+  }, [])
+
   const calls = transport?.calls ?? []
 
   return (
@@ -27,7 +38,7 @@ export default function SimChrome({ source, transport, events }) {
         </div>
       </section>
 
-      <section>
+      <section data-sim="calls">
         <h2>calls ({calls.length})</h2>
         {calls.length === 0 ? (
           <p className="sim__empty">nothing sent yet</p>
@@ -45,7 +56,7 @@ export default function SimChrome({ source, transport, events }) {
         )}
       </section>
 
-      <section>
+      <section data-sim="events">
         <h2>events ({events.length})</h2>
         {events.length === 0 ? (
           <p className="sim__empty">no events yet</p>

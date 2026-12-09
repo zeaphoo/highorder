@@ -15,6 +15,12 @@ dist-*/
 *.db-shm
 *.db-wal
 
+# Browser tests
+/test-results/
+/playwright-report/
+/blob-report/
+/.playwright/
+
 # Editor / OS
 .DS_Store
 .idea/

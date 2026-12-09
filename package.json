@@ -19,6 +19,10 @@
     "serve:webapp": "cargo run -p highorder -- --assets apps/webapp/dist",
     "build:sim": "pnpm --filter @highorder/webapp build:sim",
     "build:embed": "pnpm --filter @highorder/webapp build:embed",
-    "serve:sim": "cargo run -p highorder -- --port 8081 --assets apps/webapp/dist-sim"
+    "serve:sim": "cargo run -p highorder -- --port 8081 --assets apps/webapp/dist-sim",
+    "test:e2e": "cargo build -q -p highorder && pnpm build:webapp && pnpm build:sim && playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2"
   }
 }
