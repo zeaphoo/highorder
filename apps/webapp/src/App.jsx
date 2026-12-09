@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 
 import { el } from '@highorder/webclient-core'
 import { RENDER_SLOT, defineElement } from '@highorder/webclient-element'
@@ -10,7 +10,13 @@ import {
   isThemeId,
 } from '@highorder/webclient-theme-shenkong'
 
+import { MODE, SIMULATOR, SOURCE, themeFromUrl } from './mode.js'
+
 defineElement()
+
+// The simulator's chrome is a separate chunk: a standalone build must not ship
+// it, and a simulator build must not pay for it before it is shown.
+const SimChrome = SIMULATOR ? lazy(() => import('./sim/SimChrome.jsx')) : null
 
 /**
  * The app.
@@ -30,12 +36,50 @@ export default function App() {
   // `?theme=amber` deep-links a theme: handy for screenshots and for checking a
   // theme without touching the picker.
   const [theme, setTheme] = useState(() => {
-    const wanted = new URLSearchParams(window.location.search).get('theme')
+    const wanted = themeFromUrl()
     return isThemeId(wanted) ? wanted : DEFAULT_THEME
   })
+  const [events, setEvents] = useState([])
+
+  // Where the data comes from is a constructor argument, not a branch inside the
+  // client: `fixture` imports the recording, `http` leaves the default transport.
+  const [transport, setTransport] = useState(null)
+  useEffect(() => {
+    if (SOURCE !== 'fixture') {
+      return
+    }
+    let alive = true
+    import('./fixtures.js').then((module) => {
+      if (alive) {
+        setTransport(module.fixtureTransport)
+      }
+    })
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  // What a host would listen to; the simulator just shows it.
+  useEffect(() => {
+    const record = (event) => {
+      // `options` carries the tree; for the log the scalars are what matter.
+      const options = event.detail?.options
+      const detail = options
+        ? { theme: options.theme, design: options.design, locale: options.locale }
+        : event.detail
+      setEvents((previous) => [...previous.slice(-19), { type: event.type, detail }])
+    }
+    document.addEventListener('highorder:change', record)
+    document.addEventListener('highorder:action', record)
+    return () => {
+      document.removeEventListener('highorder:change', record)
+      document.removeEventListener('highorder:action', record)
+    }
+  }, [])
 
   const design = designForTheme(theme)
   const options = { theme, design, locale, endpoint }
+  const ready = SOURCE !== 'fixture' || transport !== null
 
   return (
     // `ho-app` is the pack's token scope: the generated blocks match
@@ -82,19 +126,27 @@ export default function App() {
 
         <section className="page__frame">
           <p className="page__label">client shell · no tree</p>
-          <ClientElement options={options} />
+          {ready ? <ClientElement options={options} transport={transport} /> : null}
         </section>
 
         <section className="page__frame">
           <p className="page__label">a page · a render-protocol tree</p>
-          <ClientElement options={options} tree={DEMO_PAGE} />
+          {ready ? <ClientElement options={options} tree={DEMO_PAGE} transport={transport} /> : null}
         </section>
 
         <footer className="page__footer">
           对外只有一个入口：<code>&lt;highorder-app&gt;</code>。React 只是它内部的渲染实现，
           主题包是独立包，样式由渲染器注入 shadow root，颜色靠自定义属性继承。
+          <br />
+          mode: <code>{MODE}</code> · source: <code>{SOURCE}</code>
         </footer>
       </main>
+
+      {SimChrome ? (
+        <Suspense fallback={null}>
+          <SimChrome source={SOURCE} transport={transport} events={events} />
+        </Suspense>
+      ) : null}
     </div>
   )
 }
@@ -128,7 +180,7 @@ function ThemeSwatches() {
  * a string), so this is a ref plus an effect rather than JSX attributes — the
  * same three lines every embedder writes.
  */
-function ClientElement({ options, tree = null }) {
+function ClientElement({ options, tree = null, transport = null }) {
   const ref = useRef(null)
 
   useEffect(() => {
@@ -137,11 +189,12 @@ function ClientElement({ options, tree = null }) {
       return
     }
     if (!element[RENDER_SLOT]) {
-      element[RENDER_SLOT] = createElementRenderer()
+      // The transport is a renderer option, not an attribute: it is an object.
+      element[RENDER_SLOT] = createElementRenderer({ transport: transport ?? undefined })
     }
     element.configure(options)
     element.tree = tree
-  }, [options.theme, options.design, options.locale, options.endpoint, tree])
+  }, [options.theme, options.design, options.locale, options.endpoint, tree, transport])
 
   return <highorder-app ref={ref} />
 }

@@ -3,7 +3,9 @@
 
 # Node
 node_modules/
+# `dist/` plus the app's mode builds (`dist-sim/`, `dist-embed/`).
 dist/
+dist-*/
 
 # Local env / data
 .env

@@ -7,10 +7,10 @@ const HighOrderContext = createContext(null)
  * Creates one core app per provider and exposes it together with a snapshot
  * of its observable state. React is only a view over the framework-free core.
  */
-export function HighOrderProvider({ endpoint = '', locale = 'en', onEvent, children }) {
+export function HighOrderProvider({ endpoint = '', locale = 'en', transport, storage, onEvent, children }) {
   const appRef = useRef(null)
   if (appRef.current === null) {
-    appRef.current = createApp({ endpoint, locale, onEvent })
+    appRef.current = createApp({ endpoint, locale, transport, storage, onEvent })
   }
   const app = appRef.current
 

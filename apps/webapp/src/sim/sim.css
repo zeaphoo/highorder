@@ -1,0 +1,73 @@
+/* The simulator's chrome. Imported by the lazy chunk only, so it is not part of
+ * a standalone build. It is app UI, not client UI: it lives in the document and
+ * reads the pack's tokens like the rest of the chrome. */
+
+.sim {
+  position: fixed;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  overflow-y: auto;
+  font-size: 12px;
+  background: var(--surface, #fff);
+  border-left: 1px solid var(--border, #e2e8f0);
+  color: var(--text-secondary, #0f172a);
+}
+
+.sim h2 {
+  margin: 0;
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted, #64748b);
+}
+
+.sim section + section {
+  border-top: 1px solid var(--border, #e2e8f0);
+  padding-top: 12px;
+}
+
+.sim__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sim__badge {
+  padding: 0 4px;
+  border: 1px solid var(--border-active, #64748b);
+  color: var(--accent-primary, #64748b);
+  border-radius: var(--radius, 4px);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.sim__log {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sim__log li {
+  padding: 4px 6px;
+  background: var(--surface-raised, #f8fafc);
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: var(--radius, 4px);
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+
+.sim__empty {
+  color: var(--text-muted, #64748b);
+}

@@ -7,6 +7,7 @@ import {
   TransportError,
   createApp,
   createClient,
+  createFixtureTransport,
   createI18n,
   createMachine,
   createMemoryStorage,
@@ -285,5 +286,34 @@ describe('app composition', () => {
   it('exposes the default machine', () => {
     expect(APP_MACHINE.initial).toBe('idle')
     expect(createMachine(APP_MACHINE).can('CONNECT')).toBe(true)
+  })
+})
+
+describe('createFixtureTransport', () => {
+  it('answers with the fixture for the operation, after the configured delay', async () => {
+    const transport = createFixtureTransport({
+      responses: { hello: { version: 1 } },
+      delayMs: 5,
+    })
+
+    await expect(transport.send('hello')).resolves.toEqual({ version: 1 })
+    expect(transport.calls).toHaveLength(1)
+    expect(transport.calls[0].operation).toBe('hello')
+  })
+
+  it('fails loudly for an operation nobody recorded', async () => {
+    const transport = createFixtureTransport({ responses: {} })
+
+    await expect(transport.send('page')).rejects.toThrow('no fixture for operation "page"')
+    await expect(transport.send('page')).rejects.toMatchObject({ code: 'fixture_missing' })
+  })
+
+  it('passes the payload through, so a recording can be a function', async () => {
+    const transport = createFixtureTransport({
+      responses: { echo: (payload) => ({ seen: payload }) },
+    })
+
+    await expect(transport.send('echo', { a: 1 })).resolves.toEqual({ seen: { a: 1 } })
+    expect(transport.calls[0].payload).toEqual({ a: 1 })
   })
 })

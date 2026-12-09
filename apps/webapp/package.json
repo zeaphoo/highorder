@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:sim": "vite build --mode simulator --outDir dist-sim",
+    "build:embed": "vite build --mode embed",
     "preview": "vite preview"
   },
   "dependencies": {

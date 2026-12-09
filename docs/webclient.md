@@ -70,8 +70,30 @@ app 之外的东西复用（文档站、别人的页面、embed 场景）。它�
 | 外壳（chrome） | 仿真工具条/树检查器属于 app，用 `?mode=sim` 或 `import.meta.env` 条件加载，不进生产体积 |
 | 挂载点 | 自己的页面 / 别人的页面里的 shadow root —— 同一个元素 |
 
-计划中的构建模式：`standalone`（被二进制服务的完整页）、`embed`（只出元素 +
-主题 CSS）、`simulator`（追加 dev chrome 与 fixture transport）。
+三个构建模式，同一个 app：
+
+```bash
+pnpm build:webapp     # standalone：被 highorder --assets 服务的完整页
+pnpm build:sim        # simulator：追加 dev chrome（懒加载）+ 录制回放
+pnpm build:embed      # embed：一个 <script>，自动给页面上的 <highorder-app> 挂渲染器
+```
+
+运行时只有两个开关，都在 URL 上：`?theme=amber`（主题）、`?source=fixture|http`
+（数据来源）。`source=fixture` 在**任何**构建里都能用——fixture 是一个 transport，
+和 HTTP 走同一个接口（`createFixtureTransport` 在 core 里，有测试），所以
+「仿真」不是另一套客户端。
+
+`embed` 产物是 `highorder-app.js` + `highorder-theme.css`：
+
+```html
+<link rel="stylesheet" href="highorder-theme.css" />
+<script src="highorder-app.js"></script>
+<highorder-app theme="jarvis"></highorder-app>
+```
+
+脚本给页面上所有 `<highorder-app>` 自动挂上渲染器（已挂的跳过），后来插入的也管
+（`MutationObserver`）。注意 lib 模式下 Vite 会把字体内联进 CSS（产物 190KB 左右），
+换来的是「一个 CSS 文件、离线可用」。
 
 ## 6. 资源由 `highorder_core` 服务
 

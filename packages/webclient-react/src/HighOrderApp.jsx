@@ -27,11 +27,15 @@ export function HighOrderApp({
   theme = 'light',
   design,
   tree = null,
+  // Injected by whoever mounts the client: the simulator plays fixtures back
+  // through the same seam the browser uses for HTTP.
+  transport,
+  storage,
   onEvent,
   onAction,
 }) {
   return (
-    <HighOrderProvider endpoint={endpoint} locale={locale} onEvent={onEvent}>
+    <HighOrderProvider endpoint={endpoint} locale={locale} transport={transport} storage={storage} onEvent={onEvent}>
       <div className="ho-app" data-theme={theme} data-design={design} data-testid="highorder-app">
         <PortalHost>{tree ? <RenderTree node={tree} onAction={onAction} /> : <Shell />}</PortalHost>
       </div>

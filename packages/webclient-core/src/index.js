@@ -16,6 +16,7 @@ export {
   TransportError,
   createTransport,
   createClient,
+  createFixtureTransport,
 } from './protocol.js'
 
 export { createStore, defineMachine, createMachine } from './state.js'

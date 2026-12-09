@@ -127,3 +127,51 @@ export function createClient({ transport }) {
     call: (operation, payload) => transport.send(operation, payload),
   }
 }
+
+/**
+ * A transport backed by canned answers, for the simulator and for tests.
+ *
+ * Same envelope as the real one — it is a transport, not a mock of the client —
+ * so switching a page between "talk to the server" and "play back a recording"
+ * changes one argument and nothing else. `calls` records what was asked, which
+ * is what a simulator shows.
+ *
+ * @param {{ responses?: Record<string, unknown>, delayMs?: number }} [options]
+ *   `responses` maps an operation name to the `data` it returns; an operation
+ *   with no entry fails with `fixture_missing`, because silently returning
+ *   `null` would hide the hole.
+ */
+export function createFixtureTransport({ responses = {}, delayMs = 0 } = {}) {
+  const calls = []
+
+  const transport = {
+    url: 'fixture://',
+
+    get calls() {
+      return calls
+    },
+
+    async send(operation, payload = null) {
+      if (typeof operation !== 'string' || operation === '') {
+        throw new TypeError('fixtureTransport.send: operation must be a non-empty string')
+      }
+
+      calls.push({ operation, payload, at: Date.now() })
+
+      if (delayMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs))
+      }
+
+      if (!Object.prototype.hasOwnProperty.call(responses, operation)) {
+        throw new TransportError(`no fixture for operation "${operation}"`, {
+          code: 'fixture_missing',
+        })
+      }
+
+      const data = responses[operation]
+      return typeof data === 'function' ? data(payload) : data
+    },
+  }
+
+  return transport
+}

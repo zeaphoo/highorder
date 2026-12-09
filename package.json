@@ -16,6 +16,9 @@
     "test:theme": "pnpm --filter @highorder/webclient-theme-shenkong test",
     "test:codemirror": "pnpm --filter @highorder/codemirror-hola test",
     "test": "pnpm test:core && pnpm test:react && pnpm test:element && pnpm test:theme && pnpm test:codemirror",
-    "serve:webapp": "cargo run -p highorder -- --assets apps/webapp/dist"
+    "serve:webapp": "cargo run -p highorder -- --assets apps/webapp/dist",
+    "build:sim": "pnpm --filter @highorder/webapp build:sim",
+    "build:embed": "pnpm --filter @highorder/webapp build:embed",
+    "serve:sim": "cargo run -p highorder -- --port 8081 --assets apps/webapp/dist-sim"
   }
 }

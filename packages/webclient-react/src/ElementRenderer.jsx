@@ -25,8 +25,12 @@ import CLIENT_STYLES from './style.css?inline'
  *
  *   import themeCss from '@highorder/webclient-theme-shenkong/theme.css?inline'
  *   el[RENDER_SLOT] = createElementRenderer({ styles: themeCss })
+ *
+ * `transport` and `storage` are how the host decides where data comes from —
+ * the simulator plays recorded answers through the same interface the browser
+ * uses for HTTP. They are renderer-level, not attributes: they are objects.
  */
-export function createElementRenderer({ styles = [], ...defaults } = {}) {
+export function createElementRenderer({ styles = [], transport, storage, ...defaults } = {}) {
   return (ctx) => {
     const injected = mountStyles(ctx.root, [CLIENT_STYLES, ...(Array.isArray(styles) ? styles : [styles])])
     const root = createRoot(ctx.root)
@@ -40,6 +44,8 @@ export function createElementRenderer({ styles = [], ...defaults } = {}) {
           // '' means "not pinned": the theme pack's own default design applies.
           design: options.design || undefined,
           tree: options.tree ?? null,
+          transport,
+          storage,
           onEvent: (type, detail) => ctx.emit?.(`highorder:${type}`, detail),
           onAction: (type, props) => ctx.emit?.('highorder:action', { type, props }),
           ...defaults,
