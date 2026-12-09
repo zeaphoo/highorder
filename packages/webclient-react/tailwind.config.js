@@ -1,28 +1,14 @@
 /**
- * Tailwind setup for an embeddable UI:
- *  - preflight is disabled, otherwise we would reset the host page's styles
- *  - every utility is prefixed with `ho-` so classes cannot collide with the
- *    host page or with another copy of Tailwind on it
+ * Tailwind v4 reads this file only because src/style.css opts in with `@config`.
+ *
+ * Why it exists at all: the embeddable client must not ship Tailwind's
+ * preflight (it would reset the host page), so style.css imports the `theme`
+ * and `utilities` layers individually — and v4 accepts `prefix(...)` only on
+ * the full `@import "tailwindcss"`. The JS config is the supported way to
+ * carry that one setting into a partial import.
+ *
+ * v4 syntax note: the separator is `:`, so utilities read `ho:flex`.
  */
 export default {
-  prefix: 'ho-',
-  corePlugins: {
-    preflight: false,
-  },
-  content: ['./index.html', './src/**/*.{js,jsx}'],
-  theme: {
-    extend: {
-      colors: {
-        horder: 'var(--ho-color-border)',
-        hbg: 'var(--ho-color-bg)',
-        hfg: 'var(--ho-color-fg)',
-        hmuted: 'var(--ho-color-muted)',
-        haccent: 'var(--ho-color-accent)',
-      },
-      borderRadius: {
-        happ: 'var(--ho-radius)',
-      },
-    },
-  },
-  plugins: [],
+  prefix: 'ho',
 }

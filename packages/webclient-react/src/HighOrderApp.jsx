@@ -33,35 +33,35 @@ function Shell() {
   }, [app])
 
   return (
-    <div className="ho-card ho-max-w-md">
-      <div className="ho-flex ho-items-baseline ho-justify-between ho-gap-3">
-        <h2 className="ho-text-base ho-font-semibold">{t('app.title')}</h2>
-        <span className="ho-muted ho-text-xs">{snapshot.locale}</span>
+    <div className="ho-card ho:max-w-md">
+      <div className="ho:flex ho:items-baseline ho:justify-between ho:gap-3">
+        <h2 className="ho:text-base ho:font-semibold">{t('app.title')}</h2>
+        <span className="ho-muted ho:text-xs">{snapshot.locale}</span>
       </div>
 
-      <p className="ho-muted ho-text-xs">{t('app.tagline')}</p>
+      <p className="ho-muted ho:text-xs">{t('app.tagline')}</p>
 
-      <div className="ho-flex ho-items-center ho-gap-2 ho-text-sm">
+      <div className="ho:flex ho:items-center ho:gap-2 ho:text-sm">
         <strong>{t(`status.${snapshot.status}`)}</strong>
         {snapshot.endpoint || app.endpoint ? (
-          <code className="ho-muted ho-text-xs">{app.endpoint}</code>
+          <code className="ho-muted ho:text-xs">{app.endpoint}</code>
         ) : (
-          <span className="ho-muted ho-text-xs">—</span>
+          <span className="ho-muted ho:text-xs">—</span>
         )}
       </div>
 
       {snapshot.error ? (
-        <p className="ho-text-xs ho-text-red-600">{String(snapshot.error.message ?? snapshot.error)}</p>
+        <p className="ho:text-xs ho:text-red-600">{String(snapshot.error.message ?? snapshot.error)}</p>
       ) : null}
 
-      <div className="ho-flex ho-flex-wrap ho-items-center ho-gap-2">
+      <div className="ho:flex ho:flex-wrap ho:items-center ho:gap-2">
         <button type="button" className="ho-btn" onClick={connect}>
           {snapshot.status === 'error' ? t('action.retry') : t('action.connect')}
         </button>
         <LocaleSwitch />
       </div>
 
-      <p className="ho-muted ho-text-xs">{t('placeholder.note')}</p>
+      <p className="ho-muted ho:text-xs">{t('placeholder.note')}</p>
 
       <DialogDemo />
     </div>
@@ -71,12 +71,12 @@ function Shell() {
 function LocaleSwitch() {
   const { app } = useHighOrder()
   return (
-    <div className="ho-flex ho-gap-1">
+    <div className="ho:flex ho:gap-1">
       {app.i18n.locales.map((code) => (
         <button
           key={code}
           type="button"
-          className="ho-btn ho-text-xs"
+          className="ho-btn ho:text-xs"
           onClick={() => app.setLocale(code)}
         >
           {code}
@@ -94,15 +94,15 @@ function DialogDemo() {
 
   return (
     <Dialog.Root>
-      <Dialog.Trigger className="ho-btn ho-self-start">{t('dialog.open')}</Dialog.Trigger>
+      <Dialog.Trigger className="ho-btn ho:self-start">{t('dialog.open')}</Dialog.Trigger>
       <Dialog.Portal container={container}>
         <Dialog.Overlay className="ho-overlay" />
         <Dialog.Content className="ho-dialog">
-          <Dialog.Title className="ho-text-sm ho-font-semibold">{t('dialog.title')}</Dialog.Title>
-          <Dialog.Description className="ho-muted ho-text-xs">
+          <Dialog.Title className="ho:text-sm ho:font-semibold">{t('dialog.title')}</Dialog.Title>
+          <Dialog.Description className="ho-muted ho:text-xs">
             {t('dialog.body')}
           </Dialog.Description>
-          <Dialog.Close className="ho-btn ho-self-start">{t('dialog.close')}</Dialog.Close>
+          <Dialog.Close className="ho-btn ho:self-start">{t('dialog.close')}</Dialog.Close>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

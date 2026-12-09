@@ -2,7 +2,18 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { createElementRenderer } from '../src/index.js'
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+/**
+ * React 19 routes work through the Scheduler, which in jsdom flushes on a
+ * macrotask of its own — one `setTimeout(0)` returns before the commit, and a
+ * prop change costs several rounds (render → effect → state update → render).
+ * Draining a few rounds keeps the assertions independent of the scheduler's
+ * internals instead of guessing a delay in milliseconds.
+ */
+const flush = async (rounds = 4) => {
+  for (let round = 0; round < rounds; round += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  }
+}
 
 function createCtx(overrides = {}) {
   const host = document.createElement('div')

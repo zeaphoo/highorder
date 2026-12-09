@@ -20,19 +20,18 @@
     "@radix-ui/react-dialog": "^1.1.15"
   },
   "peerDependencies": {
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0"
+    "react": "^18.3.0 || ^19.0.0",
+    "react-dom": "^18.3.0 || ^19.0.0"
   },
   "devDependencies": {
     "@highorder/webclient-element": "workspace:*",
-    "@vitejs/plugin-react": "^4.0.0",
-    "autoprefixer": "^10.4.27",
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-react": "^5.2.0",
     "jsdom": "^24.1.0",
-    "postcss": "^8.5.8",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
-    "tailwindcss": "^3.4.19",
-    "vite": "^5.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
+    "vite": "^7.3.8",
     "vitest": "^0.34.6"
   }
 }

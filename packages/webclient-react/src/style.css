@@ -1,6 +1,25 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+/*
+ * Tailwind v4. Two v3 settings have to survive the upgrade, and they are why
+ * this file imports the layers one by one instead of `@import "tailwindcss"`:
+ *
+ *  - no preflight: the full import also pulls the base reset, which would
+ *    restyle the host page of an embedded instance
+ *  - `ho` prefix: every utility is namespaced so it cannot collide with the
+ *    host page or with another Tailwind build on it
+ *
+ * v4 only accepts `prefix(...)` on the full import, so the prefix lives in
+ * tailwind.config.js and is opted into with `@config`. Note the v4 separator:
+ * utilities are `ho:flex`, not v3's `ho-flex`.
+ */
+@config "../tailwind.config.js";
+
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+/* Be explicit: v4's automatic source detection starts from the project root
+ * and would not reliably see this package when a host app compiles the CSS. */
+@source "./";
 
 /*
  * Theming contract. Everything is scoped under .ho-app (never :root) so an
