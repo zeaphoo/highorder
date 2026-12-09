@@ -41,7 +41,7 @@ jobs:
       # package.json (`packageManager`), and passing both makes action-setup
       # stop with "Multiple versions of pnpm specified".
       - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 20
           cache: pnpm
@@ -60,7 +60,7 @@ jobs:
       # package.json (`packageManager`), and passing both makes action-setup
       # stop with "Multiple versions of pnpm specified".
       - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 20
           cache: pnpm
@@ -88,7 +88,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 20
           cache: pnpm
