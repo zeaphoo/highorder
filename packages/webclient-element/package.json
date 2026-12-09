@@ -2,23 +2,19 @@
   "name": "@highorder/webclient-element",
   "version": "0.1.0",
   "private": true,
-  "description": "Framework-agnostic <highorder-app> custom element (embedding entry point)",
+  "description": "Framework-agnostic <highorder-app> custom element (the public boundary; consumed as source)",
   "type": "module",
   "license": "MIT",
   "files": [
-    "dist"
+    "src"
   ],
-  "main": "dist/highorder-app.iife.js",
-  "module": "dist/highorder-app.js",
+  "main": "src/index.js",
+  "module": "src/index.js",
   "exports": {
-    ".": {
-      "import": "./dist/highorder-app.js",
-      "default": "./dist/highorder-app.iife.js"
-    }
+    ".": "./src/index.js"
   },
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
     "test": "vitest run"
   },
   "devDependencies": {

@@ -126,7 +126,7 @@ build。启动时会检查 `index.html` 是否存在，缺了直接报错而不�
 | 路径 | 职责 | 公开？ |
 |---|---|---|
 | `apps/webapp` | 唯一的 app：外壳、选择器、框架、将来的模式 | 产品 |
-| `packages/webclient-element` | `<highorder-app>`：属性/属性/事件、shadow root、无框架 | **公开边界** |
+| `packages/webclient-element` | `<highorder-app>`：属性/属性/事件、shadow root、无框架（只发源码，由 app 打包） | **公开边界** |
 | `packages/webclient-react` | React 渲染器 + 皮肤（内部实现） | 否 |
 | `packages/webclient-core` | 协议、状态机、存储、i18n、渲染协议（无框架、无 DOM） | 否 |
 | `packages/webclient-theme-shenkong` | 10 套主题 + 设计语言（CSS + 数据） | 独立包 |

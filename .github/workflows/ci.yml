@@ -51,9 +51,8 @@ jobs:
 
   webclient:
     # The browser client: the framework-free core, the React client, the custom
-    # element and the theme pack. Nothing here touches Rust, but the React
-    # package's integration test drives the *built* element bundle (it imports it
-    # through its `exports` map), which is why the tests run in this order.
+    # element and the theme pack. Nothing here touches Rust, and every package is
+    # consumed as source, so there is no build order to get wrong.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -69,7 +68,6 @@ jobs:
       - run: pnpm test:core
       - run: pnpm test:theme
       - run: pnpm test:element
-      # Builds the element first, then tests the client against it.
       - run: pnpm test:react
       # The generated theme CSS is committed: a stale one means the two halves
       # of the pack disagree, and every test above would still pass.

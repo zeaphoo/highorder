@@ -1,23 +1,21 @@
 import { defineConfig } from 'vite'
 import path from 'path'
 
+/**
+ * Source-only package: the application bundles it (and the embed build is the
+ * app's, not this package's), so there is no library build here to get out of
+ * step with the source. What is left is the dev page for the shell — the
+ * framework-free element showing its placeholder — and the tests.
+ */
 export default defineConfig({
-  build: {
-    outDir: 'dist',
-    emptyOutDir: true,
-    target: 'es2022',
-    lib: {
-      name: 'HighOrderElement',
-      fileName: 'highorder-app',
-      entry: path.resolve(__dirname, 'src/index.js'),
-      formats: ['es', 'iife'],
-    },
-    // Styles are imported with ?inline and adopted into the shadow root,
-    // so nothing is emitted as a global stylesheet on purpose.
-    cssCodeSplit: false,
+  server: {
+    port: 5174,
   },
   test: {
     environment: 'jsdom',
     include: ['tests/**/*.test.js'],
+  },
+  resolve: {
+    alias: { '@': path.resolve(__dirname, 'src') },
   },
 })
