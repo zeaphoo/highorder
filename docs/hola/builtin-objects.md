@@ -478,6 +478,10 @@ Page {
 > 这些是当前平台的遗留命名空间。新代码建议逐步迁移到 `std.*`；
 > 过渡期内 `fn.*` 继续可用。
 
+**将来**：`divide(a, b, precision, mode)` —— 十进制除法，精度与舍入可显式指定
+（默认参数见 [types.md](./types.md) §9.4）。纯函数，但 `decimal` 还不存在，所以
+排在它之后。
+
 **实现状态**：已实现的是只依赖参数的那批，且不带 `fn.` 前缀的写法同样可用
 （`len(x)` 与 `fn.len(x)` 是同一个函数）。它们随 `App` 自动安装
 （`hola_bytecode::builtins`）。其余函数都需要能力：`fn.now`/`fn.today` 要
@@ -496,7 +500,7 @@ Page {
 | `is_empty(value)` | 长度为零；`null` 为 `true` |
 | `join(list, separator)` | 元素的字符串形式拼接 |
 | `clamp(value, min, max)` | 限制在区间内 |
-| `round_to(value, decimals)` | 四舍五入到指定小数位；`decimals` ≤ 0 得整数 |
+| `round_to(value, decimals)` | 舍入到指定小数位；`decimals` ≤ 0 得整数。小数面量变 `decimal` 后按上下文舍入（默认 half-even，[types.md](./types.md) §9.4）；当前对 `float` 用的是 half-away-from-zero，会统一 |
 | `coalesce(a, b, …)` | 第一个非 `null` 的参数；全为 `null` 得 `null` |
 
 | 函数 | 说明 |
