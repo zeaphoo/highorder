@@ -14,7 +14,15 @@
 //! Program { ... }
 //! ```
 //!
-//! Every line the program writes to the console must match, in order.
+//! Every line the program writes to the console must match, in order. A case
+//! which reads the console adds its input after the output block:
+//!
+//! ```text
+//! // output:
+//! // line=typed
+//! // input: typed
+//! Program { ConsoleInput { into: "line" } ... }
+//! ```
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -44,28 +52,36 @@ fn cases() -> Vec<PathBuf> {
     files
 }
 
-/// The `// output:` lines at the top of a case.
-fn expected(source: &str) -> Vec<String> {
+/// The expected output and the input a case feeds the console.
+fn header(source: &str) -> (Vec<String>, Vec<String>) {
     let mut lines = source.lines();
 
-    let header = lines.next().unwrap_or_default();
+    let first = lines.next().unwrap_or_default();
     assert!(
-        header.trim() == "// output:",
-        "a case must start with `// output:`, found `{header}`"
+        first.trim() == "// output:",
+        "a case must start with `// output:`, found `{first}`"
     );
 
-    let mut expected = Vec::new();
+    let mut output = Vec::new();
+    let mut input = Vec::new();
 
     for line in lines {
         let Some(text) = line.trim().strip_prefix("//") else {
             break;
         };
 
-        // `//` alone is an empty line of output.
-        expected.push(text.strip_prefix(' ').unwrap_or(text).to_owned());
+        let text = text.strip_prefix(' ').unwrap_or(text);
+
+        // `input:` switches the rest of the block to console input; `//` alone
+        // is an empty line of output.
+        if let Some(line) = text.strip_prefix("input:") {
+            input.push(line.strip_prefix(' ').unwrap_or(line).to_owned());
+        } else {
+            output.push(text.to_owned());
+        }
     }
 
-    expected
+    (output, input)
 }
 
 #[tokio::test]
@@ -75,8 +91,8 @@ async fn every_case_writes_what_it_says_it_writes() {
 
     for path in cases() {
         let source = fs::read_to_string(&path).expect("a readable case");
-        let expected = expected(&source);
-        let console = Shared::new(MemoryConsole::new());
+        let (expected, input) = header(&source);
+        let console = Shared::new(MemoryConsole::with_input(input));
 
         let name = path
             .file_name()
@@ -141,7 +157,7 @@ fn every_case_has_an_expectation_and_a_program() {
             .into_owned();
 
         assert!(
-            !expected(&source).is_empty(),
+            !header(&source).0.is_empty(),
             "{name} expects no output at all"
         );
         assert!(source.contains("Program {"), "{name} is not a program");

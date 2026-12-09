@@ -32,6 +32,10 @@ Query {
 | `group_by` | 分组字段 |
 | `limit` | 数量限制 |
 | `offset` | 偏移 |
+| `into` | 命令位置必填：结果绑定到 `locals.<name>` |
+
+同一个 `Query` 有两种位置：**命令位置执行**（必须给 `into`），`model:` 位置只是
+描述。两种用法、写入口和事务见 [data-objects.md](./data-objects.md) §2.1。
 
 ### 1.2 LocalValue
 

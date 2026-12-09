@@ -1,0 +1,22 @@
+// output:
+// start: keys=1 line=old
+// line=typed
+// ignored
+// created=null keys=2
+// input: typed
+Program {
+    locals: { line: "old" }
+    ConsoleOut { text: {{ "start: keys=" + str(len(locals)) + " line=" + locals.line }} }
+
+    // `into:` replaces an existing key with the command's result.
+    ConsoleInput { into: "line" }
+    ConsoleOut { text: {{ "line=" + locals.line }} }
+
+    // `ConsoleOut` produces no value, so the binding is `null`; a name which was
+    // not declared is created.
+    ConsoleOut { text: "ignored" into: "created" }
+    ConsoleOut { text: {{ "created=" + str(locals.created) + " keys=" + str(len(locals)) }} }
+}
+
+// `into:` is the only binding mechanism there is: the language has no
+// assignment (docs/hola/design.md §2.1).

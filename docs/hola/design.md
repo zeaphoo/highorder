@@ -28,7 +28,7 @@ HOLA **没有语句层**：没有赋值（`x = 1`、`a.b = 1`）、没有 `if`/`
 |---|---|
 | 声明一组局部值 | `locals: { ... }` |
 | 读取局部值 | `{{ locals.x }}` |
-| 让命令的结果成为局部值 | 命令的 `into: "x"`（编译器写入 `locals.x`），见 [io-objects.md](./io-objects.md) §5 |
+| 让命令的结果成为局部值 | 命令的 `into: "x"`，见 §2.1 |
 | 修改平台持有的状态 | 对象（`UpdateObject`、`SetSession`…），由 runtime 解释 |
 | 分支 | 表达式里的 `?:`；流程分支用对象 |
 | 重复 | 集合对象（`Foreach`/`Query`），由 runtime/编译器展开 |
@@ -41,6 +41,40 @@ HOLA **没有语句层**：没有赋值（`x = 1`、`a.b = 1`）、没有 `if`/`
 - 顺序不靠语句，靠**文档顺序**：子对象按书写顺序执行（§3）。
 - "改一个变量" 只能通过 `into:` 重新绑定或通过对象命令；因此 `locals` 里的值
   一旦声明就是不可变的绑定，值本身可以共享（见 [types.md](./types.md) §5.3）。
+
+### 2.1 `into:` —— 命令结果与局部值之间的连接
+
+`into:` 是命令对象上的一个属性，值是 `locals` 里的一个**键名**。命令执行完、
+结果就绪之后，这个结果被写入 `locals.<键名>`，后续表达式与后续命令立刻可见。
+
+```hola
+Program {
+    locals: { line: "old" }
+    ConsoleInput { prompt: "say: " into: "line" }
+    ConsoleOut { text: {{ "line=" + locals.line }} }
+}
+```
+
+规则（都有 `crates/highorder_core/tests/semantics/into_binding.hola` 覆盖）：
+
+| 情况 | 行为 |
+|---|---|
+| 键已存在 | **覆盖**旧值 |
+| 键不存在 | **新建**该键 |
+| 命令没有返回值 | 写入 `null`（`ConsoleOut` 就是这样） |
+
+三个实现细节值得知道：
+
+- **写的是结果，不是命令**：编译器把写入放在 `Call` 与 `Await` **之后**，所以
+  异步命令（`Fetch`）落进 `locals` 的是已经就绪的响应，而不是一个未就绪的值。
+- **落地方式没有新指令**：`String { 键 }` + `IndexSet { target: locals, … }`，就是
+  对 `locals` 对象的一次字段写入。
+- **目标在编译期确定**：`into:` 只接受单个标识符，`into: "form.done"` 目前是
+  编译期错误（写路径扩展见 [data-objects.md](./data-objects.md) §3.3）。
+
+`into:` 不是"另一种赋值"：它是**声明式绑定**——`locals` 仍是声明出来的对象，
+只是命令可以把自己的产出接上去。也正因为如此，语言不需要语句层就能表达
+"读一行输入然后显示它"。
 
 ## 3. 表达式
 

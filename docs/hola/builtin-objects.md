@@ -336,12 +336,16 @@ DataProcess {
 
 ### 5.2 数据命令
 
+读、写、以及"全部或全不"的语义定义在 [data-objects.md](./data-objects.md)；
+这里是清单：
+
 | 对象 | 常用属性 | 说明 |
 |---|---|---|
-| `UpdateObject` | `name`、`object_id`、`value` | 更新对象 |
-| `CreateObject` | `name`、`value` | 创建对象 |
-| `DeleteObject` | `name`、`object_id`、`confirm` | 删除对象 |
-| `Query` | `from`、`filter`、`order_by`、`limit` | 查询 |
+| `UpdateObject` | `name`、`object_id`、`value`、`if_version` | 改一行（`value` 是增量，按 `patch` 合并） |
+| `CreateObject` | `name`、`value` | 新建一行 |
+| `DeleteObject` | `name`、`object_id`、`confirm`、`if_version` | 删除一行 |
+| `Query` | `from`、`filter`、`order_by`、`limit`、`into` | 读；命令位置必须给 `into` |
+| `Transaction` | `steps`、`idempotency_key`、`into` | 原子：全成功或全不生效 |
 
 ### 5.3 调用命令
 

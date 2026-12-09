@@ -307,7 +307,7 @@ arguments       = expression { "," expression } ;
 
 | 变量 | 可用位置 | 说明 |
 |---|---|---|
-| `it` | `filter`、`Foreach`、事件 | 当前元素 |
+| `it` | `Query.filter`、`Foreach`、事件 | 当前元素 |
 | `meta` | `formula`、`lookup.filter` | 当前数据对象 |
 | `locals` | Page / Modal / Action | 当前局部值 |
 | `user` | 全局 | 当前登录用户 |
