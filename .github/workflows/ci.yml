@@ -48,6 +48,35 @@ jobs:
       - run: scripts/build-wasm.sh
       - run: pnpm --filter @highorder/codemirror-hola test
 
+  webclient:
+    # The browser client: the framework-free core, the React client, the custom
+    # element and the theme pack. Nothing here touches Rust, but the React
+    # package's integration test drives the *built* element bundle (it imports it
+    # through its `exports` map), which is why the tests run in this order.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:core
+      - run: pnpm test:theme
+      - run: pnpm test:element
+      # Builds the element first, then tests the client against it.
+      - run: pnpm test:react
+      # The generated theme CSS is committed: a stale one means the two halves
+      # of the pack disagree, and every test above would still pass.
+      - run: pnpm build:themes
+      - run: git diff --exit-code
+      # The app is where the packages meet; if it stops building, nothing above
+      # would have noticed.
+      - run: pnpm build:webapp
+
   miri:
     # The runtime contains three `unsafe` sites (a `static` `Value` behind an
     # `AssertSync` wrapper, the no-op waker, and `Pin::get_unchecked_mut` in
