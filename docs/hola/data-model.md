@@ -53,6 +53,10 @@ Schema {                 // 模式：名字 + 字段
 "可序列化"是硬要求：store 存的是 JSON 等价物，不是内存图。写入一个不可序列化的
 值是错误，而不是尽力而为。
 
+`decimal` 与 `bigint`（[types.md](./types.md) §9.1）在 store 与 JSON 里必须是
+**字符串**：JSON 数字装不下任意精度，写成 `12.50` 会被某个解析器变成
+`12.499999999999998`。
+
 ## 4. 生命周期
 
 | 操作 | 语义 |
@@ -84,7 +88,7 @@ Schema {                 // 模式：名字 + 字段
 可用的类型名（**能存进 store 的值类型**）：
 
 ```text
-bool  int  float  string  list  object
+bool  int  float  string  list  object   （将来加 bigint、decimal）
 ```
 
 不含 `null`（"可以没有值"用 `required` 表达）、也不含 VM 内部类型
