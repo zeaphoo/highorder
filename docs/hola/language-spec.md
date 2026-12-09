@@ -32,50 +32,21 @@ Page {
 
 ## 2. 基本数据类型
 
-Hola 的值类型：
+值类型（有哪些、相等、显示、转换、`null` 传播）的权威描述是
+[types.md](./types.md)。语法层面只需知道字面量长什么样：
 
-1. **Null**
-   ```hola
-   foo: null
-   ```
+| 字面量 | 写法 | 值 |
+|---|---|---|
+| 空 | `null` | `null` |
+| 布尔 | `true` / `false` | `bool` |
+| 数字 | `42`、`-7`、`3.5`、`1_000` | `int` 或 `float`（无指数、无十六进制） |
+| 字符串 | `"…"` 或 `'…'` | `string` |
+| 颜色 | `#RGB`、`#RGBA`、`#RRGGBB`、`#RRGGBBAA` | 就是**字符串**（`#FF8800 is string` 为真） |
+| 列表 | `[1, 2]`、`[]` | `list` |
+| 对象 | `{ a: 1 }`（只在属性值位置） | `object` |
+| 表达式 | `{{ … }}` | 计算结果 |
 
-2. **Bool**
-   ```hola
-   trigger: false
-   visible: true
-   ```
-
-3. **String**
-   - 单引号或双引号包裹。
-   - 支持转义：`\n`、`\r`、`\t`、`\v`、`\b`、`\f`、`\a`、`\\`、`\"`、`\'`。
-   ```hola
-   title: "Hello Hola"
-   text: 'This is a Modal.'
-   ```
-
-4. **Number**
-   - 整数或小数。
-   - 数字内部允许 `_` 作为分隔符，编译时忽略。
-   ```hola
-   count: 100
-   price: 99.9
-   big_number: 1_000_000
-   ```
-
-5. **Color**
-   - `#RGB`、`#RGBA`、`#RRGGBB`、`#RRGGBBAA`。
-   ```hola
-   color: #FF8800
-   ```
-
-6. **List**
-   - 见第 5 节。
-
-7. **Object**
-   - 见第 4 节。
-
-8. **Expression**
-   - 只有 `{{ ... }}` 形式，见第 6 节。
+没有"颜色类型"，也没有"表达式类型"：前者是字符串的一种写法，后者是语法结构。
 
 ## 3. 注释
 
@@ -370,11 +341,15 @@ Page {
 | 列表、换行/逗号分隔、空位 | 已实现 |
 | `//`、`/* */` 注释 | 已实现（块注释仅文档层） |
 | 命名空间类型名 | 已实现 |
-| `{{ }}` 表达式 | Rust 解析器已实现；JS 编译器尚不支持 |
-| `%`、`**`、`in`、`and`/`or`/`not` | 语法草案，待实现 |
-| 函数/流程对象 | 尚未纳入本版规范 |
+| `{{ }}` 表达式 | 已实现（含 `%`、`**`、`in`、`??`、`?:`、`?.`、切片、`is`/`as`、调用） |
+| 内置函数 `len`/`str`/`int`/`float`/`bool`/`abs`/`is_empty`/`join`/`clamp`/`round_to`/`coalesce` | 已实现（两种写法） |
+| 调用点的编译期检查 | 已实现（未知函数/命令报错，带行列） |
+| `and`/`or`/`not` 关键字 | 未实现（请用 `&&`/`||`/`!`） |
+| 表达式里的对象字面量 | 未实现（`{{ { a: 1 } }}` 是语法错误） |
+| 用户自定义函数、`Foreach`、`Match`、赋值语句 | 不在本版（`design.md` §2：语言没有语句层） |
 
 ---
 
 本规范是迁移后的「草案版」。语法或编译器行为变更时，应同步更新本文、
-`grammar.*` 以及 `builtin-objects.md`。
+`grammar.ebnf` 与 `crates/hola_parser/tests/syntax/`，以及 `types.md` 与
+`crates/highorder_core/tests/semantics/`。

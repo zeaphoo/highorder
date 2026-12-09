@@ -100,6 +100,25 @@ context/预算/异步时用 `run_in`/`run_budgeted`/`run_as_future`。
 
 `vm_p1..p5` 覆盖控制流、调用帧、错误/回溯、协议、闭包、async，见各文件头注释。
 
+### 3.1 没有生产者的指令
+
+矩阵里有一批指令**只有测试在覆盖，编译器永远不会发出**，别把它们当成"语言层
+欠的债"：
+
+| 指令 | 为什么不会有生产者 |
+|---|---|
+| `AssignArithmetic`、`AssignBitwise`、`AssignShift` | 语言没有赋值语句（`design.md` §2） |
+| `Move`、`Swap`、`Drop`、`ObjectIndexSet`、`TupleIndexSet` | 同上；编译器用 `Copy` + `Output::keep`，`into:` 走 `IndexSet` |
+| `Constant` | 常量池保留在契约里，当前一律内联字面量（R3 序列化时才会用上） |
+| `StringConcat`、`Format` | 字符串拼接走 `Arithmetic{Add}` 与 `str()`；`Format` 是模板概念，语言层没有 `${}` |
+| `Tuple1..4`、`Tuple`、`TupleIndexGetAt`、`Range` | 语言里没有元组/区间字面量（`types.md` §8） |
+| `GlobalGet`、`GlobalSet` | `locals` 是帧内槽位；跨请求状态还没有语言入口 |
+| `Bitwise`、`Shift` | 语言里没有位运算符 |
+
+它们存在是因为契约照着 rune 的 ISA 建、且 VM 需要自洽地实现每条指令；一旦删掉，
+被 host/单元测试直接驱动的能力就会消失。**判断标准是"有没有生产者"，不是"文档里
+提没提"。**
+
 ## 4. 加一个测试的步骤
 
 1. `Asm::new()` → `function("main", 0, Call::Immediate)` → 用 `asm.*` 拼指令；
@@ -161,11 +180,12 @@ context/预算/异步时用 `run_in`/`run_budgeted`/`run_as_future`。
 
 ## 8. 待建（与语言设计同步）
 
-- **语言语料**：`crates/highorder_core/tests/programs/*.hola` + `.out`，在语言
-  长出更多构造（`Foreach`、条件、函数）时逐条增加；复用 `MemoryConsole`。
-- **编译失败**：等 `AstRoot` 带 span 后接 trybuild 或 `expect_compile_error`。
-- **表达式语料**：`?:`/`??`/`in`/`%`/`**` 已进 parser/compiler/VM，端到端用例在
-  `highorder_core`（`expression_operators_evaluate`、`the_new_operators_are_lazy`）；
-  后续语法（`?.`、切片）加入时沿用同一模式。
+- **语言/语义语料**：已建在 `crates/highorder_core/tests/semantics/`（每个文件
+  开头写期望输出），在语言长出更多构造时逐条增加；`types.md` 与它互为文档与
+  测试。
+- **编译失败**：`CompileError` 已带 span，可以接 trybuild 或
+  `expect_compile_error` 断言错误文案与行列；当前是手写断言。
+- **语法语料**：`crates/hola_parser/tests/syntax/{accept,reject}` 已覆盖文法，
+  新增语法必须同时加文件（`grammar.ebnf` 有同样的约定）。
 - **跨语言对比**：rune 的 `benches/comparison.rs` 对 rhai；HOLA 需要先有可比的
   语言面（函数/循环）再谈对比。

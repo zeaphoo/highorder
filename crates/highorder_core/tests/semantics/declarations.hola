@@ -1,0 +1,26 @@
+// output:
+// 0
+// a
+// null
+// null
+// 3
+Program {
+    locals: { n: 0 }
+    ConsoleOut { text: {{ str(locals.n) }} }
+
+    // A command's result can be bound into `locals` with `into:`; there is no
+    // assignment statement (`design.md` §2). `ConsoleOut` produces no value, so
+    // the binding is `null`.
+    ConsoleOut { text: "a" into: "echoed" }
+    ConsoleOut { text: {{ str(locals.echoed) }} }
+
+    // Rebinding the same name is what `into:` does; a name never declared is an
+    // error, which is why this reads `null` only after the binding above.
+    ConsoleOut { text: {{ str(locals.declared_nowhere) }} }
+
+    // Values are declared, not assigned: `n` keeps what its declaration said.
+    ConsoleOut { text: {{ str(1 + 2) }} }
+}
+
+// The point of this case: `locals` is a declaration, `into:` is the only way to
+// put a command's result beside it, and nothing can write to a name later.
