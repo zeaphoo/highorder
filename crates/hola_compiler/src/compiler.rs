@@ -203,29 +203,25 @@ impl<'r> Compiler<'r> {
     }
 
     fn compile_command_inner(&mut self, node: &ObjectNode) -> Result<(), CompileError> {
+        // A tombstone for a construct which was removed: a file written before
+        // that deserves a pointed message rather than the generic one below.
+        // It can go once no such file is expected to exist.
         if node.name == "DataProcess" {
-            // A sequence container, not a command: the children become siblings
-            // and no `Call` is emitted, so the machine never sees it. That also
-            // means it has nothing to configure — a property here would be read
-            // by nobody, which is the kind of silence worth breaking.
-            if let Some(property) = node.properties.iter().next() {
-                return Err(CompileError::new(
-                    "DataProcess is a container and takes no properties; it only groups commands",
-                )
-                .at(property.span, node.span));
-            }
+            return Err(CompileError::new(
+                "`DataProcess` was removed: commands already run in document order, so write them as siblings",
+            )
+            .at(node.name_span_or_whole(), node.span));
+        }
 
-            if node.children.is_empty() {
-                return Err(
-                    CompileError::new("DataProcess groups nothing").at(node.span, node.span)
-                );
-            }
-
-            for child in &node.children {
-                self.compile_command(child)?;
-            }
-
-            return Ok(());
+        // A command is one call with one argument object. Its children used to
+        // be skipped in silence, which is how a nested command block vanished;
+        // until nested execution exists (events, `Action` steps) say so instead.
+        if let Some(child) = node.children.first() {
+            return Err(CompileError::new(format!(
+                "`{}` is a command and cannot contain `{}` here; commands run in document order as siblings",
+                node.name, child.name
+            ))
+            .at(child.name_span_or_whole(), child.span));
         }
 
         // A command receives exactly one argument: the object built from its
@@ -337,7 +333,20 @@ impl<'r> Compiler<'r> {
                 Ok(())
             }
             PropertyValueKind::List(items) => self.compile_list(items, out_slot),
-            PropertyValueKind::Object(object) => self.compile_object(&object.properties, out_slot),
+            PropertyValueKind::Object(object) => {
+                // A value is built from properties only, so children here are
+                // not data the compiler can produce — they used to be dropped,
+                // which made a nested block disappear without a word.
+                if let Some(child) = object.children.first() {
+                    return Err(CompileError::new(format!(
+                        "an object used as a value cannot contain `{}`; put the commands in a command position or a list",
+                        child.name
+                    ))
+                    .at(child.name_span_or_whole(), child.span));
+                }
+
+                self.compile_object(&object.properties, out_slot)
+            }
             PropertyValueKind::Expression(expr) => self.compile_expr(expr, out_slot),
         }
     }

@@ -478,16 +478,42 @@ fn a_declared_function_is_accepted() {
 }
 
 #[test]
-fn a_data_process_is_expanded_rather_than_called() {
-    // `DataProcess` is a container the compiler expands, so it is not a call
-    // and must not need to be in the registry.
-    let registry = hola_compiler::FunctionRegistry::new().allow("ConsoleOut");
+fn a_data_process_is_gone_and_says_so() {
+    // It never had semantics of its own: commands already run in document
+    // order. A file written with one gets a message which says what to do.
+    let source = "Program { DataProcess { ConsoleOut { text: \"x\" } } }";
+    let error = compile_source(source).expect_err("DataProcess was removed");
 
-    hola_compiler::compile_source_with(
-        r#"Program { DataProcess { ConsoleOut { text: "x" } } }"#,
-        &registry,
-    )
-    .expect("DataProcess is structure, not a function");
+    assert!(error.message.contains("was removed"), "{}", error.message);
+}
+
+#[test]
+fn a_command_cannot_hold_another_command() {
+    // The children of a command used to be skipped, so this printed "outer"
+    // and the inner call simply did not exist.
+    let source =
+        "Program {\n    ConsoleOut { text: \"outer\" ConsoleOut { text: \"inner\" } }\n}\n";
+    let error = compile_source(source).expect_err("nested commands are not a thing");
+
+    assert!(
+        error.message.contains("cannot contain"),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
+fn an_object_used_as_a_value_cannot_hold_commands() {
+    // Same silence in value position: the object was built from its properties
+    // and the children were dropped.
+    let source = "Program {\n    locals: { o: { Child { a: 1 } } }\n}\n";
+    let error = compile_source(source).expect_err("that child goes nowhere");
+
+    assert!(
+        error.message.contains("cannot contain `Child`"),
+        "{}",
+        error.message
+    );
 }
 
 #[test]
@@ -530,32 +556,6 @@ fn two_values_without_an_operator_do_not_compile() {
 
     assert!(
         error.message.contains("after the expression"),
-        "{}",
-        error.message
-    );
-}
-
-#[test]
-fn a_data_process_takes_no_properties() {
-    // Its children become siblings, so a property here would be read by
-    // nobody — which used to happen silently.
-    let source = "Program {\n    DataProcess { into: \"x\" ConsoleOut { text: \"a\" } }\n}\n";
-    let error = compile_source(source).expect_err("a container has nothing to configure");
-
-    assert!(
-        error.message.contains("DataProcess is a container"),
-        "{}",
-        error.message
-    );
-}
-
-#[test]
-fn an_empty_data_process_is_a_mistake() {
-    let source = "Program {\n    DataProcess { }\n}\n";
-    let error = compile_source(source).expect_err("it groups nothing");
-
-    assert!(
-        error.message.contains("groups nothing"),
         "{}",
         error.message
     );

@@ -163,12 +163,10 @@ ComponentUse {
 Action {
     name: "make-todo-done"
     locals: { todo_id: "" check: false }
-    DataProcess {
-        UpdateObject {
-            name: "object.todo"
-            object_id: Expr { expr: "locals.todo_id" }
-            value: { done: Expr { expr: "locals.check" } }
-        }
+    UpdateObject {
+        name: "object.todo"
+        object_id: {{ locals.todo_id }}
+        value: { done: {{ locals.check }} }
     }
 }
 ```
@@ -177,7 +175,7 @@ Action {
 |---|---|
 | `name` | 动作名 |
 | `locals` | 局部值 |
-| `elements` / 子对象 | 命令步骤，通常是 `DataProcess` |
+| `elements` / 子对象 | 命令步骤，按文档顺序执行 |
 | `handlers` | 兼容写法 |
 
 ## 4. 数据模型对象
@@ -323,41 +321,7 @@ Config {
 
 命令对象既可用于 `Action`，也可用于 `events` / `confirm.click` / `hooks.handlers`。
 
-### 5.1 DataProcess
-
-**把多条命令放进一个只接受单个对象的位置**（`events.click`、`hooks.handlers`、
-`confirm.click`、`Action` 的步骤）。
-
-```hola
-Action {
-    name: "save"
-    DataProcess {
-        ValidateLocals { name: { required: true } }
-        UpdateObject { name: "object.todo" object_id: {{ locals.id }} value: { done: true } }
-    }
-}
-
-Button { text: "Save" events: { click: DataProcess {
-    ConsoleOut { text: "saving" }
-    InvokeAction { name: "save" }
-} } }
-```
-
-它的全部语义就是"按文档顺序执行子命令"，而且**不是运行时对象**：
-
-| 方面 | 事实 |
-|---|---|
-| 谁实现 | **编译器**：把子命令展开成同级命令，不产生 `Call`（`compiler.rs`） |
-| 运行时 | VM 不知道它存在；不需要注册（有测试钉住它不进函数表） |
-| 属性 | **没有**。`DataProcess { into: "x" }` 是编译期错误（以前会被静默忽略） |
-| 空容器 | 编译期错误（`DataProcess groups nothing`） |
-| 原子性 | **没有**：前面的步骤失败了也已经在 `locals`/存储里生效了。要"全成功或全不生效"用 `Transaction`，见 [data-objects.md](./data-objects.md) §4 |
-| 步骤间传值 | 可以：`into:` 之后，后续命令与表达式立刻能读到 |
-| 错误定位 | 展开后仍保留路径：`Program.DataProcess.ConsoleOut.text` |
-
-一句话：`DataProcess` 是**语法上的分组**，不是执行单元。
-
-### 5.2 数据命令
+### 5.1 数据命令
 
 读、写、以及"全部或全不"的语义定义在 [data-objects.md](./data-objects.md)；
 这里是清单：
@@ -370,7 +334,7 @@ Button { text: "Save" events: { click: DataProcess {
 | `Query` | `from`、`filter`、`order_by`、`limit`、`into` | 读；命令位置必须给 `into` |
 | `Transaction` | `steps`、`idempotency_key`、`into` | 原子：全成功或全不生效 |
 
-### 5.3 调用命令
+### 5.2 调用命令
 
 | 对象 | 常用属性 | 说明 |
 |---|---|---|
@@ -378,7 +342,7 @@ Button { text: "Save" events: { click: DataProcess {
 | `InvokeService` | `name`、`args` | 调用平台服务 |
 | `ExecuteAction` | `action`、`args` | 兼容写法 |
 
-### 5.4 校验与条件
+### 5.3 校验与条件
 
 ```hola
 ValidateLocals {
@@ -394,7 +358,7 @@ ValidateLocals {
 
 `ValidateLocals` 规则可包含 `required`、`min_length`、`max_length`、`pattern`、`min`、`max` 等。
 
-### 5.5 导航与界面命令
+### 5.4 导航与界面命令
 
 | 对象 | 常用属性 | 说明 |
 |---|---|---|
@@ -416,14 +380,17 @@ Button {
     events: {
         click: UpdateObject {
             name: "object.todo"
-            object_id: Format { format: "{it._id}" }
+            object_id: {{ it._id }}
             value: { done: true }
         }
     }
 }
 ```
 
-- 事件值可以是单个命令对象，也可以是命令列表。
+- 事件值可以是单个命令对象，也可以是**命令列表**（按顺序执行）：
+  `click: [ ValidateLocals { … } UpdateObject { … } ]`。
+- 一个命令对象**不能**在里面再放命令：`ConsoleOut { … ConsoleOut { … } }` 是编译期
+  错误。要顺序执行就写成兄弟或列表。
 - 常见事件名：`click`、`change`、`changed`、`check`、`toggle`、`select`、`input`。
 - 兼容写法：`handlers: { click: ... }`。
 - 页面级钩子使用 `hooks`，包含 `condition` 和 `handlers`。

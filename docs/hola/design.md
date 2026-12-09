@@ -86,7 +86,8 @@ Program {
 
 ## 4. 流程与执行
 
-- 逻辑/流程当前用对象表达，例如 `Action`、`DataProcess`、`events`、`hooks`。
+- 逻辑/流程当前用对象表达，例如 `Action`、`events`、`hooks`；命令之间的顺序就是
+  兄弟顺序或命令列表，没有"命令块"构造。
 - **所有执行都经过编译器 → VM**：编译器把 AST 编译为 `hola_bytecode::Module`，
   VM 执行字节码；runtime 只通过 `Host` 提供系统对象实现，不做 AST 遍历。
 - **依赖方向**：compiler、runtime、vm 都只依赖 `hola_bytecode` 契约；
