@@ -79,9 +79,13 @@ test('a tree is drawn from the protocol, with its objects mapped', async ({ page
   await expect(tree.locator('h2.ho-title')).toHaveText('Open work')
   await expect(tree.getByText('ACTIVE')).toBeVisible()
   // The header is uppercased by CSS, so the text itself keeps its case.
-  await expect(tree.locator('table.ho-table th').first()).toHaveText('Title')
-  // An object this client cannot draw still renders its children.
+  await expect(tree.locator('[data-ho="DataTable"] th').first()).toHaveText('Title')
   await expect(tree.locator('[data-ho="PlainText"]')).toBeVisible()
+
+  // And the newer objects: tabs, a chart drawn as SVG, a static table.
+  await expect(tree.locator('.ho-tabs__tab--active')).toHaveText('Overview')
+  await expect(tree.locator('.ho-chart__svg polyline')).toHaveCount(1)
+  await expect(tree.locator('[data-ho="TableView"] td').first()).toHaveText('parse')
 })
 
 test('a recording can drive the client without a server', async ({ page }) => {

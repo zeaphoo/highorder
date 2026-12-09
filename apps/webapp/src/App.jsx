@@ -212,6 +212,33 @@ const DEMO_PAGE = el('Page', {}, [
     el('StatusText', { label: 'queue', text: '0 jobs' }),
   ]),
   el('Progressbar', { label: 'build', percent: 42 }),
+  el('TabBar', {
+    tabs: [
+      { text: 'Overview', checked: true },
+      { text: 'History', href: '/history' },
+    ],
+  }),
+  el('Chart', {
+    type: 'line',
+    labels: ['cpu'],
+    series: [{ name: 'load', points: [12, 18, 9, 24, 16, 30, 22] }],
+  }),
+  el('TableView', {
+    columns: [
+      { field: 'stage', label: 'Stage' },
+      { field: 'ms', label: 'ms' },
+    ],
+    rows: [
+      { stage: 'parse', ms: 3 },
+      { stage: 'compile', ms: 7 },
+    ],
+  }),
+  el('Row', {}, [
+    el('Menu', { label: 'actions' }, [
+      el('MenuItem', { text: 'Open', open_url: '#open' }),
+      el('MenuItem', { text: 'Delete', disable: true }),
+    ]),
+  ]),
   el('Row', {}, [
     el('Tag', { text: 'ACTIVE', color: 'green' }),
     el('Tag', { text: 'WARN', color: 'amber' }),

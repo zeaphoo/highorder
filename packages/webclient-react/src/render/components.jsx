@@ -20,23 +20,28 @@
  *   - `children` the same children already rendered,
  *   - `onAction` the single escape hatch for events (see `Button`).
  *
- * Not covered yet: `events`/`handlers` (they point into the VM, which this
- * client cannot reach yet), `Quad`/charts, and the mobile-only containers
- * (`Navbar`, `TabBar`, …). Those fall through to `Unknown`, which renders its
- * children rather than swallowing the subtree.
+ * Not covered yet: `events`/`handlers` (they point into the VM, which this client
+ * cannot reach yet) and the mobile-only containers (`Navbar`, `SideBar`, …).
+ * Those fall through to `Unknown`, which renders its children rather than
+ * swallowing the subtree. The full list is in docs/webclient.md §9.
  */
 
 import { styleToCss } from './style.js'
 import {
   Badge,
   Button,
+  Chart,
   Field,
   Input,
+  Menu,
+  MenuItem,
   Panel,
   Progress,
   Select,
   Separator,
   StatusText,
+  TableView,
+  Tabs,
 } from '../skin/index.jsx'
 
 /* ── helpers ─────────────────────────────────────────────────────────── */
@@ -394,6 +399,96 @@ function DataTable({ props, nodes }) {
   )
 }
 
+/**
+ * `TableView` is the static sibling of `DataTable`: columns and rows are props,
+ * there is no query behind them, so nothing has to be resolved first.
+ */
+function HolaTableView({ props }) {
+  if (!visible(props)) return null
+
+  const show = props?.show ?? {}
+  const columns = Array.isArray(props?.columns) ? props.columns : []
+  const rows = Array.isArray(props?.rows) ? props.rows : []
+
+  return (
+    <TableView
+      data-ho="TableView"
+      columns={columns}
+      rows={rows}
+      showHeader={show.header !== false}
+      style={css(props)}
+    />
+  )
+}
+
+/** Hola's `TabBar`: a list of destinations, one of them current. */
+function TabBar({ props, onAction }) {
+  if (!visible(props)) return null
+
+  const tabs = (Array.isArray(props?.tabs) ? props.tabs : []).map((tab) => ({
+    text: tab.text ?? tab.label ?? '',
+    href: tab.href,
+    active: tab.checked === true || tab.active === true,
+    count: tab.count,
+    disabled: tab.disable === true,
+  }))
+
+  return (
+    <Tabs
+      data-ho="TabBar"
+      tabs={tabs}
+      onSelect={(tab) => onAction?.('TabBar', tab)}
+      style={css(props)}
+    />
+  )
+}
+
+/**
+ * `Menu` is a disclosure with items. A `MenuItem` with `route`/`open_url` becomes
+ * a link; anything else reports itself.
+ */
+function HolaMenu({ props, children }) {
+  if (!visible(props)) return null
+
+  return (
+    <Menu data-ho="Menu" label={text(props, 'label') ?? 'menu'} style={css(props)}>
+      {children}
+    </Menu>
+  )
+}
+
+function HolaMenuItem({ props, onAction }) {
+  if (!visible(props)) return null
+
+  const href = props?.open_url ?? props?.route
+  return (
+    <MenuItem
+      text={text(props) ?? text(props, 'label')}
+      href={typeof href === 'string' && href !== '' ? href : undefined}
+      disabled={props?.disable === true}
+      onSelect={() => onAction?.('MenuItem', props)}
+    />
+  )
+}
+
+/**
+ * `Chart` has no Hola document yet; this is the v1 shape the client can draw:
+ * `{ type: 'line' | 'bar', labels, series: [{ name, points }] }`.
+ */
+function HolaChart({ props }) {
+  if (!visible(props)) return null
+
+  return (
+    <Chart
+      data-ho="Chart"
+      type={props?.type === 'bar' ? 'bar' : 'line'}
+      labels={Array.isArray(props?.labels) ? props.labels : []}
+      series={Array.isArray(props?.series) ? props.series : []}
+      style={css(props)}
+    />
+  )
+}
+
 /** `TableColumn` only means something inside a `DataTable`. */
 function TableColumn() {
   return null
@@ -439,6 +534,11 @@ export const defaultComponents = {
   Avatar,
   DataTable,
   TableColumn,
+  TableView: HolaTableView,
+  TabBar,
+  Menu: HolaMenu,
+  MenuItem: HolaMenuItem,
+  Chart: HolaChart,
 }
 
 /** The default set with entries replaced or added; `undefined` removes one. */

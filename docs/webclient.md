@@ -131,7 +131,29 @@ build。启动时会检查 `index.html` 是否存在，缺了直接报错而不�
 | `packages/webclient-core` | 协议、状态机、存储、i18n、渲染协议（无框架、无 DOM） | 否 |
 | `packages/webclient-theme-shenkong` | 10 套主题 + 设计语言（CSS + 数据） | 独立包 |
 
-## 9. 不做的事
+## 9. 已覆盖的对象
+
+渲染层在 `packages/webclient-react/src/render/components.jsx`，一个对象名对一个组件，
+注册表是数据，因此可以整体替换（`createComponentSet`）。
+
+| 类别 | 对象 |
+|---|---|
+| 容器 | `Page`、`Column`、`Row`、`Card` |
+| 内容 | `Title`、`PlainText`、`Paragraph`、`StatusText`、`Divider`/`Separator`、`Tag`、`IconText`、`BulletedList`、`Image`、`Avatar`、`Link` |
+| 输入 | `Button`、`Input`、`Textarea`、`Dropdown`、`TextOption`、`Checkbox` |
+| 导航 | `TabBar`、`Menu`、`MenuItem` |
+| 数据 | `DataTable`（读宿主已解析的 `rows`）、`TableColumn`、`TableView`、`Progressbar`、`Chart` |
+
+`TableColumn` 由父对象读取，不单独渲染，这是 Hola 的语义（`elements` 是列描述）。
+`Chart` 的 v1 形状是 `{ type: 'line'|'bar', labels, series: [{ name, points }] }`，
+SVG 手绘、无第三方依赖——**刻意**：把它做成 echarts 会把约 1MB 塞进 embed 产物，
+而一个 72px 高的图自己画得出来。需要富交互图表时再换，接口不变。
+
+没覆盖的对象（`Navbar`、`SideBar`、图表族、`Modal` 系…）落到 `Unknown`：**仍然渲染
+它的子节点**，所以部分支持的树丢的是容器，不是内容。`events`/`handlers` 指向 VM，
+在 VM 桥接之前，对象只能通过 `highorder:action` 报告自己被用了。
+
+## 10. 不做的事
 
 - 不导出 React 组件；不加第二条挂载路径。
 - 不在库里发 Tailwind。

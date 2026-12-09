@@ -5,13 +5,18 @@ import { describe, expect, it } from 'vitest'
 import {
   Badge,
   Button,
+  Chart,
   Field,
   Input,
+  Menu,
+  MenuItem,
   Panel,
   Progress,
   Select,
   Separator,
   StatusText,
+  TableView,
+  Tabs,
 } from '../src/skin/index.jsx'
 
 /**
@@ -159,5 +164,60 @@ describe('form controls', () => {
     expect(markup).toContain('<select')
     expect(markup).toContain('ho-select')
     expect(markup).toContain('selected')
+  })
+})
+
+describe('new objects', () => {
+  it('renders tabs, marking the current one and reporting clicks', () => {
+    const markup = html(
+      <Tabs
+        tabs={[
+          { text: 'Inbox', active: true, count: 3 },
+          { text: 'Done', href: '/done' },
+        ]}
+      />,
+    )
+
+    expect(markup).toContain('ho-tabs__tab--active')
+    expect(markup).toContain('aria-current="page"')
+    expect(markup).toContain('href="/done"')
+    expect(markup).toContain('ho-tabs__count')
+  })
+
+  it('renders a menu as a disclosure, with link and button items', () => {
+    const markup = html(
+      <Menu label="actions">
+        <MenuItem text="Open" href="/open" />
+        <MenuItem text="Delete" />
+      </Menu>,
+    )
+
+    expect(markup).toContain('<details')
+    expect(markup).toContain('ho-menu__summary')
+    expect(markup).toContain('href="/open"')
+    expect(markup).toContain('<button')
+  })
+
+  it('draws a line chart from points, and a bar chart from the same shape', () => {
+    const line = html(<Chart series={[{ name: 'load', points: [1, 4, 2] }]} />)
+    expect(line).toContain('<polyline')
+    expect(line).toContain('ho-chart__legend')
+
+    const bar = html(<Chart type="bar" series={[{ points: [1, 4, 2] }]} />)
+    expect(bar).toContain('<rect')
+    expect(bar).not.toContain('<polyline')
+  })
+
+  it('renders a static table, with or without its header', () => {
+    const markup = html(
+      <TableView columns={[{ field: 'title', label: 'Title' }]} rows={[{ title: 'first' }]} />,
+    )
+    expect(markup).toContain('<th>Title</th>')
+    expect(markup).toContain('<td>first</td>')
+
+    const noHeader = html(
+      <TableView columns={['title']} rows={[{ title: 'first' }]} showHeader={false} />,
+    )
+    expect(noHeader).not.toContain('<thead>')
   })
 })

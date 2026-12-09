@@ -205,3 +205,198 @@ export function Select({ className = '', children, ...rest }) {
     </select>
   )
 }
+
+/* ── Tabs ────────────────────────────────────────────────────────────── */
+
+/**
+ * A row of tabs — Hola's `TabBar`. It is a list of destinations: each tab either
+ * links somewhere (`href`) or reports itself (`onSelect`), because the client
+ * cannot route for the server.
+ */
+export function Tabs({ tabs = [], onSelect, className = '', ...rest }) {
+  return (
+    <nav className={cx('ho-tabs', className)} {...rest}>
+      {tabs.map((tab, index) => {
+        const active = tab.active ?? tab.checked ?? false
+        const content = (
+          <>
+            {tab.text}
+            {tab.count != null ? <span className="ho-tabs__count">{tab.count}</span> : null}
+          </>
+        )
+        const props = {
+          key: tab.key ?? `${tab.text}-${index}`,
+          className: cx('ho-tabs__tab', active && 'ho-tabs__tab--active'),
+          'aria-current': active ? 'page' : undefined,
+        }
+
+        if (tab.href) {
+          return (
+            <a {...props} href={tab.href}>
+              {content}
+            </a>
+          )
+        }
+
+        return (
+          <button {...props} type="button" disabled={tab.disabled} onClick={() => onSelect?.(tab, index)}>
+            {content}
+          </button>
+        )
+      })}
+    </nav>
+  )
+}
+
+/* ── Menu ────────────────────────────────────────────────────────────── */
+
+/**
+ * Hola's `Menu`: a labelled disclosure with items.
+ *
+ * `<details>` rather than a portalled popover: it needs no dependency, works
+ * without JavaScript, and a menu of links is what a document-described menu
+ * mostly is. A menu that must float is a later problem.
+ */
+export function Menu({ label, children, className = '', ...rest }) {
+  return (
+    <details className={cx('ho-menu', className)} {...rest}>
+      <summary className="ho-menu__summary">{label}</summary>
+      <div className="ho-menu__items">{children}</div>
+    </details>
+  )
+}
+
+export function MenuItem({ text, href, disabled = false, onSelect, className = '', ...rest }) {
+  const props = {
+    ...rest,
+    className: cx('ho-menu__item', className),
+    'aria-disabled': disabled || undefined,
+  }
+
+  if (href) {
+    return (
+      <a {...props} href={href}>
+        {text}
+      </a>
+    )
+  }
+
+  return (
+    <button {...props} type="button" disabled={disabled} onClick={onSelect}>
+      {text}
+    </button>
+  )
+}
+
+/* ── Chart ───────────────────────────────────────────────────────────── */
+
+/**
+ * A line or bar chart, in SVG.
+ *
+ * Deliberately dependency-free and small: a chart this size draws itself, and
+ * pulling a full charting library into the client would land in the embed
+ * bundle. Values are normalised to a fixed viewBox and scaled by CSS, so the
+ * chart follows its container and the theme (`currentColor` throughout).
+ */
+export function Chart({ type = 'line', labels = [], series = [], height = 72, className = '', ...rest }) {
+  const width = 240
+  const pad = 4
+  const values = series.flatMap((item) => item.points ?? []).map(Number).filter(Number.isFinite)
+  const max = values.length > 0 ? Math.max(...values) : 1
+  const min = values.length > 0 ? Math.min(...values, 0) : 0
+  const span = max - min || 1
+  const count = Math.max(...series.map((item) => (item.points ?? []).length), 1)
+  const stepX = count > 1 ? (width - pad * 2) / (count - 1) : 0
+
+  const y = (value) => height - pad - ((Number(value) - min) / span) * (height - pad * 2)
+  const x = (index) => pad + index * stepX
+
+  const barWidth = count > 0 ? Math.max(((width - pad * 2) / count) * 0.6, 1) : 1
+
+  return (
+    <figure className={cx('ho-chart', className)} {...rest}>
+      {labels.length > 0 ? <figcaption className="ho-chart__caption">{labels.join(' · ')}</figcaption> : null}
+      <svg
+        className="ho-chart__svg"
+        viewBox={`0 0 ${width} ${height}`}
+        preserveAspectRatio="none"
+        role="img"
+        aria-label={series.map((item) => item.name).filter(Boolean).join(', ') || 'chart'}
+      >
+        <line className="ho-chart__baseline" x1={pad} x2={width - pad} y1={y(min)} y2={y(min)} />
+        {series.map((item, seriesIndex) =>
+          type === 'bar' ? (
+            (item.points ?? []).map((value, index) => (
+              <rect
+                key={`${seriesIndex}-${index}`}
+                className="ho-chart__bar"
+                x={pad + ((width - pad * 2) / count) * index + ((width - pad * 2) / count - barWidth) / 2}
+                y={y(value)}
+                width={barWidth}
+                height={Math.max(y(min) - y(value), 0)}
+              />
+            ))
+          ) : (
+            <polyline
+              key={seriesIndex}
+              className="ho-chart__line"
+              points={(item.points ?? []).map((value, index) => `${x(index)},${y(value)}`).join(' ')}
+              fill="none"
+            />
+          ),
+        )}
+      </svg>
+      {series.some((item) => item.name) ? (
+        <div className="ho-chart__legend">
+          {series.map((item, index) => (
+            <span key={index} className="ho-chart__legend-item">
+              {item.name}
+            </span>
+          ))}
+        </div>
+      ) : null}
+    </figure>
+  )
+}
+
+/* ── TableView ───────────────────────────────────────────────────────── */
+
+/** Hola's `TableView`: columns and rows as props, no query behind them. */
+export function TableView({ columns = [], rows = [], showHeader = true, className = '', ...rest }) {
+  const fields = columns.map((column) =>
+    typeof column === 'string' ? { field: column, label: column } : column,
+  )
+
+  return (
+    <div className={cx('ho-table-wrap', className)} {...rest}>
+      <table className="ho-table">
+        {showHeader ? (
+          <thead>
+            <tr>
+              {fields.map((column) => (
+                <th key={column.field}>{column.label ?? column.field}</th>
+              ))}
+            </tr>
+          </thead>
+        ) : null}
+        <tbody>
+          {rows.length === 0 ? (
+            <tr>
+              <td className="ho-table__empty" colSpan={Math.max(fields.length, 1)}>
+                no rows
+              </td>
+            </tr>
+          ) : (
+            rows.map((row, index) => (
+              <tr key={row.id ?? index}>
+                {fields.map((column) => (
+                  <td key={column.field}>{String(row[column.field] ?? '')}</td>
+                ))}
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+    </div>
+  )
+}

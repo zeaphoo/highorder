@@ -165,3 +165,28 @@ describe('styleToCss', () => {
     expect(styleToCss({ tags: ['full'] })).toBeUndefined()
   })
 })
+
+describe('the newer objects', () => {
+  it('maps TableView, TabBar, Menu and Chart onto their skins', () => {
+    const markup = html(
+      el('Page', {}, [
+        el('TableView', {
+          columns: [{ field: 'title', label: 'Title' }],
+          rows: [{ title: 'first' }],
+        }),
+        el('TabBar', { tabs: [{ text: 'Inbox', checked: true }, { text: 'Done', href: '/done' }] }),
+        el('Menu', { label: 'actions' }, [
+          el('MenuItem', { text: 'Open', open_url: '/open' }),
+          el('MenuItem', { text: 'Delete', disable: true }),
+        ]),
+        el('Chart', { type: 'bar', labels: ['a', 'b'], series: [{ name: 'load', points: [1, 2] }] }),
+      ]),
+    )
+
+    expect(markup).toContain('<th>Title</th>')
+    expect(markup).toContain('ho-tabs__tab--active')
+    expect(markup).toContain('ho-menu__summary')
+    expect(markup).toContain('href="/open"')
+    expect(markup).toContain('<rect')
+  })
+})
