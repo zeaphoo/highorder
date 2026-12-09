@@ -212,12 +212,12 @@ Schema {
 
 ### 4.2 Property
 
-`Schema` / `Resource` 的字段定义。
+`Schema` 的字段定义（`Resource` 也用它，但 `Resource` 本身还没有语义）。
 
 ```hola
 Property {
     name: "owner"
-    data_type: "user_id"
+    data_type: "string"
     lookup: {
         from: "user"
         filter: "it.user_id == meta.owner"
@@ -228,19 +228,31 @@ Property {
 | 属性 | 说明 |
 |---|---|
 | `name` | 字段名 |
-| `data_type` | 类型，见下 |
-| `required` | 是否必填 |
-| `default` | 默认值，可以是字面量、`Expr`、`Format` |
+| `data_type` | 类型：类型名或类型表达式，见下 |
+| `required` | 是否必填（`CreateObject` 时必须给值，或由 `default` 填） |
+| `default` | 默认值，只在新行上填；可以是字面量、`Expr`、`Format` |
 | `max_length` | 字符串最大长度 |
 | `unique` | 是否唯一 |
-| `formula` | 派生字段表达式 |
-| `lookup` | 关联查询 |
+| `formula` | 派生字段表达式（兼容槽位，本版不求值） |
+| `lookup` | 关联查询（参数见下，本版未实现） |
 
-`data_type` 常见值：
+`data_type` 只接受两种形式（完整规则见 [data-model.md](./data-model.md) §4.3）：
 
-- `string`、`text`、`number`、`bool`、`datetime`、`color`、`user_id`
-- `list[string]`、`list[user_id]`、`list[object.todo]`
-- 自定义对象：`object.todo`、`Avatar`、`Enum` 等
+- **类型名**：`"bool"`、`"int"`、`"float"`、`"string"`、`"list"`、`"object"` ——
+  就是 [types.md](./types.md) 里的值类型；
+- **类型表达式**：`Enum { values: [...] }`（本版只有这一个）。
+
+这里**没有** `text`/`number`/`datetime`/`color`/`user_id` 这些名字，也**没有**
+`list[string]` 这种参数化写法：
+
+| 旧写法 | 现在的写法 |
+|---|---|
+| `text` | `string` |
+| `number` | `int` 或 `float` |
+| `color` | `string`（颜色字面量就是字符串，`#FF8800 is string` 为真） |
+| `user_id` | `string` + `lookup` 表达关系 |
+| `datetime` | **不可用**：语言没有日期类型（[types.md](./types.md) §9） |
+| `list[string]` | `list`（元素类型不做参数化；需要约束就用 `Enum` 或校验） |
 
 `lookup`：
 
@@ -268,18 +280,19 @@ Attribute {
 | 属性 | 说明 |
 |---|---|
 | `name` | 属性名 |
-| `data_type` | 类型 |
-| `default` | 默认值 |
+| `data_type` | 类型：类型名（`"string"`、`"int"`…）或类型表达式（`Enum { … }`），见 [data-model.md](./data-model.md) §4.3 |
+| `default` | 默认值；每个字段在 `CreateObject` 时填补 |
 
 ### 4.4 Enum
 
-枚举类型，通常作为 `data_type` 的值。
+字段的**值域约束**：值必须是清单里的一个字符串。用作 `Property.data_type` 的类型
+表达式。
 
 ```hola
 Property {
     name: "priority"
     data_type: Enum {
-        enum: ["low", "normal", "high"]
+        values: ["low", "normal", "high"]
         default: "normal"
     }
 }
@@ -287,8 +300,11 @@ Property {
 
 | 属性 | 说明 |
 |---|---|
-| `enum` / `values` | 可选值列表 |
-| `default` | 默认值 |
+| `values`（`enum` 是同义写法） | 非空、去重的字符串清单 |
+| `default` | 可省略；给了必须是清单成员（否则编译期错误） |
+
+存的是字符串本身，不是下标；写入清单外的值是错误；`null` 与字符串的其余规则照旧。
+完整语义（存储形态、比较、`patch`、演进）见 [data-model.md](./data-model.md) §4.3。
 
 ### 4.5 Resource
 

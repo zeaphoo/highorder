@@ -72,6 +72,61 @@ Schema {                 // 模式：名字 + 字段
 - `Property.required: true` 的字段在 `CreateObject` 时必须有值（或由 `default` 填）；
 - `default` 只在创建时用，更新时不动没提到的字段（`patch` 语义本来如此）。
 
+### 4.3 字段的类型：`data_type` 与 `Enum`
+
+`Property.data_type` 声明字段允许什么值。它接受两种形式：
+
+| 形式 | 写法 | 含义 |
+|---|---|---|
+| 类型名 | `data_type: "string"` | `types.md` 里的值类型 |
+| 类型表达式 | `data_type: Enum { … }` | 由对象表达的约束（本版只有 `Enum`） |
+
+可用的类型名（**能存进 store 的值类型**）：
+
+```text
+bool  int  float  string  list  object
+```
+
+不含 `null`（"可以没有值"用 `required` 表达）、也不含 VM 内部类型
+（`char`/`uint`/`tuple`/`range`/`function`/`iterator`，见 [types.md](./types.md) §8）。
+写一个不认识的名字是编译期错误，不是运行时才发现的空约束。
+
+**不做隐式转换**：`"1"` 写进 `int` 字段是错误，要显式 `as`。类型约束是检查，不是
+转换器。
+
+#### Enum：值是固定清单里的一个字符串
+
+```hola
+Property {
+    name: "priority"
+    data_type: Enum {
+        values: ["low", "normal", "high"]
+        default: "normal"
+    }
+}
+```
+
+| 属性 | 必填 | 说明 |
+|---|---|---|
+| `values` | ✅ | 非空、去重、**只能是字符串**的清单 |
+| `default` | | 可省略；给了就必须是 `values` 里的一个 |
+
+语义（四件事都定死，免得各实现一套）：
+
+| 方面 | 规定 |
+|---|---|
+| 存储形态 | 就是那个字符串，不存下标、不存符号 |
+| 写入校验 | 不在清单里 → 错误：`"urgent" is not one of low, normal, high` |
+| `default` | 只在 `CreateObject` 时填；`default` 不在清单里是**编译期**错误 |
+| `null` | 字段 `required: false` 时可以没有值（`null`）；`null` 不是清单成员 |
+| 相等/比较 | 按字符串（`types.md` §4）：`range.priority == "high"` |
+| `is` | 值仍是 `string`：`{{ row.priority is string }}` 为真 —— `Enum` 是**模式层**的约束，不是新值类型 |
+| `patch` | 与字符串字段一致；`null` 置空（[data-objects.md](./data-objects.md) §3.2） |
+| 演进 | 加值是安全的；**删值**要求库里没有该值（检查或拒绝，见 §8） |
+
+`values` 的顺序**没有语义**（不参与比较、不排序），只是给人看和给 UI 列选项用。
+需要"顺序有意义"的字段，用 `int` 自己维护。
+
 ## 5. 谁能看见、谁能改
 
 | 问题 | 这条规范要求 |
@@ -102,7 +157,8 @@ Schema {                 // 模式：名字 + 字段
 3. **`_id` 生成**：单调或随机，只要唯一；
 4. **版本与冲突检测**；
 5. **原子边界**：`Transaction` 需要的 begin/commit/rollback；
-6. **`patch` 实现**：与 `into:` 共用同一份（[data-objects.md](./data-objects.md) §3.2）。
+6. **`patch` 实现**：与 `into:` 共用同一份（[data-objects.md](./data-objects.md) §3.2）；
+7. **`data_type` 校验**：类型名与 `Enum` 的成员检查（写入时，编译期检查 `default`）。
 
 其中 6 是纯函数，不依赖其余任何一条 —— 这也是为什么 `patch` 排在实现顺序第一位。
 
@@ -111,6 +167,9 @@ Schema {                 // 模式：名字 + 字段
 - **模式演进**：给已有的表加字段/改类型怎么办（迁移、老行补默认值）；
 - **引用完整性**：`data_type: "user_id"`、`lookup` 要不要在删除时检查；
 - **多 store**：一个 `Transaction` 只碰一个 store（[data-objects.md](./data-objects.md) §4.8）；
-- **`Resource` / `Attribute` / `Enum`**：它们在 `builtin-objects.md` §4 里各有参数表，
-  但语义（资源、枚举、属性）还没有像 `Schema` 这样定过；本版只把
-  `Schema` + `Property` 当作数据模型的核心。
+- **`Enum` 的演进**：删除一个枚举值前是否要求"库里没有该值"（检查并拒绝，还是迁移
+  成别的值）；
+- **`Resource` / `Attribute`**：它们在 `builtin-objects.md` §4 里各有参数表，但语义
+  没有定义，且各自卡在一个不存在的前提上（`Resource` 需要日期/时间类型，
+  `Attribute` 需要 `user` 上下文）。本版只把 `Schema` + `Property` + `Enum` 当作
+  数据模型的核心。

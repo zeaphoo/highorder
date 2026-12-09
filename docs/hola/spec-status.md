@@ -33,7 +33,7 @@
 | `Query` / `LocalValue` | [query-objects.md](./query-objects.md) §1 | 📝 参数与位置已定义，未实现 |
 | `CreateObject` / `UpdateObject` / `DeleteObject` | [data-objects.md](./data-objects.md) §3 | 📝 写语义（`patch`）、寻址、失败、返回已定义 |
 | `Transaction` | [data-objects.md](./data-objects.md) §4 | 📝 原子/隔离/取消/幂等已定义；**步骤间传值未定** |
-| 数据模型（`Schema`/`Property`/`_id`/版本/权限） | [data-model.md](./data-model.md) | 📝 已定义表面，**模式演进、引用完整性未定** |
+| 数据模型（`Schema`/`Property`/`data_type`/`_id`/版本/权限） | [data-model.md](./data-model.md) | 📝 已定义表面，**模式演进、引用完整性未定** |
 | `Format` / `Expr` | [query-objects.md](./query-objects.md) §1.5 | 📝 模板语法已定义；`DatetimeFormat` ❓（没有日期类型） |
 | `Page` / `Modal` / `Component` / `ComponentUse` | [builtin-objects.md](./builtin-objects.md) §3 | ❓ 有属性表，**没有"Page 应用如何被服务端执行"的语义** |
 | UI 对象（44 个） | [ui-objects.md](./ui-objects.md) | ❓ 属性表 + 渲染约定；没有渲染器 |
@@ -41,7 +41,9 @@
 | `ValidateLocals` / `ConditionCheck` | [builtin-objects.md](./builtin-objects.md) §5.3 | ❓ 规则名有了（`required`/`min_length`/…），失败报告方式未定义 |
 | 导航/界面命令（`RouteTo`/`ShowModal`/…） | §5.4 | ❓ 参数表；"谁执行、在哪执行"未定义 |
 | `SetSession` / `ClearSession` | §5.4 | ❓ 只有参数名；会话是什么、存在哪、谁看得见都没定义 |
-| `Config` / `RouteConfig` / `Resource` / `Attribute` / `Enum` | §4 | ❓ 参数表，无数据模型语义（[data-model.md](./data-model.md) §8 已记录） |
+| `Enum`（字段值域） | [data-model.md](./data-model.md) §4.3 | 📝 存储形态、校验、`default`、比较、演进已定义 |
+| `Config` / `RouteConfig` | §4 | ❓ 参数表，无数据模型语义 |
+| `Resource` / `Attribute` | §4 | ❓ 各自卡在不存在的前提上（`Resource` 要日期类型，`Attribute` 要 `user`），[data-model.md](./data-model.md) §8 |
 
 ## 3. 运行时能力
 
