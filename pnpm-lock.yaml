@@ -13,6 +13,9 @@ importers:
       '@highorder/webclient-react':
         specifier: workspace:*
         version: link:../../packages/webclient-react
+      '@highorder/webclient-theme-shenkong':
+        specifier: workspace:*
+        version: link:../../packages/webclient-theme-shenkong
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -124,6 +127,12 @@ importers:
       vite:
         specifier: ^7.3.8
         version: 7.3.8(@types/node@26.6.5)(jiti@2.7.0)(lightningcss@1.33.0)
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@26.6.5)(jsdom@24.1.3)(vite@7.3.8(@types/node@26.6.5)(jiti@2.7.0)(lightningcss@1.33.0))
+
+  packages/webclient-theme-shenkong:
+    devDependencies:
       vitest:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@26.6.5)(jsdom@24.1.3)(vite@7.3.8(@types/node@26.6.5)(jiti@2.7.0)(lightningcss@1.33.0))

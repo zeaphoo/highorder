@@ -4,7 +4,7 @@
   "packageManager": "pnpm@9.0.0",
   "scripts": {
     "build:codemirror": "pnpm --filter @highorder/codemirror-hola build",
-    "test:codemirror": "pnpm --filter @highorder/codemirror-hola test",
+    "build:themes": "pnpm --filter @highorder/webclient-theme-shenkong build:themes",
     "build:wasm": "scripts/build-wasm.sh --copy",
     "dev:element": "pnpm --filter @highorder/webclient-element dev",
     "build:element": "pnpm --filter @highorder/webclient-element build",
@@ -15,6 +15,8 @@
     "test:react": "pnpm --filter @highorder/webclient-react test",
     "dev:webapp": "pnpm --filter @highorder/webapp dev",
     "build:webapp": "pnpm --filter @highorder/webapp build",
-    "test": "pnpm test:core && pnpm test:react && pnpm test:element && pnpm test:codemirror"
+    "test:theme": "pnpm --filter @highorder/webclient-theme-shenkong test",
+    "test:codemirror": "pnpm --filter @highorder/codemirror-hola test",
+    "test": "pnpm test:core && pnpm test:react && pnpm test:element && pnpm test:theme && pnpm test:codemirror"
   }
 }

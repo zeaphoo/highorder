@@ -1,0 +1,30 @@
+{
+  "name": "@highorder/webclient-theme-shenkong",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shenkong themes (sci-fi / phosphor terminal) for the HighOrder web client",
+  "type": "module",
+  "license": "MIT",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./theme.css": "./src/theme.css",
+    "./fonts.css": "./src/fonts.css",
+    "./themes.generated.css": "./src/themes.generated.css",
+    "./tokens.css": "./src/tokens.css",
+    "./bridge.css": "./src/bridge.css"
+  },
+  "files": [
+    "src"
+  ],
+  "sideEffects": [
+    "*.css"
+  ],
+  "scripts": {
+    "build:themes": "node scripts/build-themes.mjs",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "vitest": "^4.1.12"
+  }
+}

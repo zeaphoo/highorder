@@ -40,6 +40,7 @@ describe('<highorder-app> shell', () => {
       locale: 'zh',
       theme: 'dark',
       endpoint: 'http://localhost:8080',
+      design: '',
     })
   })
 

@@ -10,10 +10,10 @@ import { PortalHost, usePortalContainer } from './PortalHost.jsx'
  *   - through createElementRenderer() which mounts it inside the
  *     <highorder-app> custom element for third-party embedding
  */
-export function HighOrderApp({ endpoint = '', locale = 'en', theme = 'light', onEvent }) {
+export function HighOrderApp({ endpoint = '', locale = 'en', theme = 'light', design, onEvent }) {
   return (
     <HighOrderProvider endpoint={endpoint} locale={locale} onEvent={onEvent}>
-      <div className="ho-app" data-theme={theme} data-testid="highorder-app">
+      <div className="ho-app" data-theme={theme} data-design={design} data-testid="highorder-app">
         <PortalHost>
           <Shell />
         </PortalHost>

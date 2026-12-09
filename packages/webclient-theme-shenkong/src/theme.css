@@ -1,0 +1,20 @@
+/*
+ * The whole pack in one import:
+ *
+ *   import '@highorder/webclient-theme-shenkong/theme.css'
+ *
+ * Order inside is irrelevant to the result: palette variables are resolved when
+ * they are used, so nothing here depends on being loaded after the client's
+ * stylesheet. The one exception is a theme id the client also defines itself
+ * (`light`, `dark`): both set `--ho-palette-*` at the same specificity, so the
+ * later stylesheet wins — import the pack last if you want its version.
+ *
+ * Want the colours without the fonts, or one theme without the rest? Import the
+ * pieces instead: `./fonts.css`, `./themes.generated.css`, `./tokens.css`,
+ * `./bridge.css`.
+ */
+
+@import './fonts.css';
+@import './themes.generated.css';
+@import './tokens.css';
+@import './bridge.css';

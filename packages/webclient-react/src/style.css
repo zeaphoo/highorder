@@ -27,15 +27,23 @@
  * through these custom properties.
  */
 
+/*
+ * Every token below reads `--ho-palette-*` with a built-in fallback. That
+ * indirection is the seam a theme pack plugs into: a pack answers "what colour
+ * is this here?" (`--ho-palette-bg: …`) and never has to know the names of the
+ * client's own tokens — and because a custom property is resolved where it is
+ * used, a pack loaded before this file works exactly like one loaded after.
+ * A host that wants one-off colours without a pack can set the same variables.
+ */
 .ho-app {
-  --ho-font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --ho-font-family: var(--ho-palette-font, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
   --ho-font-size: 14px;
-  --ho-color-bg: #ffffff;
-  --ho-color-fg: #111827;
-  --ho-color-muted: #6b7280;
-  --ho-color-border: #e5e7eb;
-  --ho-color-accent: #2563eb;
-  --ho-radius: 8px;
+  --ho-color-bg: var(--ho-palette-bg, #ffffff);
+  --ho-color-fg: var(--ho-palette-fg, #111827);
+  --ho-color-muted: var(--ho-palette-muted, #6b7280);
+  --ho-color-border: var(--ho-palette-border, #e5e7eb);
+  --ho-color-accent: var(--ho-palette-accent, #2563eb);
+  --ho-radius: var(--ho-palette-radius, 8px);
 
   box-sizing: border-box;
   font-family: var(--ho-font-family);
@@ -44,21 +52,24 @@
   background: var(--ho-color-bg);
 }
 
+/* The two built-in palettes. A theme pack that also defines `dark` (shenkong
+ * does) overrides this one by being imported later; ids the client does not
+ * know are handled entirely by the pack. */
 .ho-app[data-theme="dark"] {
-  --ho-color-bg: #111827;
-  --ho-color-fg: #f9fafb;
-  --ho-color-muted: #9ca3af;
-  --ho-color-border: #374151;
-  --ho-color-accent: #60a5fa;
+  --ho-palette-bg: #111827;
+  --ho-palette-fg: #f9fafb;
+  --ho-palette-muted: #9ca3af;
+  --ho-palette-border: #374151;
+  --ho-palette-accent: #60a5fa;
 }
 
 @media (prefers-color-scheme: dark) {
   .ho-app[data-theme="auto"] {
-    --ho-color-bg: #111827;
-    --ho-color-fg: #f9fafb;
-    --ho-color-muted: #9ca3af;
-    --ho-color-border: #374151;
-    --ho-color-accent: #60a5fa;
+    --ho-palette-bg: #111827;
+    --ho-palette-fg: #f9fafb;
+    --ho-palette-muted: #9ca3af;
+    --ho-palette-border: #374151;
+    --ho-palette-accent: #60a5fa;
   }
 }
 

@@ -1,0 +1,18 @@
+/*
+ * Base plumbing that is not a colour: the terminal aesthetic's geometry.
+ *
+ * Everything is scoped to `.ho-app`, never `:root` — the same reason the themes
+ * are. Upstream keeps these on `:root` because shenkong-ui owns the whole page;
+ * a HighOrder client can be one element on somebody else's page.
+ */
+
+.ho-app {
+  /* Hairline borders. Components read it instead of hard-coding 1px so a theme
+   * (or a dense variant) can change the weight in one place. */
+  --border-width: 1px;
+
+  /* Corner notches: the clipped-corner panel shape of the terminal look. */
+  --clip-corner-sm: polygon(6px 0%, 100% 0%, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0% 100%, 0% 6px);
+  --clip-corner-md: polygon(10px 0%, 100% 0%, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0% 100%, 0% 10px);
+  --clip-corner-lg: polygon(16px 0%, 100% 0%, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0% 100%, 0% 16px);
+}

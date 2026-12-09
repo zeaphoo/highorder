@@ -9,7 +9,7 @@ import { HighOrderApp } from './HighOrderApp.jsx'
  * The shell (packages/webclient-element) only knows this contract:
  *
  *   renderer(ctx) -> { update(options), destroy() }
- *   ctx = { host, root, options: { endpoint, locale, theme }, emit }
+ *   ctx = { host, root, options: { endpoint, locale, theme, design }, emit }
  *
  * Everything React-specific stays on this side of the boundary, so the shell
  * can keep working (and keep being framework-free) without React at all.
@@ -24,6 +24,8 @@ export function createElementRenderer(defaults = {}) {
           endpoint: options.endpoint ?? '',
           locale: options.locale ?? 'en',
           theme: options.theme ?? 'light',
+          // '' means "not pinned": the theme pack's own default design applies.
+          design: options.design || undefined,
           onEvent: (type, detail) => ctx.emit?.(`highorder:${type}`, detail),
           ...defaults,
         }),

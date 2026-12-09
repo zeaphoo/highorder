@@ -1,0 +1,33 @@
+/*
+ * The join: the pack's vocabulary (shenkong's `--background`, `--surface`,
+ * `--accent-primary`, …) feeding the client's styling contract.
+ *
+ * The client (`@highorder/webclient-react`) declares its own tokens as
+ * `var(--ho-palette-*, <built-in default>)`, so a theme pack only has to answer
+ * one question per token — "what colour is this here?" — and it can be loaded
+ * before or after the client's stylesheet without a cascade fight. That is why
+ * this file maps the palette instead of re-declaring `--ho-color-*` etc.
+ *
+ * The generated per-theme blocks carry the same `--ho-palette-*` values; this
+ * rule is the fallback for a theme that only defines the shenkong tokens.
+ */
+
+.ho-app {
+  --ho-palette-bg: var(--background);
+  --ho-palette-fg: var(--text-secondary);
+  --ho-palette-muted: var(--text-muted);
+  --ho-palette-border: var(--border);
+  --ho-palette-accent: var(--accent-primary);
+  --ho-palette-radius: var(--radius);
+  --ho-palette-font: 'IBM Plex Mono', 'Space Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/*
+ * Tailwind utility aliases (`ho:bg-surface`, `ho:text-muted`) are deliberately
+ * NOT here yet: in Tailwind v4 a `@theme` block only feeds the compilation
+ * whose stylesheet imports `tailwindcss/utilities.css`, and this file is
+ * imported as its own CSS module. Making the aliases work means deciding who
+ * owns the Tailwind root — the host application — which is the next step, when
+ * the component skins are ported and actually need the utilities. Until then
+ * the skins use `var(--surface)` / `var(--text-muted)` directly.
+ */

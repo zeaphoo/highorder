@@ -13,12 +13,15 @@ import { createPlaceholder, RENDER_SLOT } from './renderer.js'
 
 export const TAG_NAME = 'highorder-app'
 
-export const OBSERVED_ATTRIBUTES = Object.freeze(['endpoint', 'locale', 'theme'])
+// `design` is the shenkong "terminal vs plain" switch: a theme implies one, but
+// the embedder may pin it, so it travels next to `theme` rather than inside it.
+export const OBSERVED_ATTRIBUTES = Object.freeze(['endpoint', 'locale', 'theme', 'design'])
 
 const DEFAULTS = Object.freeze({
   endpoint: '',
   locale: 'en',
   theme: 'auto',
+  design: '',
 })
 
 const EVENTS = Object.freeze({

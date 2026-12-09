@@ -12,7 +12,7 @@
 
 export const RENDER_SLOT = Symbol.for('highorder.renderer')
 
-const TRACKED_KEYS = ['endpoint', 'locale', 'theme']
+const TRACKED_KEYS = ['endpoint', 'locale', 'theme', 'design']
 
 export function createPlaceholder(ctx) {
   const title = document.createElement('h2')
