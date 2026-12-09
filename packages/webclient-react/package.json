@@ -2,7 +2,7 @@
   "name": "@highorder/webclient-react",
   "version": "0.1.0",
   "private": true,
-  "description": "HighOrder React client (Radix + Tailwind), consumable as a component or as an element renderer",
+  "description": "HighOrder React renderer and skins (internal: consumed through <highorder-app>)",
   "type": "module",
   "license": "MIT",
   "main": "src/index.js",
@@ -11,8 +11,6 @@
     "./style.css": "./src/style.css"
   },
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
     "test": "vitest run"
   },
   "dependencies": {
@@ -25,13 +23,10 @@
   },
   "devDependencies": {
     "@highorder/webclient-element": "workspace:*",
-    "@highorder/webclient-theme-shenkong": "workspace:*",
-    "@tailwindcss/vite": "^4.3.5",
     "@vitejs/plugin-react": "^5.2.0",
     "jsdom": "^24.1.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "tailwindcss": "^4.3.5",
     "vite": "^7.3.8",
     "vitest": "^4.1.12"
   }

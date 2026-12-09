@@ -1,14 +1,29 @@
 /*
- * The application's own chrome. Two rules of the house:
+ * The application's stylesheet — and the only Tailwind root in the repository.
+ *
+ * Why it lives here: a `@theme` block only feeds the compilation whose sheet
+ * imports `tailwindcss/utilities.css`. The client used to own that import,
+ * which meant the theme pack's colour aliases could never be seen by the
+ * compiler that emitted utilities. With the app owning it, `bg-surface` /
+ * `text-muted` exist, and the pack's `@theme inline` block is part of this
+ * compile.
+ *
+ * The client needs none of this: it lives in a shadow root, where utilities
+ * compiled into this page would never arrive. It ships plain CSS and injects
+ * it (see @highorder/webclient-react/src/style.css).
+ */
+
+@import 'tailwindcss';
+@import '@highorder/webclient-theme-shenkong/theme.css';
+
+/*
+ * The app's own chrome. Two rules of the house:
  *
  *  - `:root` keeps a neutral fallback, so the page is readable before (or
- *    without) a theme pack;
+ *    without) a theme;
  *  - everything below reads the pack's tokens (`--surface`, `--border`,
  *    `--text-muted`, `--radius`, …) with that fallback spelled out, so the page
  *    follows the theme picker exactly like the client does.
- *
- * That is the point of the demo: the tokens are a contract between the pack and
- * whoever draws pixels, not something private to the client's components.
  */
 
 :root {
@@ -52,6 +67,7 @@ body {
 .page__controls {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 16px;
   padding: 16px;
   background: var(--surface-raised, #fff);
@@ -95,18 +111,25 @@ body {
   text-shadow: var(--text-glow-green, none);
 }
 
-.page__client {
-  padding: 20px;
+/* A themed frame around each embedded instance — the app's chrome, painted with
+ * the pack's vocabulary rather than the client's. */
+.page__frame {
+  padding: 16px;
   background: var(--surface, #fff);
   border: var(--border-width, 1px) solid var(--border, #e2e8f0);
   border-radius: var(--radius, 10px);
 }
 
-.page__frame {
-  background: var(--background, #f8fafc);
-  border: var(--border-width, 1px) solid var(--border, #e2e8f0);
-  border-radius: var(--radius, 8px);
-  padding: 16px;
+.page__frame + .page__frame {
+  margin-top: 20px;
+}
+
+.page__label {
+  margin: 0 0 8px;
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted, #64748b);
 }
 
 .page__footer {

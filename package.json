@@ -10,8 +10,6 @@
     "build:element": "pnpm --filter @highorder/webclient-element build",
     "test:element": "pnpm --filter @highorder/webclient-element test",
     "test:core": "pnpm --filter @highorder/webclient-core test",
-    "dev:react": "pnpm --filter @highorder/webclient-react dev",
-    "build:react": "pnpm --filter @highorder/webclient-react build",
     "test:react": "pnpm --filter @highorder/webclient-element build && pnpm --filter @highorder/webclient-react test",
     "dev:webapp": "pnpm --filter @highorder/webapp dev",
     "build:webapp": "pnpm --filter @highorder/webapp build",

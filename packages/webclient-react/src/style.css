@@ -1,28 +1,15 @@
 /*
- * Tailwind v4. Two v3 settings have to survive the upgrade, and they are why
- * this file imports the layers one by one instead of `@import "tailwindcss"`:
+ * The client's stylesheet: the theming contract, the base box, and the skins.
  *
- *  - no preflight: the full import also pulls the base reset, which would
- *    restyle the host page of an embedded instance
- *  - `ho` prefix: every utility is namespaced so it cannot collide with the
- *    host page or with another Tailwind build on it
- *
- * v4 only accepts `prefix(...)` on the full import, so the prefix lives in
- * tailwind.config.js and is opted into with `@config`. Note the v4 separator:
- * utilities are `ho:flex`, not v3's `ho-flex`.
+ * Plain CSS on purpose — it is injected into the `<highorder-app>` shadow root as
+ * a string (`?inline`), and a document stylesheet does not cross that boundary.
+ * Tailwind is the *application's* build concern, not the client's: utilities
+ * compiled into the page would never reach the content inside the shadow root.
  */
-@config "../tailwind.config.js";
 
-@layer theme, base, components, utilities;
-@import "tailwindcss/theme.css" layer(theme);
-@import "tailwindcss/utilities.css" layer(utilities);
-/* The component classes (and everything that draws pixels) live in the skins,
- * which read the tokens below. This file owns the contract, not the look. */
+@layer base, components;
+
 @import "./skin/skin.css";
-
-/* Be explicit: v4's automatic source detection starts from the project root
- * and would not reliably see this package when a host app compiles the CSS. */
-@source "./";
 
 /*
  * Theming contract. Everything is scoped under .ho-app (never :root) so an
@@ -94,4 +81,31 @@
 .ho-app *::before,
 .ho-app *::after {
   box-sizing: border-box;
+}
+
+/*
+ * A scoped reset — not Tailwind's preflight, which is global and belongs to the
+ * host page. A shadow root inherits the UA stylesheet, so the elements the
+ * render layer produces (`p`, `h2`, `ul`, …) would keep the browser's margins.
+ * `:where()` keeps specificity at zero, so any skin rule wins without fights.
+ */
+@layer base {
+  .ho-app :where(p, h1, h2, h3, h4, h5, h6, ul, ol, dl, dd, figure, blockquote) {
+    margin: 0;
+  }
+
+  .ho-app :where(ul, ol) {
+    padding: 0;
+    list-style: none;
+  }
+
+  .ho-app :where(button, input, select, textarea) {
+    font: inherit;
+    color: inherit;
+  }
+
+  .ho-app :where(a) {
+    color: var(--ho-color-accent);
+    text-decoration: none;
+  }
 }

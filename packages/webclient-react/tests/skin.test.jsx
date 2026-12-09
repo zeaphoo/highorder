@@ -12,7 +12,7 @@ import {
   Select,
   Separator,
   StatusText,
-} from '../src/index.js'
+} from '../src/skin/index.jsx'
 
 /**
  * The skins are pure: no state, no data, no i18n. So the assertions here are

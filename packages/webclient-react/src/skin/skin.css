@@ -403,9 +403,21 @@
     box-shadow: var(--ho-glow-accent);
   }
 
-  /* ── Misc text ─────────────────────────────────────────────────────── */
+  /* ── Misc text and layout ──────────────────────────────────────────── */
   .ho-muted {
     color: var(--ho-color-muted);
+  }
+
+  /* A quiet note: muted, small, wrapping. */
+  .ho-note {
+    margin: 0;
+    font-size: 0.75rem;
+    color: var(--ho-color-muted);
+  }
+
+  /* Start-aligned inside a column — the dialog's close button. */
+  .ho-self-start {
+    align-self: flex-start;
   }
 
   .ho-eyebrow {

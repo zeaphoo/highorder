@@ -64,7 +64,7 @@ function Shell() {
       title={t('app.title')}
       actions={<Badge tone={tone}>{t(`status.${snapshot.status}`)}</Badge>}
     >
-      <p className="ho-muted ho:text-xs">{t('app.tagline')}</p>
+      <p className="ho-note">{t('app.tagline')}</p>
 
       <StatusText label="endpoint" tone={snapshot.endpoint || app.endpoint ? tone : 'offline'}>
         <code>{app.endpoint || '—'}</code>
@@ -78,7 +78,7 @@ function Shell() {
 
       <Separator />
 
-      <div className="ho:flex ho:flex-wrap ho:items-center ho:gap-2">
+      <div className="ho-row">
         <Button variant="primary" onClick={connect}>
           {snapshot.status === 'error' ? t('action.retry') : t('action.connect')}
         </Button>
@@ -86,7 +86,7 @@ function Shell() {
         <DialogDemo />
       </div>
 
-      <p className="ho-muted ho:text-xs">{t('placeholder.note')}</p>
+      <p className="ho-note">{t('placeholder.note')}</p>
     </Panel>
   )
 }
@@ -95,7 +95,7 @@ function LocaleSwitch() {
   const { app } = useHighOrder()
 
   return (
-    <div className="ho:flex ho:gap-1">
+    <div className="ho-row">
       {app.i18n.locales.map((code) => (
         <Button
           key={code}
@@ -125,9 +125,9 @@ function DialogDemo() {
         <Dialog.Overlay className="ho-overlay" />
         <Dialog.Content className="ho-dialog">
           <Dialog.Title className="ho-dialog__title">{t('dialog.title')}</Dialog.Title>
-          <Dialog.Description className="ho-muted ho:text-xs">{t('dialog.body')}</Dialog.Description>
+          <Dialog.Description className="ho-note">{t('dialog.body')}</Dialog.Description>
           <Dialog.Close asChild>
-            <Button size="sm" variant="primary" className="ho:self-start">
+            <Button size="sm" variant="primary" className="ho-self-start">
               {t('dialog.close')}
             </Button>
           </Dialog.Close>

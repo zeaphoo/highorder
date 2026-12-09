@@ -13,6 +13,9 @@ importers:
       '@highorder/webclient-core':
         specifier: workspace:*
         version: link:../../packages/webclient-core
+      '@highorder/webclient-element':
+        specifier: workspace:*
+        version: link:../../packages/webclient-element
       '@highorder/webclient-react':
         specifier: workspace:*
         version: link:../../packages/webclient-react
@@ -109,12 +112,6 @@ importers:
       '@highorder/webclient-element':
         specifier: workspace:*
         version: link:../webclient-element
-      '@highorder/webclient-theme-shenkong':
-        specifier: workspace:*
-        version: link:../webclient-theme-shenkong
-      '@tailwindcss/vite':
-        specifier: ^4.3.5
-        version: 4.3.5(vite@7.3.8(@types/node@26.6.5)(jiti@2.7.0)(lightningcss@1.33.0))
       '@vitejs/plugin-react':
         specifier: ^5.2.0
         version: 5.2.0(vite@7.3.8(@types/node@26.6.5)(jiti@2.7.0)(lightningcss@1.33.0))
@@ -127,9 +124,6 @@ importers:
       react-dom:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
-      tailwindcss:
-        specifier: ^4.3.5
-        version: 4.3.5
       vite:
         specifier: ^7.3.8
         version: 7.3.8(@types/node@26.6.5)(jiti@2.7.0)(lightningcss@1.33.0)

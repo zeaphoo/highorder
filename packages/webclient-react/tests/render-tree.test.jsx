@@ -6,7 +6,9 @@ import { describe, expect, it } from 'vitest'
 
 import { el, tx } from '@highorder/webclient-core'
 
-import { RenderTree, createComponentSet, defaultComponents, styleToCss } from '../src/index.js'
+import { RenderTree } from '../src/render/RenderTree.jsx'
+import { createComponentSet, defaultComponents } from '../src/render/components.jsx'
+import { styleToCss } from '../src/render/style.js'
 
 /**
  * The render layer is the other half of the core's protocol: the core says what

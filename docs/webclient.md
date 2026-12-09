@@ -1,0 +1,103 @@
+# Web 客户端结构
+
+> 本文记录 web 端已经拍板的几条结构性决定，以及它们为什么是这几条。
+> 主题与皮肤的细节见 `packages/webclient-theme-shenkong/README.md`，
+> 嵌入 API 见 `packages/webclient-element/README.md`。
+
+## 1. 一个 app
+
+浏览器端**只有一个产品**，不对外提供 React 组件。
+
+- 公开入口是 `<highorder-app>` 这个自定义元素：属性、属性（property）、事件。
+- React 是它**内部的**渲染实现，不是公开 API。`@highorder/webclient-react`
+  的入口只导出 `createElementRenderer`（应用自己用的那 3 行），不导出
+  `Panel`/`Button`/`RenderTree` 之类的组件。
+- 「把客户端塞进别人的 React 应用」这种能力**不做**：它意味着第二条挂载路径，
+  也就是第二套样式投递方式（文档 vs shadow root）、第二套主题机制、两倍 API
+  面积。这条成本账我们已经付过一次（见 §4）。
+
+推论：`webapp` 正在做/将要做的「仿真」「演示」「嵌入示例」都**不是**第二个 app，
+而是同一个 app 的模式（见 §5）。
+
+## 2. 主题包是独立包
+
+`@highorder/webclient-theme-shenkong` 是「CSS + 数据」，没有 React，因此可以被
+app 之外的东西复用（文档站、别人的页面、embed 场景）。它不再是「客户端的一部分」，
+而是 app 的一个依赖。
+
+客户端只认 `--ho-*` 契约，并把这些 token 声明成
+`var(--ho-palette-*, <内置回退>)`；主题包只回答「这里的颜色是什么」。
+自定义属性在使用处求值，所以**包在前在后加载都一样**。
+
+## 3. 样式分两层，各有主人
+
+| 层 | 内容 | 主人 |
+|---|---|---|
+| 文档层 | `apps/webapp/src/app.css`：**唯一的 Tailwind 根**，`@import` 主题包，app 自己的外壳样式 | app |
+| shadow 层 | `webclient-react/src/style.css` + `skin/skin.css`：纯 CSS，含 token 契约、作用域内的 reset、皮肤 | 客户端，由渲染器以 `?inline` 字符串注入 shadow root |
+
+为什么必须分开：
+
+- Tailwind v4 的 `@theme` 只喂给「自己 `@import` 了 `utilities.css` 的那一份编译」。
+  以前那根在库里，主题包的 `@theme inline`（`bg-surface`、`text-muted-foreground`）
+  永远进不了发 utility 的那次编译。根归 app 之后，`app.css` 里
+  `@import` 主题包即可，`bg-primary` 生成的规则是
+  `background-color: var(--accent-primary)`，跟着主题走。
+- shadow root 里的内容拿不到文档层的 utility（规则不穿边界）。所以客户端不发
+  Tailwind，皮肤全是手写类；它自带一份**作用域内、`:where()` 零特异性**的 reset，
+  否则 UA 的 `p`/`h2` 边距会漏进来（preflight 是全局的，属于宿主页面）。
+
+主题在两条路径上都成立，机制不同但值相同：
+
+- React 应用自己画的页面：`.ho-app[data-theme="…"]`（包里的块）
+- 嵌入的实例：`highorder-app[theme="…"]` —— 规则不穿 shadow，但**自定义属性穿**
+
+## 4. 已经付过的账（为什么是这几条决定）
+
+| 曾经的做法 | 代价 |
+|---|---|
+| 同时导出组件 + 元素两种入口 | 两套样式投递（`?inline` 注入）、两套主题选择器、两倍测试 |
+| 库自己 `@import "tailwindcss"` | 主题包的 `@theme` 别名失效；宿主没法加自己的 theme 键 |
+| `HighOrderApp` 组件作为产品 | shadow root 里没有样式，只能再发明一套注入 |
+
+## 5. 变体 = 模式，不是项目
+
+差异只落在三条独立的轴上，全部是旋钮：
+
+| 轴 | 实现方式 |
+|---|---|
+| 数据/执行从哪来 | `createApp({ transport, storage })` 已经是注入口：HTTP、fixture 回放、浏览器内 VM 都只是换 transport |
+| 外壳（chrome） | 仿真工具条/树检查器属于 app，用 `?mode=sim` 或 `import.meta.env` 条件加载，不进生产体积 |
+| 挂载点 | 自己的页面 / 别人的页面里的 shadow root —— 同一个元素 |
+
+计划中的构建模式：`standalone`（被二进制服务的完整页）、`embed`（只出元素 +
+主题 CSS）、`simulator`（追加 dev chrome 与 fixture transport）。
+
+## 6. 资源由 `highorder_core` 服务
+
+未来 `highorder_core`（"application router and HTTP server"）直接提供构建产物：
+`GET /` 返回 app，协议端点与页面**同源**。好处是版本不漂移（前后端同一个
+commit）、没有 CORS、没有代理。开发期仍然用 Vite dev server + 代理。
+
+## 7. 协议端点待定
+
+`POST /api/v1/call` 目前只是客户端的一个占位常量（`DEFAULT_CALL_PATH`），服务端
+也只有 `/health` 和 `POST /run`。端点与 operation 集合（`hello` / `page` /
+`event` …）作为**整体交互协议**的一部分统一设计，不在这里零散决定。
+
+## 8. 目录与职责
+
+| 路径 | 职责 | 公开？ |
+|---|---|---|
+| `apps/webapp` | 唯一的 app：外壳、选择器、框架、将来的模式 | 产品 |
+| `packages/webclient-element` | `<highorder-app>`：属性/属性/事件、shadow root、无框架 | **公开边界** |
+| `packages/webclient-react` | React 渲染器 + 皮肤（内部实现） | 否 |
+| `packages/webclient-core` | 协议、状态机、存储、i18n、渲染协议（无框架、无 DOM） | 否 |
+| `packages/webclient-theme-shenkong` | 10 套主题 + 设计语言（CSS + 数据） | 独立包 |
+
+## 9. 不做的事
+
+- 不导出 React 组件；不加第二条挂载路径。
+- 不在库里发 Tailwind。
+- 不为每个场景建第二个 app。
+- 不在 shadow root 里复制文档层的 utility 体系。

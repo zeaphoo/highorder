@@ -22,6 +22,8 @@ drift from what actually executes.
   of a command, not syntax.
 - **One grammar** — `hola_parser` → `hola_compiler` → `hola_bytecode` → `hola_vm`, in Rust.
 - **Editor included** — CodeMirror package driven by the same parser via `hola_wasm`.
+- **One web client** — a single app, reachable only through the `<highorder-app>`
+  element; React is its implementation detail. See [docs/webclient.md](docs/webclient.md).
 
 ```hola
 Page {
@@ -58,6 +60,8 @@ Hola（HighOrder Language）是声明式语言：一个 `.hola` 文件只由**�
 - **声明式执行**：按文档顺序，无隐式并发；并发是命令的能力，不是语法。
 - **只有一份语法**：`hola_parser` → `hola_compiler` → `hola_bytecode` → `hola_vm`（Rust）。
 - **自带编辑器**：CodeMirror 包通过 `hola_wasm` 复用同一个解析器。
+- **一个 web 客户端**：浏览器端只有一个 app，对外只有 `<highorder-app>` 元素，
+  React 只是内部实现。结构决定见 [docs/webclient.md](docs/webclient.md)。
 
 ## Status
 
@@ -72,6 +76,8 @@ UI object set and the platform around it are still filling in.
 - [docs/hola/design.md](docs/hola/design.md) — document layer vs. runtime, flow, system objects
 - [docs/hola/vm-architecture.md](docs/hola/vm-architecture.md) — bytecode and VM
 - [docs/hola/editor-support.md](docs/hola/editor-support.md) — one parser, also in the editor
+- [docs/webclient.md](docs/webclient.md) — the web client: one app, one element, one
+  Tailwind root, and what is deliberately not built
 
 ## License
 

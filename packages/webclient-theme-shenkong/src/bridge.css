@@ -30,11 +30,30 @@
 }
 
 /*
- * Tailwind utility aliases (`ho:bg-surface`, `ho:text-muted`) are deliberately
- * NOT here yet: in Tailwind v4 a `@theme` block only feeds the compilation
- * whose stylesheet imports `tailwindcss/utilities.css`, and this file is
- * imported as its own CSS module. Making the aliases work means deciding who
- * owns the Tailwind root — the host application — which is the next step, when
- * the component skins are ported and actually need the utilities. Until then
- * the skins use `var(--surface)` / `var(--text-muted)` directly.
+ * Tailwind utility aliases (`bg-surface`, `text-muted`, `border-border`).
+ *
+ * These only mean anything in the stylesheet that owns the Tailwind root — the
+ * application's CSS entry, which `@import`s this file. That is on purpose: a
+ * `@theme` block feeds one compilation, and shipping Tailwind from a library
+ * would both duplicate the compile and hide the root from the app. A consumer
+ * that does not use Tailwind simply gets an inert at-rule and the variables
+ * above.
+ *
+ * `inline` keeps the utilities pointing at the variables, so they follow the
+ * theme on the element instead of freezing one theme's values into the class.
  */
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-foreground: var(--text-secondary);
+  --color-muted-foreground: var(--text-muted);
+  --color-primary: var(--accent-primary);
+  --color-secondary: var(--accent-secondary);
+  --color-border: var(--border);
+  --color-border-active: var(--border-active);
+  --color-success: var(--accent-primary);
+  --color-warning: var(--accent-warning);
+  --color-danger: var(--text-danger);
+  --color-info: var(--accent-secondary);
+}
