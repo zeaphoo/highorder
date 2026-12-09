@@ -10,6 +10,9 @@ importers:
 
   apps/webapp:
     dependencies:
+      '@highorder/webclient-core':
+        specifier: workspace:*
+        version: link:../../packages/webclient-core
       '@highorder/webclient-react':
         specifier: workspace:*
         version: link:../../packages/webclient-react

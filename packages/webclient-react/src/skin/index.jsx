@@ -85,9 +85,9 @@ export function Badge({ tone = 'active', glyph, className = '', children, ...res
 /* ── StatusText ──────────────────────────────────────────────────────── */
 
 /** A labelled value on one line — Hola's `StatusText`. */
-export function StatusText({ label, tone, className = '', children }) {
+export function StatusText({ label, tone, className = '', children, ...rest }) {
   return (
-    <div className={cx('ho-status', tone && `ho-status--${tone}`, className)}>
+    <div className={cx('ho-status', tone && `ho-status--${tone}`, className)} {...rest}>
       {label ? <span className="ho-status__label">{label}</span> : null}
       <span className="ho-status__value">{children}</span>
     </div>
@@ -122,12 +122,12 @@ export function Separator({ label, vertical = false, className = '' }) {
  * Both renderings are in the DOM and CSS picks one: `[===   ]` in the terminal
  * design, a track and fill in the plain one.
  */
-export function Progress({ value = 0, label, showValue = true, className = '' }) {
+export function Progress({ value = 0, label, showValue = true, className = '', ...rest }) {
   const pct = Math.min(Math.max(Number(value) || 0, 0), 100)
   const filled = Math.round((pct / 100) * 20)
 
   return (
-    <div className={cx('ho-progress', className)}>
+    <div className={cx('ho-progress', className)} {...rest}>
       {label ? <span className="ho-progress__label">{label}</span> : null}
       <div
         className="ho-progress__row"

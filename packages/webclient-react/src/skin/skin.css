@@ -477,3 +477,143 @@
     color: var(--ho-color-danger);
   }
 }
+
+/* ── Layout and the few shapes the render layer needs ───────────────────
+ * These are structure, not decoration: the render layer maps Hola's containers
+ * onto them, so they live with the skins rather than in `style.css`. */
+
+@layer components {
+  .ho-page {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    min-width: 0;
+  }
+
+  .ho-col {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+
+  .ho-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+
+  .ho-title {
+    margin: 0;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--ho-color-fg);
+  }
+
+  .ho-title--1 {
+    font-size: 1.05rem;
+  }
+
+  .ho-title--2 {
+    font-size: 0.95rem;
+  }
+
+  .ho-title--3 {
+    font-size: 0.86rem;
+  }
+
+  .ho-icon-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .ho-icon {
+    line-height: 1;
+  }
+
+  .ho-list {
+    margin: 0;
+    padding-left: 1rem;
+    list-style: none;
+  }
+
+  .ho-list li::before {
+    content: '–';
+    margin-right: 0.4rem;
+    margin-left: -1rem;
+    color: var(--ho-color-muted);
+  }
+
+  .ho-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.8rem;
+    cursor: pointer;
+  }
+
+  .ho-check input {
+    accent-color: var(--ho-color-accent);
+  }
+
+  .ho-avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.7rem;
+    height: 1.7rem;
+    border: 1px solid var(--ho-color-border);
+    border-radius: var(--ho-radius);
+    font-size: 0.65rem;
+    letter-spacing: 0.05em;
+    color: var(--ho-color-muted);
+  }
+
+  .ho-table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--ho-color-border);
+    border-radius: var(--ho-radius);
+  }
+
+  .ho-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.78rem;
+  }
+
+  .ho-table th,
+  .ho-table td {
+    padding: 0.3rem 0.5rem;
+    text-align: left;
+    border-bottom: 1px solid var(--ho-color-border);
+  }
+
+  .ho-table th {
+    font-size: var(--ho-text-label);
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ho-color-muted);
+    background: var(--ho-color-surface);
+    white-space: nowrap;
+  }
+
+  .ho-table tr:last-child td {
+    border-bottom: none;
+  }
+
+  .ho-table__empty {
+    padding: 0.8rem;
+    text-align: center;
+    color: var(--ho-color-muted);
+  }
+
+  /* An object with no component yet: its children still render, and the type
+   * travels on the attribute so it is visible in devtools. */
+  .ho-unknown {
+    display: contents;
+  }
+}

@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@highorder/webclient-core": "workspace:*",
     "@highorder/webclient-react": "workspace:*",
     "@highorder/webclient-theme-shenkong": "workspace:*",
     "react": "^19.3.1",

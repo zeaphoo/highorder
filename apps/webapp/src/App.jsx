@@ -1,5 +1,6 @@
 import { useState } from 'react'
 
+import { el } from '@highorder/webclient-core'
 import {
   Badge,
   Button,
@@ -8,6 +9,7 @@ import {
   Input,
   Panel,
   Progress,
+  RenderTree,
   Select,
   Separator,
   Spinner,
@@ -35,6 +37,32 @@ import '@highorder/webclient-theme-shenkong/theme.css'
  * is a `.ho-app` as well, so the palette variables are inherited rather than
  * configured twice.
  */
+/**
+ * A page built the way the server will build it: a plain JSON tree of Hola
+ * objects. Nothing here knows it is React — `RenderTree` does the mapping.
+ */
+const DEMO_PAGE = el('Page', {}, [
+  el('Title', { title: 'Open work', sub_title: 'a tree, not JSX', level: 2 }),
+  el('PlainText', { text: '同一棵 .hola 树里放着数据、逻辑和界面；客户端只负责把对象画出来。' }),
+  el('Divider', { label: 'state' }),
+  el('Row', {}, [
+    el('StatusText', { label: 'link', text: 'online' }),
+    el('StatusText', { label: 'queue', text: '0 jobs' }),
+  ]),
+  el('Progressbar', { label: 'build', percent: 42 }),
+  el('Row', {}, [
+    el('Tag', { text: 'ACTIVE', color: 'green' }),
+    el('Tag', { text: 'WARN', color: 'amber' }),
+    el('Tag', { text: 'DOWN', color: 'red' }),
+    el('Button', { text: 'RUN', style: { tags: ['primary'] } }),
+    el('Button', { text: 'STOP', style: { tags: ['danger'] } }),
+  ]),
+  el('DataTable', { rows: [] }, [
+    el('TableColumn', { field: 'title', label: 'Title' }),
+    el('TableColumn', { field: 'owner', label: 'Owner' }),
+  ]),
+])
+
 export default function App() {
   const [locale, setLocale] = useState('zh')
   const [endpoint, setEndpoint] = useState('')
@@ -146,6 +174,14 @@ export default function App() {
               </Select>
             </Field>
           </Panel>
+        </section>
+
+        <section className="page__client">
+          {/* The render protocol path: core builds the tree, the client maps
+              object names onto skins. Same tokens, same theme. */}
+          <div className="page__frame">
+            <RenderTree node={DEMO_PAGE} />
+          </div>
         </section>
 
         <footer className="page__footer">
