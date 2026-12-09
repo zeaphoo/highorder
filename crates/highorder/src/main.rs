@@ -32,6 +32,10 @@ struct Cli {
     /// Hola file served by `POST /run`.
     #[arg(long, value_name = "FILE")]
     program: Option<PathBuf>,
+
+    /// Directory of the built web client, served on `/`.
+    #[arg(long, value_name = "DIR")]
+    assets: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Subcommand)]
@@ -79,6 +83,11 @@ async fn main() -> anyhow::Result<()> {
                 None => config,
             };
 
+            let config = match cli.assets {
+                Some(assets) => config.with_assets(assets),
+                None => config,
+            };
+
             highorder_core::serve(config).await
         }
     }
@@ -100,6 +109,19 @@ mod tests {
             .expect("args should parse");
         assert_eq!(cli.host, "0.0.0.0");
         assert_eq!(cli.port, 9000);
+    }
+
+    #[test]
+    fn assets_flag_is_optional() {
+        let cli = Cli::try_parse_from(["highorder"]).expect("args should parse");
+        assert!(cli.assets.is_none());
+
+        let cli = Cli::try_parse_from(["highorder", "--assets", "apps/webapp/dist"])
+            .expect("args should parse");
+        assert_eq!(
+            cli.assets.as_deref(),
+            Some(std::path::Path::new("apps/webapp/dist"))
+        );
     }
 
     #[test]

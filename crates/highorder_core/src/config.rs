@@ -10,6 +10,8 @@ pub struct ServerConfig {
     pub port: u16,
     /// The Hola file `/run` executes, when one is configured.
     program: Option<PathBuf>,
+    /// The directory holding the built web client, when one is configured.
+    assets: Option<PathBuf>,
 }
 
 impl Default for ServerConfig {
@@ -18,6 +20,7 @@ impl Default for ServerConfig {
             host: "127.0.0.1".to_owned(),
             port: 8080,
             program: None,
+            assets: None,
         }
     }
 }
@@ -28,6 +31,7 @@ impl ServerConfig {
             host: host.into(),
             port,
             program: None,
+            assets: None,
         }
     }
 
@@ -42,6 +46,23 @@ impl ServerConfig {
     #[inline]
     pub fn program(&self) -> Option<&Path> {
         self.program.as_deref()
+    }
+
+    /// Serve the built web client from `path`.
+    ///
+    /// One origin: the page, its assets and the protocol endpoint come from the
+    /// same server, so there is no CORS and no proxy, and the browser and the
+    /// runtime are always the same build.
+    #[must_use]
+    pub fn with_assets(mut self, path: impl Into<PathBuf>) -> Self {
+        self.assets = Some(path.into());
+        self
+    }
+
+    /// The directory the web client is served from, if one is configured.
+    #[inline]
+    pub fn assets(&self) -> Option<&Path> {
+        self.assets.as_deref()
     }
 
     /// Resolves the configuration into a socket address.
@@ -76,6 +97,13 @@ mod tests {
     fn default_is_loopback_8080() {
         let addr = ServerConfig::default().socket_addr().unwrap();
         assert_eq!(addr.to_string(), "127.0.0.1:8080");
+    }
+
+    #[test]
+    fn assets_can_be_configured() {
+        let config = ServerConfig::default().with_assets("web/dist");
+        assert_eq!(config.assets(), Some(Path::new("web/dist")));
+        assert!(ServerConfig::default().assets().is_none());
     }
 
     #[test]

@@ -19,7 +19,7 @@ use crate::state::AppState;
 pub async fn serve(config: ServerConfig) -> anyhow::Result<()> {
     let addr = config.socket_addr()?;
 
-    let state = match config.program() {
+    let mut state = match config.program() {
         Some(path) => {
             let app = assemble(path)?;
             tracing::info!(program = %path.display(), "serving a Hola program on /run");
@@ -30,6 +30,17 @@ pub async fn serve(config: ServerConfig) -> anyhow::Result<()> {
             AppState::empty()
         }
     };
+
+    if let Some(dir) = config.assets() {
+        if !dir.join("index.html").is_file() {
+            anyhow::bail!(
+                "{} does not contain index.html (build the web client first: pnpm --filter @highorder/webapp build)",
+                dir.display()
+            );
+        }
+        tracing::info!(assets = %dir.display(), "serving the web client on /");
+        state = state.with_assets(dir);
+    }
 
     let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!("highorder listening on http://{}", listener.local_addr()?);

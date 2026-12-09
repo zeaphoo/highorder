@@ -75,9 +75,23 @@ app 之外的东西复用（文档站、别人的页面、embed 场景）。它�
 
 ## 6. 资源由 `highorder_core` 服务
 
-未来 `highorder_core`（"application router and HTTP server"）直接提供构建产物：
-`GET /` 返回 app，协议端点与页面**同源**。好处是版本不漂移（前后端同一个
-commit）、没有 CORS、没有代理。开发期仍然用 Vite dev server + 代理。
+`highorder_core`（"application router and HTTP server"）直接提供构建产物：
+
+```bash
+pnpm build:webapp
+cargo run -p highorder -- --assets apps/webapp/dist      # 或 pnpm serve:webapp
+```
+
+一个 router，两种形态：
+
+| 配置 | `GET /` | 其它 |
+|---|---|---|
+| 无 `--assets` | `"highorder server ok"`（纯 API 模式） | `/health`、`/run` |
+| 有 `--assets` | 构建产物里的 `index.html` | 静态资源按真实 content-type；**未知路径回落 `index.html`**（app 在客户端路由，深链接是页面不是 404）；`/api/*` 例外，返回 JSON 404 |
+
+于是页面与协议端点**同源**：没有代理、没有 CORS、浏览器和运行时永远同一个
+build。启动时会检查 `index.html` 是否存在，缺了直接报错而不是起一个空页面。
+开发期仍然用 Vite dev server + 代理（`apps/webapp/vite.config.js`）。
 
 ## 7. 协议端点待定
 

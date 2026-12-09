@@ -5,6 +5,7 @@
 //! (`docs/hola/vm-architecture.md` §0), a fresh cancellation flag and a slice of
 //! the concurrency budget.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -24,6 +25,8 @@ pub struct AppState {
     limits: Limits,
     /// How long one execution may take.
     deadline: Duration,
+    /// Where the built web client is served from, when there is one.
+    assets: Option<Arc<PathBuf>>,
 }
 
 impl AppState {
@@ -39,6 +42,7 @@ impl AppState {
             permits: Arc::new(Semaphore::new(DEFAULT_CONCURRENCY)),
             limits: Limits::budget(DEFAULT_BUDGET),
             deadline: DEFAULT_DEADLINE,
+            assets: None,
         }
     }
 
@@ -54,6 +58,19 @@ impl AppState {
     pub fn with_limits(mut self, limits: Limits) -> Self {
         self.limits = limits;
         self
+    }
+
+    /// Serve the web client from `path`.
+    #[must_use]
+    pub fn with_assets(mut self, path: impl Into<PathBuf>) -> Self {
+        self.assets = Some(Arc::new(path.into()));
+        self
+    }
+
+    /// Where the web client is served from, if anywhere.
+    #[inline]
+    pub fn assets(&self) -> Option<&PathBuf> {
+        self.assets.as_deref()
     }
 
     /// Set how long one execution may take.

@@ -15,6 +15,7 @@
     "build:webapp": "pnpm --filter @highorder/webapp build",
     "test:theme": "pnpm --filter @highorder/webclient-theme-shenkong test",
     "test:codemirror": "pnpm --filter @highorder/codemirror-hola test",
-    "test": "pnpm test:core && pnpm test:react && pnpm test:element && pnpm test:theme && pnpm test:codemirror"
+    "test": "pnpm test:core && pnpm test:react && pnpm test:element && pnpm test:theme && pnpm test:codemirror",
+    "serve:webapp": "cargo run -p highorder -- --assets apps/webapp/dist"
   }
 }

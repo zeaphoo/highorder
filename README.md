@@ -77,7 +77,7 @@ UI object set and the platform around it are still filling in.
 - [docs/hola/vm-architecture.md](docs/hola/vm-architecture.md) — bytecode and VM
 - [docs/hola/editor-support.md](docs/hola/editor-support.md) — one parser, also in the editor
 - [docs/webclient.md](docs/webclient.md) — the web client: one app, one element, one
-  Tailwind root, and what is deliberately not built
+  Tailwind root, served by the runtime (`cargo run -p highorder -- --assets apps/webapp/dist`)
 
 ## License
 

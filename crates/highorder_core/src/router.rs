@@ -21,27 +21,67 @@ use std::time::Duration;
 use axum::{
     extract::State,
     http::StatusCode,
-    routing::{get, post},
+    routing::{any, get, post},
     Json, Router,
 };
 use serde_json::{json, Value};
+use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 
 use crate::execute::{execute, ExecError};
 use crate::state::AppState;
 
 /// Builds the HighOrder application router.
+///
+/// Two modes, one router. Without assets it is an API: `/` says it is alive.
+/// With assets it also serves the web client — and then `/` is the app, because
+/// that is what the browser asked for. Either way the page and the endpoints
+/// share an origin, so the client needs no proxy and no CORS.
 pub fn router(state: AppState) -> Router {
-    Router::new()
-        .route("/", get(root))
+    let assets = state.assets().cloned();
+
+    let mut router = Router::new()
         .route("/health", get(health))
         .route("/run", post(run))
+        // An unknown path under the API prefix is a wrong call, not a client
+        // route: answer in JSON instead of handing back index.html.
+        .route("/api/{*rest}", any(api_not_found))
         .with_state(state)
-        .layer(TraceLayer::new_for_http())
+        .layer(TraceLayer::new_for_http());
+
+    match assets {
+        Some(dir) => {
+            router = router.fallback_service(client(dir));
+        }
+        None => {
+            router = router.route("/", get(root));
+        }
+    }
+
+    router
 }
 
 async fn root() -> &'static str {
     "highorder server ok"
+}
+
+async fn api_not_found() -> (StatusCode, Json<Value>) {
+    (
+        StatusCode::NOT_FOUND,
+        Json(json!({ "error": "no such operation" })),
+    )
+}
+
+/// The built client as a service.
+///
+/// Asset requests are answered from the directory; anything else falls back to
+/// `index.html`, because the app routes on the client — a deep link is a page,
+/// not a 404. A missing hashed asset therefore also returns the page, which the
+/// browser reports as a wrong content type: acceptable, and better than a hard
+/// 404 on a route that exists.
+fn client(dir: std::path::PathBuf) -> ServeDir<ServeFile> {
+    let index = dir.join("index.html");
+    ServeDir::new(dir).fallback(ServeFile::new(index))
 }
 
 async fn health() -> Json<Value> {
@@ -262,6 +302,110 @@ mod tests {
             .unwrap();
 
         assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    /// A throwaway assets directory: index.html, one hashed-looking asset.
+    fn assets_dir(name: &str) -> std::path::PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("highorder-assets-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        std::fs::write(
+            dir.join("index.html"),
+            "<!doctype html><title>app</title><script src=\"/assets/app.js\"></script>",
+        )
+        .unwrap();
+        std::fs::write(dir.join("assets/app.js"), "console.log('app')").unwrap();
+        dir
+    }
+
+    async fn get(state: AppState, uri: &str) -> (StatusCode, String, Option<String>) {
+        let response = router(state)
+            .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+
+        let status = response.status();
+        let content_type = response
+            .headers()
+            .get(axum::http::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        let body = axum::body::to_bytes(response.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+
+        (
+            status,
+            String::from_utf8_lossy(&body).into_owned(),
+            content_type,
+        )
+    }
+
+    #[tokio::test]
+    async fn without_assets_the_root_is_an_api_answer() {
+        let (status, body, _) = get(AppState::empty(), "/").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.contains("highorder server ok"));
+    }
+
+    #[tokio::test]
+    async fn assets_replace_the_root_with_the_app() {
+        let dir = assets_dir("root");
+        let state = AppState::empty().with_assets(&dir);
+
+        let (status, body, content_type) = get(state, "/").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.contains("<title>app</title>"));
+        assert!(content_type.unwrap_or_default().contains("text/html"));
+
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn assets_are_served_with_their_content_type() {
+        let dir = assets_dir("asset");
+        let state = AppState::empty().with_assets(&dir);
+
+        let (status, body, content_type) = get(state, "/assets/app.js").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, "console.log('app')");
+        assert!(content_type.unwrap_or_default().contains("javascript"));
+
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_client_route_is_the_app_not_a_404() {
+        // The app routes on the client, so a deep link has to arrive as a page.
+        let dir = assets_dir("deep-link");
+        let state = AppState::empty().with_assets(&dir);
+
+        let (status, body, _) = get(state, "/inbox/42").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.contains("<title>app</title>"));
+
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_unknown_operation_is_json_even_with_assets() {
+        // `/api/*` is the protocol, not the client: a typo must not look like a
+        // successful page load.
+        let dir = assets_dir("api");
+        let state = AppState::empty().with_assets(&dir);
+
+        let (status, body, content_type) = get(state, "/api/v1/nope").await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(content_type.unwrap_or_default().contains("json"));
+        assert!(body.contains("no such operation"));
+
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]
