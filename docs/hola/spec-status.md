@@ -21,6 +21,7 @@
 | 声明而非语句、`into:` 绑定 | [design.md](./design.md) §2、§2.1 | ✅ 语义用例 |
 | 作用域与上下文变量 | [expressions.md](./expressions.md) §6 | ✅ 只定义 `locals`；其余明确"本版不提供" |
 | 纯函数（`len`/`str`/…/`coalesce`） | [builtin-objects.md](./builtin-objects.md) §7 | ✅（11 个）+ 📝 需要能力的那批 |
+| 值层：字符串 / 集合 / 数字显示 / 日期 / 正则 | [values.md](./values.md) | 📝 函数语义、边界、正则引擎约束已定义；未实现（`date`/`datetime` 见 [types.md](./types.md) §9.5） |
 | 命令 = `Call`、一次 `Await` | [design.md](./design.md) §4、[vm-async.md](./vm-async.md) | ✅ |
 
 ## 2. 内置对象
@@ -42,7 +43,7 @@
 | UI 对象（44 个） | [ui-objects.md](./ui-objects.md) | ❓ 属性表 + 渲染约定；没有渲染器 |
 | `Foreach` / `Match` | [query-objects.md](./query-objects.md) §1 | 📝 `it` 绑定、空集合（`alt`）、值/命令位置的区别定义在 [flow.md](./flow.md) §2.4、§3.2 |
 | `DataFilter` / `DataExtract` / `DataFormat` | [query-objects.md](./query-objects.md) §1.6 | ❓ 有例子和属性，语义细节未逐条定义 |
-| `ValidateLocals` | [builtin-objects.md](./builtin-objects.md) §5.3 | ❓ 规则名有了（`required`/`min_length`/…），失败报告方式未定义 |
+| `Validate` | [builtin-objects.md](./builtin-objects.md) §5.3 | 📝 规则词表、错误码、顺序、跨端分工已定义；`ValidateLocals` 是兼容写法 |
 | `ConditionCheck` | §5.3 | 📝 定义为 `when` 的兼容写法（[flow.md](./flow.md) §2.2），未实现 |
 | 导航/界面命令（`RouteTo`/`ShowModal`/…） | §5.4 | ❓ 参数表；"谁执行、在哪执行"未定义 |
 | `SetSession` / `ClearSession` | §5.4 | ❓ 只有参数名；会话是什么、存在哪、谁看得见都没定义 |
@@ -84,8 +85,8 @@
    任何"记住"都需要它。
 4. **`Transaction` 步骤间传值**（📝 缺一条）：没有它，事务无法表达"建了单再改库存"。
 5. **`Schema` 的模式演进 / 引用完整性**（📝 缺两条）：影响 store 的实现形状。
-6. **`ValidateLocals` 的失败报告**（❓）：决定"校验失败"是一次执行
-   失败，还是返回一个可读的结果。
+6. **值层函数**（📝）：字符串与集合的纯函数不需要新类型、新指令，是唯一"当天能
+   落地、且立刻让表达式写得出来"的一批（[values.md](./values.md) §10）。
 
 ## 6. 维护规则
 

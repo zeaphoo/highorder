@@ -420,19 +420,50 @@ Config {
 
 ### 5.3 校验与条件
 
+**校验是交互，不是数据规范。** 违反 `Shape` 的约束是数据错误（命令失败，
+[data-model.md](./data-model.md) §2）；违反 `Validate` 的规则是**正常业务分支**，
+返回错误码给界面显示。
+
 ```hola
-ValidateLocals {
-    name: { required: true min_length: 5 }
-    password: { required: true min_length: 6 }
+Validate {
+    into: "errors"
+    shape: "signup"                          // 可选：拿 Shape 的约束当基线
+    email:    { required: true format: "email" }
+    password: { required: true min_length: 8 }
+    confirm:  { equals: "password" }
 }
 ```
 
+| 属性 | 必填 | 说明 |
+|---|---|---|
+| `into` | ✅ | 错误清单绑定的名字 |
+| `shape` | | 复用某个 `Shape` 的字段约束作为基线；同名字段以本对象里写的为准 |
+| 字段名 → 规则 | | 校验当前对象的 `locals`；`locals` 里没有的键按 `null` 处理 |
+
+| 规则 | 说明 |
+|---|---|
+| `required` / `min_length` / `max_length` / `min` / `max` / `format` / `pattern` / `validate` | 与 `Property` 同一份词表（[values.md](./values.md) §1、§7） |
+| `equals` | 与另一个字段相等（密码确认这类） |
+| `required_if` | 表达式为真时才必填 |
+
+| 方面 | 规定 |
+|---|---|
+| 失败 | **不失败**。校验不通过是正常结果，`into:` 绑错误清单 |
+| 输出 | `{ 字段: 错误码 }`，每字段**只报第一条**（一次给用户 5 条同因错误没有意义） |
+| 通过 | 空对象 `{}`，于是 `Branch { when: {{ !is_empty(locals.errors) }} }` 就是失败分支 |
+| 错误码 | 封闭清单：`required`、`min_length`、`max_length`、`min`、`max`、`email_format`、`pattern`、`<Function 名>`（[values.md](./values.md) §8） |
+| 文案 | **不在服务端**。客户端按错误码查 i18n（`packages/webclient-core/src/locales/`） |
+| 副作用 | 没有：只读 `locals`，不写任何东西 |
+| 谁能跑 | 服务端全部规则；客户端只能跑 `required` / 长度 / `min` / `max` / `format`（正则引擎不跨端，[values.md](./values.md) §7.6） |
+| 顺序 | 按声明顺序逐字段检查；`shape:` 的规则先于本对象写的规则 |
+
+> **兼容**：`ValidateLocals { … }` 是旧写法，等价于 `Validate { … into: "errors" }`。
+> 新代码一律写 `Validate`。
+
 | 对象 | 常用属性 | 说明 |
 |---|---|---|
-| `ValidateLocals` | 字段名 → 规则 | 校验 locals |
+| `Validate` | `into`、`shape`、字段名 → 规则 | 校验 `locals`，返回错误码清单 |
 | `ConditionCheck` | `condition`、`on_false` | **兼容写法**：现在是命令上的 `when`（[flow.md](./flow.md) §2.2） |
-
-`ValidateLocals` 规则可包含 `required`、`min_length`、`max_length`、`pattern`、`min`、`max` 等。
 
 ### 5.4 导航与界面命令
 

@@ -17,6 +17,7 @@ Hola（HighOrder Language）是 HighOrder 平台的声明式应用描述语言�
 | [grammar.ebnf](./grammar.ebnf) | 语法形式化描述 | 可执行用例在 `crates/hola_parser/tests/syntax/`；两者必须同改 |
 | [types.md](./types.md) | 值类型：有哪些类型、相等/真值/显示/转换/null 传播 | 可执行用例在 `crates/highorder_core/tests/semantics/`；改语义就同改 |
 | [data-model.md](./data-model.md) | 数据模型：`Shape`/`Schema`、`Memory`/`Store` 两个容器、`_id` 与版本、可序列化、权限边界 | 规范草案，未实现 |
+| [values.md](./values.md) | 值层：字符串/集合/数字显示/日期/正则（含正则引擎约束）、错误码 | 规范草案，未实现 |
 | [flow.md](./flow.md) | 流控：`when`/`Branch`（分支）、`Each`/`Foreach`（循环）、`Function`/`Action`/`Routine`（函数与复用）、不进入语言的清单 | 规范草案，未实现 |
 | [data-objects.md](./data-objects.md) | 数据对象：读（`Query`/`Fetch`）、写（`Create`/`Update`/`Delete` + `patch`）、原子（`Transaction`） | 规范草案，实现按 §5 顺序推进 |
 | [spec-status.md](./spec-status.md) | **哪些东西已经定义**：✅/📝/❓ 三档，以及"动手前先补哪个定义" | 随文档更新 |

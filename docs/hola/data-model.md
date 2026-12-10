@@ -57,10 +57,27 @@ Property { name: "title" data_type: "string" required: true }
 | `data_type` | 类型：类型名或类型表达式，见下 |
 | `required` | 是否必填（创建时必须给值，或由 `default` 填） |
 | `default` | 默认值，只在创建时用 |
-| `max_length` | 字符串最大长度 |
 | `unique` | 单字段唯一（表内的 `unique_keys` 是组合唯一，两者可并存） |
+| `min_length` / `max_length` | 字符串长度（按**字符**） |
+| `min` / `max` | 数值范围、`list` 的元素个数 |
+| `format` | 命名格式：`email` / `url` / `uuid` / `ipv4` / `date` / `time` / `datetime`。**封闭清单**，写错是编译期错误 |
+| `pattern` | 正则，**整体匹配**；引擎约束与语法子集见 [values.md](./values.md) §7 |
+| `validate` | 一个 `Function` 名，返回真/假；逃生舱 |
 
-`max_length` / `unique` 是**约束**，不是存储专属：内存表同样要检查。
+**这些是数据约束，不是用户交互。** 违反它们说明写进来的数据不符合规范：
+`Save` / `Update` / `CreateObject` / `UpdateObject` **命令失败**，值不写入
+（§6.1）。要"把错误显示给用户"，那是 `Validate` 的事
+（[builtin-objects.md](./builtin-objects.md) §5.3）——同一个谓词、两种响应：
+
+| | `Property` 上的约束 | `Validate` 里的规则 |
+|---|---|---|
+| 属于 | 数据模型（`Shape` / `Schema`） | 交互（表单） |
+| 违反时 | 命令失败，不写入 | 返回**错误码**给 UI |
+| 词表 | `required` / `min_length` / `format` / `pattern` / `validate` | 同一份，外加跨字段规则 |
+
+谓词的实现在一处（[values.md](./values.md)），声明在两处，响应各归各的。
+
+这些约束不是存储专属：内存容器同样要检查。
 
 ### 2.1 `data_type` 接受两种形式
 
@@ -72,8 +89,11 @@ Property { name: "title" data_type: "string" required: true }
 **能作为类型名的值类型**（就是能存进容器、能出现在行里的那些）：
 
 ```text
-bool  int  float  string  list  object
+bool  int  float  string  list  object  date  datetime
 ```
+
+`date` / `datetime` 的存储形态是**字符串**（[types.md](./types.md) §9.5），
+所以它们在 JSON 里不带来新形状，只带来一条校验。
 
 - 不含 `null`：字段"可以没有值"用 `required: false` 表达；
 - 不含 VM 内部类型（`char` / `uint` / `tuple` / `range` / `function` / `iterator`，
