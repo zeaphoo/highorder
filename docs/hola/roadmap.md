@@ -213,7 +213,8 @@ file id；CLI 位置参数接受文件或目录。
 已落地：`Memory` + `Shape`/`Schema` 声明、`Load`/`Save`/`Update`、
 `CreateObject`/`UpdateObject`/`DeleteObject`（`_id`/`_version`）、`patch`/`unset`、
 `LocalValue`、`Query.from`+`filter`+`into`（Memory）。
-未做：`Store`/`Session`、字段校验/默认合成、`Transaction`、`Aggregate`、排序分页。
+`Transaction` 已有 Memory 快照/提交/回滚（步骤预求值仍待做）。
+未做：`Store`/`Session`、字段校验/默认合成、`Aggregate`、排序分页。
 
 ### P5 Store + Session + Migration
 

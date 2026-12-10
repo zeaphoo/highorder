@@ -63,6 +63,24 @@ impl Globals {
         Ok(())
     }
 
+    /// Copy the current slot values, for a transaction snapshot.
+    pub fn snapshot(&self) -> Result<Vec<Value>, VmError> {
+        let values = self.values.borrow().map_err(VmError::from)?;
+        Ok(values.clone())
+    }
+
+    /// Restore a snapshot taken by [`Globals::snapshot`].
+    pub fn restore(&self, snapshot: Vec<Value>) -> Result<(), VmError> {
+        let mut values = self.values.borrow_mut().map_err(VmError::from)?;
+
+        if values.len() != snapshot.len() {
+            return Err(VmError::host("transaction snapshot has the wrong size"));
+        }
+
+        *values = snapshot;
+        Ok(())
+    }
+
     /// Test if two handles refer to the same storage.
     pub fn is_same(&self, other: &Self) -> bool {
         self.values.ptr_eq(&other.values)

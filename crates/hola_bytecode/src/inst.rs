@@ -676,6 +676,12 @@ pub enum Kind {
     PopHandler,
     /// Re-raise the error object at `addr`.
     Raise { addr: Address },
+    /// Snapshot the globals for a `Transaction`.
+    BeginTransaction,
+    /// Keep the changes made since `BeginTransaction`.
+    CommitTransaction,
+    /// Restore the snapshot taken by `BeginTransaction`.
+    RollbackTransaction,
     /// Await the future at `addr`.
     Await { addr: Address, out: Output },
     /// Yield the value at `addr`.
@@ -749,6 +755,9 @@ impl Kind {
             Kind::PushHandler { .. } => "push-handler",
             Kind::PopHandler => "pop-handler",
             Kind::Raise { .. } => "raise",
+            Kind::BeginTransaction => "begin-transaction",
+            Kind::CommitTransaction => "commit-transaction",
+            Kind::RollbackTransaction => "rollback-transaction",
             Kind::Await { .. } => "await",
             Kind::Yield { .. } => "yield",
             Kind::YieldUnit { .. } => "yield-unit",
@@ -896,6 +905,7 @@ impl fmt::Display for Kind {
             Kind::PushHandler { label, out } => write!(f, " {label} {out}"),
             Kind::PopHandler => Ok(()),
             Kind::Raise { addr } => write!(f, " {addr}"),
+            Kind::BeginTransaction | Kind::CommitTransaction | Kind::RollbackTransaction => Ok(()),
             Kind::Await { addr, out } => write!(f, " {addr} {out}"),
             Kind::Yield { addr, out } => write!(f, " {addr} {out}"),
             Kind::YieldUnit { out } => write!(f, " {out}"),

@@ -1,0 +1,30 @@
+// spec: data-objects.md §4
+// tags: data transaction rollback commit
+// output:
+// rolled back
+// 0
+// 1
+Memory {
+    Schema {
+        name: "todo"
+        Property { name: "title" data_type: "string" }
+    }
+}
+
+Program {
+    Transaction {
+        CreateObject { name: "memory.todo" value: { title: "a" } }
+        ConsoleOut { }
+        on_error: ConsoleOut { text: "rolled back" }
+    }
+
+    Query { from: "memory.todo" into: "rows" }
+    ConsoleOut { text: {{ str(len(locals.rows)) }} }
+
+    Transaction {
+        CreateObject { name: "memory.todo" value: { title: "b" } }
+    }
+
+    Query { from: "memory.todo" into: "rows" }
+    ConsoleOut { text: {{ str(len(locals.rows)) }} }
+}

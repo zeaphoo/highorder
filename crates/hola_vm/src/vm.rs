@@ -84,6 +84,7 @@ pub struct Vm {
     stack: Stack,
     call_frames: Vec<CallFrame>,
     handlers: Vec<Handler>,
+    transactions: Vec<Vec<Value>>,
     globals: Globals,
     worklist: Worklist,
     budget: Budget,
@@ -103,6 +104,7 @@ impl Vm {
             stack: Stack::new(),
             call_frames: Vec::new(),
             handlers: Vec::new(),
+            transactions: Vec::new(),
             worklist: Worklist::new(),
             budget: Budget::unlimited(),
             cancel: CancelFlag::new(),
@@ -309,6 +311,7 @@ impl Vm {
         self.dismantle_clear();
         self.call_frames.clear();
         self.handlers.clear();
+        self.transactions.clear();
         self.ip = 0;
     }
 
@@ -385,6 +388,7 @@ impl Vm {
         self.dismantle_clear();
         self.call_frames.clear();
         self.handlers.clear();
+        self.transactions.clear();
         self.ip = info.offset();
 
         for arg in args {
@@ -410,6 +414,7 @@ impl Vm {
         self.dismantle_clear();
         self.call_frames.clear();
         self.handlers.clear();
+        self.transactions.clear();
         self.ip = offset;
 
         for arg in args {
@@ -942,6 +947,20 @@ impl Vm {
             Kind::Raise { addr } => {
                 let value = self.stack.at(addr).clone();
                 Err(VmError::raised(value))
+            }
+            Kind::BeginTransaction => {
+                self.transactions.push(self.globals.snapshot()?);
+                Ok(None)
+            }
+            Kind::CommitTransaction => {
+                self.transactions.pop();
+                Ok(None)
+            }
+            Kind::RollbackTransaction => {
+                if let Some(snapshot) = self.transactions.pop() {
+                    self.globals.restore(snapshot)?;
+                }
+                Ok(None)
             }
             Kind::Await { addr, out } => self.op_await(addr, out),
             Kind::Yield { addr, out } => {
@@ -1727,6 +1746,7 @@ impl Vm {
 
         self.stack.dismantle_clear(&mut self.worklist);
         self.handlers.clear();
+        self.transactions.clear();
         self.ip = 0;
 
         error

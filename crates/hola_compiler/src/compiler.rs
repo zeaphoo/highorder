@@ -1050,6 +1050,7 @@ impl<'r> Compiler<'r> {
             "Branch" => return self.compile_branch(node),
             "Each" => return self.compile_each(node),
             "Query" => return self.compile_query(node),
+            "Transaction" => return self.compile_transaction(node),
             "InvokeFunction" => return self.compile_invoke_function(node),
             "InvokeAction" => return self.compile_invoke_action(node),
             "InvokeRoutine" => return self.compile_invoke_routine(node),
@@ -1397,6 +1398,75 @@ impl<'r> Compiler<'r> {
         self.jump_to(exit);
 
         Ok(())
+    }
+
+    fn compile_transaction(&mut self, node: &ObjectNode) -> Result<Option<usize>, CompileError> {
+        if node.properties.get("into").is_some() {
+            return Err(CompileError::new("Transaction.into is not implemented yet")
+                .at(node.name_span_or_whole(), node.span));
+        }
+
+        let mut steps = node.children.clone();
+
+        if let Some(value) = node.properties.get("steps") {
+            let PropertyValueKind::List(items) = &value.kind else {
+                return Err(CompileError::new("Transaction.steps must be a list")
+                    .at(value.span, value.span));
+            };
+
+            for item in items {
+                let PropertyValueKind::Object(step) = &item.kind else {
+                    return Err(
+                        CompileError::new("Transaction.steps entries must be commands")
+                            .at(item.span, item.span),
+                    );
+                };
+
+                steps.push(step.clone());
+            }
+        }
+
+        let when = self.compile_condition(node)?;
+        let end = self.fresh_label();
+
+        if let Some(condition) = when {
+            self.jump_if_not_to(condition, end);
+        }
+
+        self.emit(Kind::BeginTransaction);
+
+        let error_slot = self.alloc();
+        let handler_label = self.fresh_label();
+        let done = self.fresh_label();
+
+        let push = self.emit(Kind::PushHandler {
+            label: usize::MAX,
+            out: Address::new(error_slot),
+        });
+        self.pending_jumps.push((push, handler_label));
+
+        self.compile_commands(&steps)?;
+
+        self.emit(Kind::PopHandler);
+        self.emit(Kind::CommitTransaction);
+        self.jump_to(done);
+
+        self.place_label(handler_label);
+        self.emit(Kind::RollbackTransaction);
+
+        match node.properties.get("on_error") {
+            Some(handler) => self.compile_handler(handler, error_slot)?,
+            None => {
+                self.emit(Kind::Raise {
+                    addr: Address::new(error_slot),
+                });
+            }
+        }
+
+        self.place_label(done);
+        self.place_label(end);
+
+        Ok(None)
     }
 
     fn compile_query(&mut self, node: &ObjectNode) -> Result<Option<usize>, CompileError> {

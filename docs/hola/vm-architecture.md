@@ -311,12 +311,13 @@ Op Not Neg
 Try Panic MatchType MatchSequence MatchObject
 IterNew IterNext
 PushHandler PopHandler Raise
+BeginTransaction CommitTransaction RollbackTransaction
 Await Yield YieldUnit
 ```
 
 `*` = HOLA 新增（null 传播 / `??` / `?.`），见 §6。
 
-### 4.1 旧 `OpCode` → 新 `Kind` 映射（95 → 64）
+### 4.1 旧 `OpCode` → 新 `Kind` 映射（95 → 67）
 
 | 旧 | 新 | 备注 |
 |---|---|---|
@@ -369,6 +370,7 @@ Await Yield YieldUnit
 | `IterNew` | `IterNew{source,out}` | 集合（list/tuple/range）→ `Iter`；`Each` 的生产者 |
 | `IterNext` | `IterNext{addr,jump,out}` | 接受 `Iter`；旧的 `Opt` 形式仍保留 |
 | —（HOLA 新增） | `PushHandler{label,out}` / `PopHandler` / `Raise{addr}` | `on_error` 的受保护区域与 `rethrow` |
+| —（HOLA 新增） | `BeginTransaction` / `CommitTransaction` / `RollbackTransaction` | `Memory` 全局槽快照与回滚 |
 | `Closure` / `Environment` | 同名 | 捕获集真的存进 `Value::Function` |
 | `Format` | `Format{format,args,out}` | `format` = `static_strings` 槽位 |
 | `Await` `Yield` `YieldUnit` | 同名 | 见 `vm-async.md` |
