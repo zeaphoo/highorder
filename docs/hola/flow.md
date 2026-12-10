@@ -58,8 +58,9 @@ CreateObject {
 `when` 可以出现在任何**命令**上：`Program` / `Action` / `Service` / `Routine` 的子对象、
 `Branch` / `Each` 的主体、`otherwise` / `alt` / `click` 这些命令列表里。
 （分支决定"走不走"；"失败了怎么办"是另一件事，见 [failure.md](./failure.md)。）
-**不能**出现在 `Transaction.steps` 里：那里的 body 是**数据**，在调用前就求值完了
-（[data-objects.md](./data-objects.md) §4.2），没有"运行期分支"可言 —— 写进去是
+**不能**出现在 `Transaction` 的步骤上（子对象和 `steps:` 都一样）：整份步骤清单在
+进入事务**之前**就求值完（[data-objects.md](./data-objects.md) §4.2），`when` 的条件
+只能被算一次、且算在"还没进事务"的时候，与"命令即将执行时求值"冲突 —— 写进去是
 编译期错误。
 
 ### 2.3 一段命令：`Branch`
@@ -380,7 +381,7 @@ Program {
 | 方面 | 规定 |
 |---|---|
 | 声明位置 | **在对象内部**：是拥有 `locals` 的那个对象的子对象（`Program` / `Action` / `Page` / `Modal` / `Component`） |
-| 不能声明在 | 顶层；`otherwise` / `alt` 列表里；`Transaction.steps` 里；`Branch` / `Each` 内部（它们没有自己的 `locals`） |
+| 不能声明在 | 顶层；`otherwise` / `alt` 列表里；`Transaction` 的步骤里（那里没有 `locals`）；`Branch` / `Each` 内部（它们没有自己的 `locals`） |
 | 名字 | `name`，字符串（与 `Action.name` 同形），在**声明它的那个对象内部**唯一 |
 | 可见范围 | 声明处之后、该对象内部的任何命令位置（包括 `Branch` / `Each` 的主体里的 `InvokeRoutine`） |
 | 看不到 | 别的 `Program` / `Action` 里的 `Routine`；反过来，`Program` 里的 `Routine` 在它包含的 `Action` 里也不可见 |
@@ -505,7 +506,7 @@ Program {
 - [design.md](./design.md)：声明而非语句、`into:`、文档顺序
 - [expressions.md](./expressions.md)：表达式、真值、作用域、函数调用
 - [query-objects.md](./query-objects.md)：`Match` / `Foreach` / `Query`
-- [data-objects.md](./data-objects.md)：数据命令、`Transaction`（body 是数据）
+- [data-objects.md](./data-objects.md)：数据命令、`Transaction`（body 是已求值的步骤清单）
 - [data-model.md](./data-model.md)：`Shape` / `Memory` / `Store`
 - [builtin-objects.md](./builtin-objects.md)：`Action` / `InvokeAction` / 内置函数
 - [spec-status.md](./spec-status.md)：哪些已经定义

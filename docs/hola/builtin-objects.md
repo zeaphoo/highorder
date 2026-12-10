@@ -411,12 +411,12 @@ Config {
 
 | 对象 | 常用属性 | 说明 |
 |---|---|---|
-| `UpdateObject` | `name`、`object_id`、`value`、`if_version` | 改一行（`value` 是增量，按 `patch` 合并） |
+| `UpdateObject` | `name`、`object_id`、`value`、`unset`、`if_version` | 改一行（`value` 是增量，按 `patch` 合并；`unset` 删键） |
 | `CreateObject` | `name`、`value` | 新建一行 |
 | `DeleteObject` | `name`、`object_id`、`confirm`、`if_version` | 删除一行 |
 | `Query` | `from`、`filter`、`order_by`、`limit`、`offset`、`total_into`、`into` | 读表；`filter` 是 `{{ }}` 表达式（[query.md](./query.md)） |
 | `Aggregate` | `from`、`filter`、`group_by`、`count`、`sum`、`min`、`max`、`avg`、`into` | 分组与聚合（[query.md](./query.md) §7） |
-| `Transaction` | `steps`、`idempotency_key`、`into` | 原子：全成功或全不生效。**`steps` 是数据**，不是命令体（[data-objects.md](./data-objects.md) §4.2） |
+| `Transaction` | 子对象（或等价的 `steps:`）、`idempotency_key`、`into` | 原子：全成功或全不生效。步骤要么写在子对象里、要么写 `steps:` 列表，**编译成同一份已求值的清单**（不 emit `Call`），不是脚本（[data-objects.md](./data-objects.md) §4.2） |
 
 ### 5.2 调用命令
 

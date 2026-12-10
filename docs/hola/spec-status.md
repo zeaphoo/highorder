@@ -35,9 +35,10 @@
 | `Function`（纯函数） | §3.6 | 📝 参数即 `locals`、元数编译期检查，见 [flow.md](./flow.md) §4.1 |
 | `Query` / `Aggregate` | [query.md](./query.md) | 📝 `filter` 是表达式、可下推子集、编译产物、store 契约、排序分页、聚合空集语义已定义；未实现 |
 | `LocalValue` | [query-objects.md](./query-objects.md) §1.2 | 📝 参数已定义，未实现 |
-| `CreateObject` / `UpdateObject` / `DeleteObject` | [data-objects.md](./data-objects.md) §3 | 📝 写语义（`patch`）、寻址、失败、返回已定义 |
-| `Transaction` | [data-objects.md](./data-objects.md) §4 | 📝 原子/隔离/取消/幂等已定义；**步骤间传值未定** |
-| 数据模型（`Shape`/`Schema`/`Property`/`data_type`/`_id`/版本/权限）与三个容器（`Memory`/`Session`/`Store`） | [data-model.md](./data-model.md) | 📝 已定义表面，**模式演进、引用完整性未定** |
+| `CreateObject` / `UpdateObject` / `DeleteObject` | [data-objects.md](./data-objects.md) §3 | 📝 写语义（`patch` + `unset`）、寻址、失败、返回已定义 |
+| `Transaction` | [data-objects.md](./data-objects.md) §4 | 📝 原子/隔离/取消/幂等已定义；child 与 `steps:` 等价，**步骤间不传值**（已定） |
+| 数据模型（`Shape`/`Schema`/`Property`/`data_type`/`_id`/版本/权限）与三个容器（`Memory`/`Session`/`Store`） | [data-model.md](./data-model.md) | 📝 已定义表面与演进规则（读侧合成、未声明键写入三条）；**引用完整性未定** |
+| 迁移（`Migration`、`pending`、分批/幂等/记账、空库基线） | [migration.md](./migration.md) | 📝 形状、执行语义、失败与限制已定义；未实现 |
 | `Format` / `Expr` | [query-objects.md](./query-objects.md) §1.5 | 📝 模板语法已定义；`DatetimeFormat` ❓（没有日期类型） |
 | 失败（`on_error` / `OnError` / `error` / `Assert` / 失败报告） | [failure.md](./failure.md) | 📝 分类、同形形式、冒泡、错误码、兜底层级、`Assert` 与报告形状已定义；未实现 |
 | 模块与应用（编译输入、全局名字、无 `Import`） | [modules.md](./modules.md) | 📝 编译单位、名字唯一性、目录不参与命名已定义；未实现 |
@@ -89,9 +90,9 @@
    对象/事件全是悬空的。
 3. **进程级全局**（❓）：跨请求的两档已经定义（`Session` 按会话、`Store` 永久），
    但"所有会话共享的一份可变状态"还没有——`Store` 大概够用，先不做。
-4. **`Transaction` 步骤间传值**（📝 缺一条）：没有它，事务无法表达"建了单再改库存"。
-5. **`Schema` 的模式演进 / 引用完整性**（📝 缺两条）：影响 store 的实现形状。
-6. **值层函数**（📝）：字符串与集合的纯函数不需要新类型、新指令，是唯一"当天能
+4. **`Schema` 的引用完整性**（📝 缺一条）：影响 store 的实现形状。模式演进已定，见
+   [migration.md](./migration.md) 与 [data-model.md](./data-model.md) §4.4。
+5. **值层函数**（📝）：字符串与集合的纯函数不需要新类型、新指令，是唯一"当天能
    落地、且立刻让表达式写得出来"的一批（[values.md](./values.md) §10）。
 
 ## 6. 维护规则

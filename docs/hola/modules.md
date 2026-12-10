@@ -47,6 +47,10 @@
 "一次编译"这个词不是修辞：[data-model.md](./data-model.md) §7.1 的声明合并、
 §7.2 的跨容器重名、`Shape` 名字进 `data_type` 的编译期检查，全都发生在这一个集合上。
 
+**目录对任何声明都没有语义**，`Migration` 也不例外：迁移放哪都行，它靠 `name` 被
+发现（[migration.md](./migration.md) §7）。把迁移放 `migrations/` 只是习惯，换目录
+不改变程序——和 `Function` 同一条规则，不开特例。
+
 ## 3. 名字与唯一性
 
 | 对象 | 名字空间 | 重名 |
@@ -55,6 +59,7 @@
 | `Schema` | 全局 | 同上 |
 | `Memory` / `Store` 里的名字 | 各自容器 + **跨容器唯一**（§7.2） | 块合并 |
 | `Function` | 全局，**点分名**（§4） | 错误 |
+| `Migration` | 全局，`name` 也是**顺序**（[migration.md](./migration.md) §6） | 错误 |
 | `Action` / `Component` / `Modal` | 全局 | 错误 |
 | `Page` | 全局 | `name` 重复 → 错误；`route` 重复 → 错误 |
 | `Program` | 全局 | 多个合法（靠 `--program` 选），同名 → 错误 |

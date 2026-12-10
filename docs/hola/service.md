@@ -168,8 +168,10 @@ HTTP 状态码由宿主按错误码映射（[failure.md](./failure.md) §9），
 > 对象的 child 默认有意义；**child 是什么由对象类型决定**。命令容器的 child 就是命令，
 > 按文档顺序执行。
 
-所以没有 `steps:`，也没有 `then:`。只有三类例外：`Transaction`（body 是**数据**）、
+所以没有 `steps:`，也没有 `then:`。child 一律是子对象，写法的例外只剩两处：
 `Branch.otherwise` / `Each.alt`（第二条序列只能当属性）、`Function`（只有 `result`）。
+`Transaction` **不是**写法例外——它的 child 也是子对象，只是**编译产出**是清单项而不是
+调用（[data-objects.md](./data-objects.md) §4.2）。
 
 书写顺序按三段式（[language-spec.md](./language-spec.md) §4.1）：输入属性（`method`/`path`/
 `auth`/`args`）→ 子对象 → 输出属性（`result`）。**位置不影响求值时机**。

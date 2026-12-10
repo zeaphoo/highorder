@@ -100,6 +100,7 @@ Format { format: "{it.name}" }
 
 - 用同一套表达式 parser 解析；
 - 允许旧别名：`and` / `or` / `not`、`$var`、`a if cond else b`；
+- `$var` 是**冻结**的旧别名：不再新增 `$` 开头的语法（[language-spec.md](./language-spec.md) §7）；
 - 未加 `{{ }}` 的普通字符串仍然是字符串，不会自动变成表达式；
 - 新代码迁移到 `{{ ... }}`；`Expr` 保留用于特殊情况。
 
@@ -312,7 +313,7 @@ arguments       = expression { "," expression } ;
 |---|---|---|---|---|
 | `locals` | 当前对象作用域的局部值 | 全程序 | `into:` 写 | ✅ 已实现（`Program.locals`，[design.md](./design.md) §2.1） |
 | `user` | 当前请求的身份 | 全程序 | ❌ 只读 | 📝 [session.md](./session.md) §3 |
-| `it` | 当前行 / 元素 | `Query.filter`、`Aggregate.filter`、`Each.steps`、`Foreach` 体 | ❌ | 📝 [flow.md](./flow.md) §3.3、[query.md](./query.md) §3 |
+| `it` | 当前行 / 元素 | `Query.filter`、`Aggregate.filter`、`Each` 体、`Foreach` 体 | ❌ | 📝 [flow.md](./flow.md) §3.3、[query.md](./query.md) §3 |
 | `error` | 当前失败的描述 | `on_error` 体 | ❌ | 📝 [failure.md](./failure.md) §6 |
 
 **一个根变量只有在它出现的位置真的会绑定它时才存在**；在这四个之外写任何一个名字都是

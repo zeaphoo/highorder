@@ -29,8 +29,8 @@
 后两类不可处理，各有理由：
 
 - 处理类型错误会把 bug 变成静默的数据损坏；
-- 处理预算 / 取消会让"确定性预算"失效，也与 `Transaction` 已定的
-  "取消即不提交"（[data-objects.md](./data-objects.md) §4.3）冲突。
+- 处理预算 / 取消会让"确定性预算"失效，也与 `Transaction` 已定的取消语义
+  （只在**进入事务之前**生效）冲突（[data-objects.md](./data-objects.md) §4.3）。
 
 `list[99]` 不在任何一列：越界返回 `null`（[expressions.md](./expressions.md) §5.5），
 本来就不是失败。
@@ -42,7 +42,8 @@
 | 对象 | 体是什么 | `on_error` 的值 |
 |---|---|---|
 | 单条命令 | 一次执行 | 命令 / 命令列表 / `OnError` |
-| `Branch` / `Each` / `Transaction` | 命令列表 | 同上 |
+| `Branch` / `Each` | 命令列表 | 同上 |
+| `Transaction` | 步骤清单（子对象或 `steps:`，**进入前求值**） | 同上 |
 | `Program` / `Action` / `Page` / `Component` / `Modal` | 命令 | 同上（**这就是兜底**） |
 | `Routine` | 命令（在调用者作用域里） | 同上 |
 | **`Function`** | **一个表达式** | **一个表达式**（兜底值） |
@@ -197,7 +198,7 @@ Each {
 
 | 位置 | 原因 |
 |---|---|
-| `Transaction.steps` 里 | body 是**数据**，在调用前就求值完了（[data-objects.md](./data-objects.md) §4.2）；要接事务失败，挂在 `Transaction` 自己身上 |
+| `Transaction` 的步骤里 | 整份步骤清单在进入事务前就求值完了（[data-objects.md](./data-objects.md) §4.2），没有"运行到这一步"可言；要接事务失败，挂在 `Transaction` 自己身上 |
 | `when` / `on_error` 的 `when` 里 | 它们是表达式，不是命令 |
 
 ## 8. 兜底层级
