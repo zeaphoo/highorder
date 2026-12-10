@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use hola_bytecode::handler::RuntimeContext;
 use hola_bytecode::shared::Shared;
-use hola_compiler::compile_source_named_with;
+use hola_compiler::compile_sources;
 use hola_system::{ConsoleHost, StdConsole};
 
 use crate::app::App;
@@ -55,15 +55,10 @@ pub async fn serve(config: ServerConfig) -> anyhow::Result<()> {
 
 /// Compile a file into the app every request shares.
 fn assemble(path: &std::path::Path) -> anyhow::Result<Arc<App>> {
-    let source = std::fs::read_to_string(path)
-        .map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))?;
+    let inputs = crate::source::load_input(path).map_err(|error| anyhow::anyhow!(error))?;
 
-    let compiled = compile_source_named_with(
-        &source,
-        &path.display().to_string(),
-        &crate::functions::standard(),
-    )
-    .map_err(|error| anyhow::anyhow!("{}:{}", path.display(), error.render(&source)))?;
+    let compiled = compile_sources(&inputs, &crate::functions::standard())
+        .map_err(|error| anyhow::anyhow!("{}", error.render_sources(&inputs)))?;
 
     for warning in &compiled.warnings {
         tracing::warn!(program = %path.display(), "{warning}");

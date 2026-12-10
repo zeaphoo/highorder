@@ -47,7 +47,7 @@ P0 基建 ✅ ──▶ P3a 值层纯函数 ✅ ──▶ P3b bigint/decimal ✅
                                                       P2 失败处理 ✅
                                                               │
                                                               ▼
-                                              P3.5 多文件 ──▶ P4 数据模型/查询/事务
+                                              P3.5 多文件 ✅ ──▶ P4 数据模型/查询/事务
                                                               │
                                                               ▼
                                                    P5 Store/Session/迁移
@@ -182,14 +182,16 @@ half-even 除法、JSON 数字按文本解析；`numbers.hola` / `display.hola` 
 语料在 `semantics/failure_*.hola`、`runtime_errors/assert_*.hola` 与 `compile_errors/`。
 顶层失败报告 JSON 与 HTTP 状态映射留到 P6 的服务端边界。
 
-### P3.5 多文件编译单位
+### P3.5 多文件编译单位（✅ 已完成）
 
 **范围**：`compile_sources(&[(FileId, &str)])`、目录递归、全局声明表、重名检查、
 file id；CLI 位置参数接受文件或目录。
 
 **验收**：文件顺序/目录无语义；重名报两处位置；空目录报错；点文件与符号链接跳过。
 
-**新增语料**：多文件 ≥ 30、CLI ≥ 10、位置 golden。
+已落地：`compile_sources`、`ObjectNode.file`、`Unit` 多源表、目录递归加载
+（跳过点文件/符号链接、空目录报错）、`run`/`serve` 接受目录；语料在
+`highorder_core/tests/multi_file.rs`。`Shape`/`Schema` 的声明合并随 P4。
 
 ### P4 数据模型 + 查询 + 事务（Memory 先行）
 

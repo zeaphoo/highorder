@@ -90,6 +90,7 @@ impl Parser {
             .end;
 
         Ok(ObjectNode {
+            file: 0,
             name,
             name_span,
             span: Span::new(start, end),

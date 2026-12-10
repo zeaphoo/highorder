@@ -1,0 +1,101 @@
+//! The compilation input: one `.hola` file or a directory of them.
+//!
+//! `docs/hola/modules.md` §2 defines the rules: recursive, `.hola` only, skip
+//! dot files and directories, do not follow symlinks, and an empty directory is
+//! an error rather than an empty app. The order is sorted so a build is
+//! reproducible; semantics never depend on it.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Read one file or a directory into `(file name, source)` pairs.
+pub fn load_input(path: &Path) -> Result<Vec<(String, String)>, String> {
+    let metadata = fs::metadata(path).map_err(|error| format!("{}: {error}", path.display()))?;
+
+    if metadata.is_file() {
+        let source =
+            fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
+
+        return Ok(vec![(path.display().to_string(), source)]);
+    }
+
+    if !metadata.is_dir() {
+        return Err(format!("{}: not a file or directory", path.display()));
+    }
+
+    let mut files = Vec::new();
+    collect(path, &mut files)?;
+    files.sort();
+
+    if files.is_empty() {
+        return Err(format!("{}: no .hola files", path.display()));
+    }
+
+    files
+        .into_iter()
+        .map(|file| {
+            let source = fs::read_to_string(&file)
+                .map_err(|error| format!("{}: {error}", file.display()))?;
+            Ok((file.display().to_string(), source))
+        })
+        .collect()
+}
+
+fn collect(directory: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
+    let entries =
+        fs::read_dir(directory).map_err(|error| format!("{}: {error}", directory.display()))?;
+
+    for entry in entries {
+        let entry = entry.map_err(|error| format!("{}: {error}", directory.display()))?;
+        let path = entry.path();
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+
+        if name.starts_with('.') {
+            continue;
+        }
+
+        let file_type = entry
+            .file_type()
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+
+        if file_type.is_symlink() {
+            continue;
+        }
+
+        if file_type.is_dir() {
+            collect(&path, files)?;
+        } else if file_type.is_file()
+            && path
+                .extension()
+                .is_some_and(|extension| extension == "hola")
+        {
+            files.push(path);
+        }
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_directory_is_an_error() {
+        let directory = std::env::temp_dir().join(format!(
+            "highorder-empty-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&directory).unwrap();
+
+        let error = load_input(&directory).unwrap_err();
+        assert!(error.contains("no .hola files"), "{error}");
+
+        fs::remove_dir_all(directory).unwrap();
+    }
+}

@@ -32,6 +32,7 @@ struct FunctionDef {
     defaults: Vec<PropertyValue>,
     result: PropertyValue,
     on_error: Option<PropertyValue>,
+    file: u32,
     span: ParserSpan,
 }
 
@@ -43,6 +44,7 @@ struct ActionDef {
     defaults: Vec<PropertyValue>,
     children: Vec<ObjectNode>,
     on_error: Option<PropertyValue>,
+    file: u32,
     span: ParserSpan,
 }
 
@@ -81,6 +83,19 @@ pub fn compile_with_source(
     registry: &FunctionRegistry,
     source_name: &str,
     line_starts: Vec<usize>,
+) -> Result<CompiledFile, CompileError> {
+    compile_with_sources(root, registry, vec![(source_name.to_owned(), line_starts)])
+}
+
+/// Compile an AST whose objects may come from several files.
+///
+/// `sources` is indexed by [`hola_parser::ast::ObjectNode::file`]; each
+/// program's unit receives the whole table, so a runtime error names the file
+/// its instruction came from.
+pub fn compile_with_sources(
+    root: &AstRoot,
+    registry: &FunctionRegistry,
+    sources: Vec<(String, Vec<usize>)>,
 ) -> Result<CompiledFile, CompileError> {
     let programs: Vec<&ObjectNode> = root
         .objects
@@ -122,7 +137,7 @@ pub fn compile_with_source(
         }
     }
 
-    let (functions, actions) = collect_callables(root)?;
+    let (functions, actions) = collect_callables(root, &sources)?;
     let mut compiled = Vec::with_capacity(programs.len());
 
     for program in programs {
@@ -130,8 +145,7 @@ pub fn compile_with_source(
         let unit = Compiler::new(
             name.as_deref(),
             registry,
-            source_name,
-            line_starts.clone(),
+            sources.clone(),
             functions.clone(),
             actions.clone(),
         )
@@ -168,11 +182,14 @@ pub fn line_starts(source: &str) -> Vec<usize> {
 /// callable table (`docs/hola/modules.md` §2): a `Program` which calls a
 /// `Function` and a second `Program` which calls the same one must see the
 /// same body.
-fn collect_callables(root: &AstRoot) -> Result<(Vec<FunctionDef>, Vec<ActionDef>), CompileError> {
+fn collect_callables(
+    root: &AstRoot,
+    sources: &[(String, Vec<usize>)],
+) -> Result<(Vec<FunctionDef>, Vec<ActionDef>), CompileError> {
     let mut functions = Vec::new();
     let mut actions = Vec::new();
-    let mut function_names = std::collections::HashSet::new();
-    let mut action_names = std::collections::HashSet::new();
+    let mut function_names = std::collections::HashMap::new();
+    let mut action_names = std::collections::HashMap::new();
 
     for object in &root.objects {
         match object.name.as_str() {
@@ -193,12 +210,17 @@ fn collect_callables(root: &AstRoot) -> Result<(Vec<FunctionDef>, Vec<ActionDef>
                     ));
                 }
 
-                if !function_names.insert(name.to_owned()) {
-                    return Err(
-                        CompileError::new(format!("duplicate Function name `{name}`"))
-                            .at(object.name_span_or_whole(), object.span),
-                    );
+                if let Some((first_file, first_span)) = function_names.get(name) {
+                    return Err(CompileError::new(format!(
+                        "duplicate Function name `{name}` (first at {}, again at {})",
+                        position(sources, *first_file, *first_span),
+                        position(sources, object.file, object.name_span_or_whole()),
+                    ))
+                    .at(object.name_span_or_whole(), object.span)
+                    .with_file(object.file));
                 }
+
+                function_names.insert(name.to_owned(), (object.file, object.name_span_or_whole()));
 
                 if let Some(child) = object.children.first() {
                     return Err(CompileError::new(
@@ -232,6 +254,7 @@ fn collect_callables(root: &AstRoot) -> Result<(Vec<FunctionDef>, Vec<ActionDef>
                     defaults,
                     result,
                     on_error,
+                    file: object.file,
                     span: object.span,
                 });
             }
@@ -243,10 +266,17 @@ fn collect_callables(root: &AstRoot) -> Result<(Vec<FunctionDef>, Vec<ActionDef>
                         .at(object.name_span_or_whole(), object.span));
                 }
 
-                if !action_names.insert(name.to_owned()) {
-                    return Err(CompileError::new(format!("duplicate Action name `{name}`"))
-                        .at(object.name_span_or_whole(), object.span));
+                if let Some((first_file, first_span)) = action_names.get(name) {
+                    return Err(CompileError::new(format!(
+                        "duplicate Action name `{name}` (first at {}, again at {})",
+                        position(sources, *first_file, *first_span),
+                        position(sources, object.file, object.name_span_or_whole()),
+                    ))
+                    .at(object.name_span_or_whole(), object.span)
+                    .with_file(object.file));
                 }
+
+                action_names.insert(name.to_owned(), (object.file, object.name_span_or_whole()));
 
                 let (keys, defaults) = local_defaults(object, "Action")?;
 
@@ -256,6 +286,7 @@ fn collect_callables(root: &AstRoot) -> Result<(Vec<FunctionDef>, Vec<ActionDef>
                     defaults,
                     children: object.children.clone(),
                     on_error: object.properties.get("on_error").cloned(),
+                    file: object.file,
                     span: object.span,
                 });
             }
@@ -423,6 +454,21 @@ fn visit_routine(
     Ok(())
 }
 
+fn position(sources: &[(String, Vec<usize>)], file: u32, span: ParserSpan) -> String {
+    let Some((name, line_starts)) = sources.get(file as usize) else {
+        return format!("<source>:{}", span.start.0 + 1);
+    };
+
+    let offset = span.start.0 as usize;
+    let line = match line_starts.binary_search(&offset) {
+        Ok(index) => index,
+        Err(index) => index.saturating_sub(1),
+    };
+    let column = offset.saturating_sub(line_starts.get(line).copied().unwrap_or(0)) + 1;
+
+    format!("{name}:{}:{column}", line + 1)
+}
+
 fn string_property<'a>(
     object: &'a ObjectNode,
     key: &str,
@@ -516,8 +562,7 @@ impl<'r> Compiler<'r> {
     fn new(
         name: Option<&str>,
         registry: &'r FunctionRegistry,
-        source_name: &str,
-        line_starts: Vec<usize>,
+        sources: Vec<(String, Vec<usize>)>,
         functions: Vec<FunctionDef>,
         actions: Vec<ActionDef>,
     ) -> Self {
@@ -528,7 +573,12 @@ impl<'r> Compiler<'r> {
         }
 
         let mut unit = Unit::new();
-        let file = unit.add_source(source_name, line_starts);
+
+        for (source_name, line_starts) in &sources {
+            unit.add_source(source_name.clone(), line_starts.clone());
+        }
+
+        let file = 0;
 
         Self {
             unit,
@@ -559,7 +609,16 @@ impl<'r> Compiler<'r> {
         result
     }
 
-    fn compile_program(mut self, program: &ObjectNode) -> Result<Unit, CompileError> {
+    fn compile_program(self, program: &ObjectNode) -> Result<Unit, CompileError> {
+        let file = program.file;
+
+        self.compile_program_inner(program)
+            .map_err(|error| error.with_file(file))
+    }
+
+    fn compile_program_inner(mut self, program: &ObjectNode) -> Result<Unit, CompileError> {
+        let program_file = program.file;
+
         // Functions and actions are compiled first, into the same unit: a call
         // is a hash, and the callee's offset does not depend on where the
         // program body starts. A `Jump` at offset 0 is not needed because the
@@ -591,6 +650,7 @@ impl<'r> Compiler<'r> {
         }
 
         self.span = program.span;
+        self.file = program_file;
         let offset = self.unit.instructions_len();
         let hash = Hash::type_hash([self.name.as_str()]);
 
@@ -651,7 +711,15 @@ impl<'r> Compiler<'r> {
     }
 
     fn compile_function(&mut self, function: &FunctionDef) -> Result<(), CompileError> {
+        let file = function.file;
+
+        self.compile_function_inner(function)
+            .map_err(|error| error.with_file(file))
+    }
+
+    fn compile_function_inner(&mut self, function: &FunctionDef) -> Result<(), CompileError> {
         let saved = self.save_state();
+        self.file = function.file;
 
         self.path = vec!["Function".to_owned(), function.name.clone()];
         self.span = function.span;
@@ -731,7 +799,15 @@ impl<'r> Compiler<'r> {
     }
 
     fn compile_action(&mut self, action: &ActionDef) -> Result<(), CompileError> {
+        let file = action.file;
+
+        self.compile_action_inner(action)
+            .map_err(|error| error.with_file(file))
+    }
+
+    fn compile_action_inner(&mut self, action: &ActionDef) -> Result<(), CompileError> {
         let saved = self.save_state();
+        self.file = action.file;
 
         self.path = vec!["Action".to_owned(), action.name.clone()];
         self.span = action.span;

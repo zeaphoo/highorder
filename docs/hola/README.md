@@ -20,7 +20,7 @@ Hola（HighOrder Language）是 HighOrder 平台的声明式应用描述语言�
 | [migration.md](./migration.md) | 迁移：零迁移的边界、`Migration`、`pending` 驱动的分批/幂等/记账、空库基线、禁 `Fetch`/`Publish` | 规范草案，未实现 |
 | [serve.md](./serve.md) | 服务：`/_ho/` 保留前缀、端点（`/_ho/api/call`）、SPA fallback、路由冲突规则 | 规范草案，未实现 |
 | [page.md](./page.md) | Page：URL → 渲染树 JSON → 客户端渲染 → 事件回传；`name`/`meta`/`values`、`effects`、全量树 + diff | 规范草案；渲染树与渲染器已实现 |
-| [modules.md](./modules.md) | 模块与应用：一次编译的输入集合（文件或目录）、全局名字、为什么没有 `Import` | 规范草案，未实现 |
+| [modules.md](./modules.md) | 模块与应用：一次编译的输入集合（文件或目录）、全局名字、为什么没有 `Import` | 已实现（`Shape`/`Schema` 合并随 P4） |
 | [values.md](./values.md) | 值层：字符串/集合/数字显示/日期/正则（含正则引擎约束）、错误码 | 字符串/集合/数字显示/正则已实现；高阶函数/日期未实现 |
 | [service.md](./service.md) | 服务：`Serve`（静态/站点/WS）、`Service`（method/path/auth/result）、WebSocket 的 call 与 topic | 规范草案，未实现 |
 | [query.md](./query.md) | 查询：`filter` 是表达式、可下推子集、编译器/实现层的分工、排序分页、`Aggregate`、`Schema.index` | 规范草案，未实现 |

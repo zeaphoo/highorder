@@ -28,6 +28,11 @@ pub struct AstRoot {
 /// An object, `Page { ... }` or an anonymous `{ ... }`.
 #[derive(Debug, PartialEq, Clone)]
 pub struct ObjectNode {
+    /// The input file this object was parsed from (0 for a single source).
+    ///
+    /// Spans are byte ranges inside one file; multi-file compilation needs the
+    /// id so a runtime error can name the right file.
+    pub file: u32,
     /// The type name, empty when the object is anonymous.
     pub name: String,
     /// The span of the name, absent when the object is anonymous.
@@ -43,6 +48,31 @@ impl ObjectNode {
     /// The span to report a problem about this object's name with.
     pub fn name_span_or_whole(&self) -> Span {
         self.name_span.unwrap_or(self.span)
+    }
+
+    /// Assign a source id to this object and every nested object/value.
+    pub fn set_file(&mut self, file: u32) {
+        self.file = file;
+
+        for property in self.properties.iter_mut() {
+            set_value_file(&mut property.value, file);
+        }
+
+        for child in &mut self.children {
+            child.set_file(file);
+        }
+    }
+}
+
+fn set_value_file(value: &mut PropertyValue, file: u32) {
+    match &mut value.kind {
+        PropertyValueKind::Object(object) => object.set_file(file),
+        PropertyValueKind::List(items) => {
+            for item in items {
+                set_value_file(item, file);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -74,6 +104,11 @@ impl Properties {
     /// Every property, in source order.
     pub fn iter(&self) -> impl Iterator<Item = &Property> {
         self.0.iter()
+    }
+
+    /// Every property, mutably.
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut Property> {
+        self.0.iter_mut()
     }
 
     /// Every key, in source order.

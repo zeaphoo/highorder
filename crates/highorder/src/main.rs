@@ -29,8 +29,8 @@ struct Cli {
     #[arg(long, value_name = "FILTER", default_value = "info")]
     log: String,
 
-    /// Hola file served by `POST /run`.
-    #[arg(long, value_name = "FILE")]
+    /// Hola file or directory served by `POST /run`.
+    #[arg(long, value_name = "PATH")]
     program: Option<PathBuf>,
 
     /// Directory of the built web client, served on `/`.
@@ -42,7 +42,7 @@ struct Cli {
 enum Command {
     /// Read, parse, select and execute a Hola file.
     Run {
-        /// Path to the `.hola` file.
+        /// Path to a `.hola` file or a directory of them.
         file: PathBuf,
 
         /// Program name when the file has multiple top-level Programs.

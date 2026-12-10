@@ -161,6 +161,38 @@ pub fn compile_checked(
     compiler::compile_with(root, registry)
 }
 
+/// Compile a set of `(file name, source)` inputs as one application.
+///
+/// The input order is irrelevant: declarations are collected from the merged
+/// root before anything is lowered (`docs/hola/modules.md` §2). Each object
+/// carries the file id it came from, which is what a runtime error names.
+pub fn compile_sources(
+    sources: &[(String, String)],
+    registry: &FunctionRegistry,
+) -> Result<CompiledFile, CompileError> {
+    let mut root = AstRoot {
+        objects: Vec::new(),
+    };
+    let mut files = Vec::with_capacity(sources.len());
+
+    for (index, (name, source)) in sources.iter().enumerate() {
+        let mut parser = Parser::new(source);
+        let parsed = parser.parse().map_err(|error| {
+            let error = CompileError::from(error);
+            CompileError::new(format!("{name}:{}", error.render(source))).with_file(index as u32)
+        })?;
+
+        for mut object in parsed.objects {
+            object.set_file(index as u32);
+            root.objects.push(object);
+        }
+
+        files.push((name.clone(), compiler::line_starts(source)));
+    }
+
+    compiler::compile_with_sources(&root, registry, files)
+}
+
 impl CompiledFile {
     /// Select the program to run. `requested` is `--program`, if provided.
     pub fn select(&self, requested: Option<&str>) -> Result<&CompiledProgram, CompileError> {
@@ -235,6 +267,8 @@ pub struct CompileError {
     /// Where in the source the problem is, when the parser or the lowering
     /// knows. A byte range, as `hola_parser` records it.
     pub span: Option<Span>,
+    /// The input file the span belongs to, for multi-file compilation.
+    pub file: Option<u32>,
 }
 
 impl CompileError {
@@ -242,6 +276,7 @@ impl CompileError {
         Self {
             message: message.into(),
             span: None,
+            file: None,
         }
     }
 
@@ -253,6 +288,45 @@ impl CompileError {
         let span = if span.is_empty() { fallback } else { span };
         self.span = Some(span);
         self
+    }
+
+    /// Attach the input file the span belongs to.
+    pub fn with_file(mut self, file: u32) -> Self {
+        if self.file.is_none() {
+            self.file = Some(file);
+        }
+
+        self
+    }
+
+    /// Render with a list of `(name, source)` pairs, choosing the file the
+    /// error names.
+    pub fn render_sources(&self, sources: &[(String, String)]) -> String {
+        let Some(span) = self.span else {
+            return self.message.clone();
+        };
+
+        let name = self
+            .file
+            .and_then(|file| sources.get(file as usize))
+            .map(|(name, _)| name.as_str())
+            .unwrap_or("<source>");
+
+        let source = self
+            .file
+            .and_then(|file| sources.get(file as usize))
+            .map(|(_, source)| source.as_str())
+            .unwrap_or("");
+
+        let offsets = LineOffsets::new(source);
+
+        format!(
+            "{}:{}:{}: {}",
+            name,
+            offsets.line(span.start),
+            offsets.column(span.start),
+            self.message
+        )
     }
 
     /// The message with `line:column`, when the span is known.
@@ -277,6 +351,7 @@ impl From<SyntaxError> for CompileError {
         Self {
             message: error.message,
             span: Some(error.span),
+            file: None,
         }
     }
 }

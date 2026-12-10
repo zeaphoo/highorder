@@ -1,12 +1,11 @@
 //! `highorder run`: read, compile, select and execute a Hola file.
 
 use std::fmt;
-use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
 use hola_bytecode::shared::Shared;
-use hola_compiler::compile_source_named_with;
+use hola_compiler::compile_sources;
 use hola_system::{Console, ConsoleHost, StdConsole};
 use hola_vm::CancelFlag;
 
@@ -69,14 +68,12 @@ pub async fn run_file_with_console<C: Console + Send + Sync + 'static>(
 ) -> Result<i32, RunError> {
     let display = options.file.display();
 
-    let source = fs::read_to_string(options.file)
-        .map_err(|error| RunError::compile(format!("{display}: {error}")))?;
+    let inputs = crate::source::load_input(options.file).map_err(RunError::compile)?;
 
     // Checked against what this process can actually install, so a command
     // nobody implements fails here rather than when a request reaches it.
-    let compiled =
-        compile_source_named_with(&source, &display.to_string(), &crate::functions::standard())
-            .map_err(|error| RunError::compile(format!("{display}:{}", error.render(&source))))?;
+    let compiled = compile_sources(&inputs, &crate::functions::standard())
+        .map_err(|error| RunError::compile(error.render_sources(&inputs)))?;
 
     for warning in &compiled.warnings {
         eprintln!("warning: {display}: {warning}");
@@ -105,6 +102,8 @@ pub async fn run_file_with_console<C: Console + Send + Sync + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+
     use hola_system::MemoryConsole;
 
     fn temp_file(name: &str, source: &str) -> std::path::PathBuf {
