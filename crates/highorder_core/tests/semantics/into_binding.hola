@@ -1,3 +1,5 @@
+// spec: design.md §2.1
+// tags: into binding locals
 // output:
 // start: keys=1 line=old
 // line=typed

@@ -97,7 +97,8 @@ ConsoleOut {
 
 - 对象 → `Object`（`body.user.name`）
 - 数组 → `Vec`（`body.ids[1]`）
-- 数字 → 整数（放不进 `i64` 的正整数退化成 float）
+- 数字 → 整数（放不进 `i64` 的 → `bigint`）；带小数点或指数的 → `decimal`，按 JSON
+  文本精确解析，保 scale（[types.md](./types.md) §9.2）
 - `null` → `null`，与「字段缺失」读到的一样，所以 `??` 之类的兜底对两者都成立
 
 ## 4. 传输与信任

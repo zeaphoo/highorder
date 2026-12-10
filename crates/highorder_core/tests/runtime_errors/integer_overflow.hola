@@ -1,0 +1,5 @@
+// spec: types.md §3.3
+// tags: runtime numbers overflow
+// error: arithmetic overflow
+// at: 1:37
+Program { ConsoleOut { text: {{ str(9223372036854775807 + 1) }} } }

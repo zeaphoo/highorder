@@ -11,9 +11,11 @@
 //! `str(x)` conversions.
 
 use hola_bytecode::any_obj::TypeInfo;
-use hola_bytecode::convert::CastError;
+use hola_bytecode::convert::{exact_decimal, numeric_cmp, numeric_eq, CastError};
 use hola_bytecode::error::{VmError, VmErrorKind};
 use hola_bytecode::inst::{InstArithmeticOp, InstBitwiseOp, InstOp, InstShiftOp};
+use hola_bytecode::value::bigint::BigIntValue;
+use hola_bytecode::value::decimal::DecimalValue;
 use hola_bytecode::value::Value;
 use hola_core::Protocol;
 
@@ -101,23 +103,7 @@ pub(crate) fn arithmetic(
     }
 
     if a.is_number() && b.is_number() {
-        // HOLA: dividing by zero is an error for floats too
-        // (`docs/hola/expressions.md` §5.4); rune follows IEEE and yields inf.
-        if matches!(op, InstArithmeticOp::Div | InstArithmeticOp::Rem) && b.as_float() == Some(0.0)
-        {
-            return Err(VmError::new(VmErrorKind::DivideByZero));
-        }
-
-        if a.is_integer() && b.is_integer() {
-            if let (Some(a), Some(b)) = (a.as_signed(), b.as_signed()) {
-                return integer_arithmetic(op, a, b);
-            }
-        }
-
-        let a = a.as_float().unwrap_or_default();
-        let b = b.as_float().unwrap_or_default();
-
-        return Ok(Value::float(float_arithmetic(op, a, b)));
+        return numeric_arithmetic(op, a, b);
     }
 
     let lhs = a.type_info();
@@ -129,29 +115,200 @@ pub(crate) fn arithmetic(
     }
 }
 
-/// `a ** b`: an integer power when both are integers and the exponent is not
-/// negative, a float power otherwise.
+/// The numeric part of arithmetic, with the promotion rules of
+/// `docs/hola/types.md` §9.2:
+///
+/// - `float` only combines with `float`; mixing it with an exact number is an
+///   error rather than a silent lossy conversion;
+/// - `int → bigint → decimal` is exact promotion;
+/// - `/` of exact numbers is a decimal (true division), and `%` keeps the
+///   representation of its operands.
+fn numeric_arithmetic(op: InstArithmeticOp, a: Value, b: Value) -> Result<Value, VmError> {
+    if a.is_float() || b.is_float() {
+        if !(a.is_float() && b.is_float()) {
+            return Err(unsupported(op.name(), a.type_info(), b.type_info()));
+        }
+
+        let (Some(a), Some(b)) = (a.as_float(), b.as_float()) else {
+            return Err(unsupported(op.name(), a.type_info(), b.type_info()));
+        };
+
+        // HOLA: dividing by zero is an error for floats too
+        // (`docs/hola/expressions.md` §5.4); rune follows IEEE and yields inf.
+        if matches!(op, InstArithmeticOp::Div | InstArithmeticOp::Rem) && b == 0.0 {
+            return Err(VmError::new(VmErrorKind::DivideByZero));
+        }
+
+        return Ok(Value::float(float_arithmetic(op, a, b)));
+    }
+
+    // True division of exact numbers is a decimal, even for two `int`s:
+    // `7 / 2 == 3.5`, and `1 / 3` is rounded to 34 digits (§9.4).
+    if op == InstArithmeticOp::Div {
+        let (Some(a), Some(b)) = (exact_decimal(&a), exact_decimal(&b)) else {
+            return Err(unsupported(op.name(), a.type_info(), b.type_info()));
+        };
+
+        if b.is_zero() {
+            return Err(VmError::new(VmErrorKind::DivideByZero));
+        }
+
+        return a.div(&b).map(Value::from_decimal).ok_or_else(overflow);
+    }
+
+    if op == InstArithmeticOp::Rem {
+        if a.is_decimal() || b.is_decimal() {
+            let (Some(a), Some(b)) = (exact_decimal(&a), exact_decimal(&b)) else {
+                return Err(unsupported(op.name(), a.type_info(), b.type_info()));
+            };
+
+            if b.is_zero() {
+                return Err(VmError::new(VmErrorKind::DivideByZero));
+            }
+
+            return a.rem(&b).map(Value::from_decimal).ok_or_else(overflow);
+        }
+
+        if a.is_bigint() || b.is_bigint() {
+            let (Some(a), Some(b)) = (bigint_of(&a), bigint_of(&b)) else {
+                return Err(unsupported(op.name(), a.type_info(), b.type_info()));
+            };
+
+            if b.is_zero() {
+                return Err(VmError::new(VmErrorKind::DivideByZero));
+            }
+
+            return Ok(Value::from_bigint(a.rem(&b)));
+        }
+    }
+
+    if a.is_decimal() || b.is_decimal() {
+        let (Some(a), Some(b)) = (exact_decimal(&a), exact_decimal(&b)) else {
+            return Err(unsupported(op.name(), a.type_info(), b.type_info()));
+        };
+
+        let result = match op {
+            InstArithmeticOp::Add => a.add(&b),
+            InstArithmeticOp::Sub => a.sub(&b),
+            InstArithmeticOp::Mul => a.mul(&b),
+            _ => None,
+        };
+
+        return result.map(Value::from_decimal).ok_or_else(overflow);
+    }
+
+    if a.is_bigint() || b.is_bigint() {
+        let (Some(a), Some(b)) = (bigint_of(&a), bigint_of(&b)) else {
+            return Err(unsupported(op.name(), a.type_info(), b.type_info()));
+        };
+
+        let result = match op {
+            InstArithmeticOp::Add => Some(a.add(&b)),
+            InstArithmeticOp::Sub => Some(a.sub(&b)),
+            InstArithmeticOp::Mul => Some(a.mul(&b)),
+            _ => None,
+        };
+
+        return result.map(Value::from_bigint).ok_or_else(overflow);
+    }
+
+    // A `u64` which does not fit `i64` is not representable as `int`; promote
+    // it to `bigint` rather than losing the top bit.
+    let (Some(a), Some(b)) = (a.as_signed(), b.as_signed()) else {
+        let (Some(a), Some(b)) = (bigint_of(&a), bigint_of(&b)) else {
+            return Err(unsupported(op.name(), a.type_info(), b.type_info()));
+        };
+
+        let result = match op {
+            InstArithmeticOp::Add => Some(a.add(&b)),
+            InstArithmeticOp::Sub => Some(a.sub(&b)),
+            InstArithmeticOp::Mul => Some(a.mul(&b)),
+            _ => None,
+        };
+
+        return result.map(Value::from_bigint).ok_or_else(overflow);
+    };
+
+    integer_arithmetic(op, a, b)
+}
+
+/// The exact integer a numeric value means, when it has one.
+fn bigint_of(value: &Value) -> Option<BigIntValue> {
+    if let Some(value) = value.as_bigint() {
+        return Some(value.clone());
+    }
+
+    if let Some(value) = value.as_signed() {
+        return Some(BigIntValue::from_i64(value));
+    }
+
+    value.as_unsigned().map(BigIntValue::from_u64)
+}
+
+/// `a ** b`: exact for `int`/`bigint`/`decimal` with an integer exponent, and
+/// `f64` only when both operands are floats.
 fn pow(a: Value, b: Value) -> Result<Value, VmError> {
     if !(a.is_number() && b.is_number()) {
         return Err(unsupported("pow", a.type_info(), b.type_info()));
     }
 
-    if let (Some(base), Some(exponent)) = (a.as_signed(), b.as_signed()) {
-        if exponent >= 0 {
-            let exponent = u32::try_from(exponent).map_err(|_| overflow())?;
-
-            return base
-                .checked_pow(exponent)
-                .map(Value::integer)
-                .ok_or_else(overflow);
+    if a.is_float() || b.is_float() {
+        if !(a.is_float() && b.is_float()) {
+            return Err(unsupported("pow", a.type_info(), b.type_info()));
         }
+
+        return Ok(Value::float(
+            a.as_float()
+                .unwrap_or_default()
+                .powf(b.as_float().unwrap_or_default()),
+        ));
     }
 
-    Ok(Value::float(
-        a.as_float()
-            .unwrap_or_default()
-            .powf(b.as_float().unwrap_or_default()),
-    ))
+    let Some(exponent) = b.as_signed() else {
+        // A `bigint` exponent is not representable as a `u32` exponent for a
+        // practical power; report overflow rather than truncating it.
+        return Err(overflow());
+    };
+
+    let negative = exponent < 0;
+    let magnitude = u32::try_from(exponent.unsigned_abs()).map_err(|_| overflow())?;
+
+    let result = if let Some(value) = a.as_decimal() {
+        value.pow(magnitude).map(Value::from_decimal)
+    } else if let Some(value) = a.as_bigint() {
+        Some(Value::from_bigint(value.pow(magnitude)))
+    } else if let Some(value) = a.as_signed() {
+        value
+            .checked_pow(magnitude)
+            .map(Value::integer)
+            .ok_or_else(overflow)?
+            .into()
+    } else if let Some(value) = a.as_unsigned() {
+        Some(Value::from_bigint(
+            BigIntValue::from_u64(value).pow(magnitude),
+        ))
+    } else {
+        None
+    };
+
+    let Some(result) = result else {
+        return Err(unsupported("pow", a.type_info(), b.type_info()));
+    };
+
+    if !negative {
+        return Ok(result);
+    }
+
+    // A negative exponent is a reciprocal; with exact operands it is a decimal
+    // division rather than an implicit float conversion.
+    let Some(value) = exact_decimal(&result) else {
+        return Err(overflow());
+    };
+
+    DecimalValue::from_i64(1)
+        .div(&value)
+        .map(Value::from_decimal)
+        .ok_or_else(|| VmError::new(VmErrorKind::DivideByZero))
 }
 
 fn integer_arithmetic(op: InstArithmeticOp, a: i64, b: i64) -> Result<Value, VmError> {
@@ -375,9 +532,10 @@ fn equality(
     b: Value,
     negate: bool,
 ) -> Result<Value, VmError> {
-    // Numbers compare across representations (`1 == 1.0`), as HOLA requires.
+    // Numbers compare across representations (`1 == 1.0`, `1 == 1n`), as HOLA
+    // requires; exact values stay exact and do not go through `f64`.
     if a.is_number() && b.is_number() {
-        return Ok(Value::bool((a.as_float() == b.as_float()) != negate));
+        return Ok(Value::bool(numeric_eq(&a, &b) != negate));
     }
 
     let lhs = a.type_info();
@@ -407,11 +565,10 @@ fn ordering(
     }
 
     if a.is_number() && b.is_number() {
-        let (Some(a), Some(b)) = (a.as_float(), b.as_float()) else {
-            return Err(unsupported(op.name(), a.type_info(), b.type_info()));
+        let Some(ordering) = numeric_cmp(&a, &b) else {
+            // `NaN` is not ordered: every ordering comparison is false.
+            return Ok(Value::bool(false));
         };
-
-        let ordering = a.partial_cmp(&b).unwrap_or(std::cmp::Ordering::Equal);
 
         return Ok(Value::bool(match op {
             InstOp::Lt => ordering.is_lt(),
@@ -478,6 +635,14 @@ fn is_type(value: &Value, target: &Value) -> Result<bool, VmError> {
 
 /// Numeric negation.
 pub(crate) fn neg(caller: &mut dyn ProtocolCaller, value: Value) -> Result<Value, VmError> {
+    if let Some(value) = value.as_bigint() {
+        return Ok(Value::from_bigint(value.clone().negate()));
+    }
+
+    if let Some(value) = value.as_decimal() {
+        return Ok(Value::from_decimal(value.clone().negate()));
+    }
+
     if let Some(value) = value.as_signed() {
         return value.checked_neg().map(Value::integer).ok_or_else(overflow);
     }
@@ -505,13 +670,31 @@ pub(crate) fn format_value(value: &Value, spec: &str) -> Result<String, VmError>
         .and_then(|digits| digits.parse::<usize>().ok());
 
     match precision {
-        Some(precision) => match value.as_float() {
-            Some(value) => Ok(format!("{value:.precision$}")),
-            None => Err(VmError::new(VmErrorKind::ExpectedType {
-                expected: "number",
-                actual: value.type_info(),
-            })),
-        },
+        Some(precision) => {
+            if let Some(value) = value.as_decimal() {
+                return value
+                    .round_to(u32::try_from(precision).map_err(|_| overflow())?)
+                    .map(|value| value.to_string())
+                    .ok_or_else(overflow);
+            }
+
+            if value.is_number() && !value.is_float() {
+                if let Some(value) = exact_decimal(value) {
+                    return value
+                        .round_to(u32::try_from(precision).map_err(|_| overflow())?)
+                        .map(|value| value.to_string())
+                        .ok_or_else(overflow);
+                }
+            }
+
+            match value.as_float() {
+                Some(value) => Ok(format!("{value:.precision$}")),
+                None => Err(VmError::new(VmErrorKind::ExpectedType {
+                    expected: "number",
+                    actual: value.type_info(),
+                })),
+            }
+        }
         None => Ok(display_string(value)),
     }
 }
@@ -559,7 +742,7 @@ mod tests {
                 Value::integer(2)
             )
             .unwrap(),
-            Value::integer(3)
+            Value::decimal("3.5")
         );
         assert!(matches!(
             arithmetic(
@@ -583,28 +766,42 @@ mod tests {
             .into_kind(),
             VmErrorKind::Overflow
         ));
-        assert!(matches!(
+        // `/` is true division, so `MIN / -1` is a decimal rather than an
+        // `int` overflow: the result is representable.
+        assert_eq!(
             arithmetic(
                 &mut caller,
                 InstArithmeticOp::Div,
                 Value::integer(i64::MIN),
                 Value::integer(-1)
             )
-            .unwrap_err()
-            .into_kind(),
-            VmErrorKind::Overflow
-        ));
+            .unwrap()
+            .to_string(),
+            "9223372036854775808"
+        );
     }
 
     #[test]
-    fn mixed_numbers_are_floats() {
+    fn mixing_float_with_an_exact_number_is_an_error() {
         let mut caller = NoVm;
+
+        assert!(matches!(
+            arithmetic(
+                &mut caller,
+                InstArithmeticOp::Mul,
+                Value::integer(2),
+                Value::float(1.5)
+            )
+            .unwrap_err()
+            .into_kind(),
+            VmErrorKind::UnsupportedOperation { .. }
+        ));
 
         assert_eq!(
             arithmetic(
                 &mut caller,
                 InstArithmeticOp::Mul,
-                Value::integer(2),
+                Value::float(2.0),
                 Value::float(1.5)
             )
             .unwrap(),

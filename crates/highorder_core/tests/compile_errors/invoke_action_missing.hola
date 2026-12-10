@@ -1,0 +1,5 @@
+// spec: flow.md §4.2
+// tags: compile flow invoke-action
+// error: no Action named `nope`
+// at: 1:11
+Program { InvokeAction { name: "nope" } }

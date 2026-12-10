@@ -1,0 +1,6 @@
+// spec: flow.md §4.1
+// tags: compile flow function result
+// error: Function.result is required
+// at: 1:1
+Function { name: "f" }
+Program { }

@@ -37,7 +37,7 @@ pub use function::Function;
 pub use future::Future;
 pub use generator::Generator;
 pub use globals::Globals;
-pub use hola_bytecode::error::{TraceFrame, VmError, VmErrorKind};
+pub use hola_bytecode::error::{SourceLocation, TraceFrame, VmError, VmErrorKind};
 pub use hola_bytecode::panic::{Panic, PanicReason};
 pub use isolated::Isolated;
 pub use protocol_caller::{NoVm, ProtocolCaller};

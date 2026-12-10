@@ -379,20 +379,21 @@ fn literal(kind: LiteralKind, span: Span) -> PropertyValue {
 }
 
 /// Parse the text of a number literal, sign included when there was one.
-fn parse_number(text: &str, span: Span) -> Result<NumberValue, SyntaxError> {
+///
+/// A fraction is a `decimal` with the scale the source wrote; an integer which
+/// does not fit in `i64` becomes a `bigint` rather than an error
+/// (`docs/hola/types.md` §9.1–§9.2).
+pub(crate) fn parse_number(text: &str, _span: Span) -> Result<NumberValue, SyntaxError> {
     if text.contains('.') {
-        return text
-            .parse::<f64>()
-            .map(NumberValue::Float)
-            .map_err(|_| SyntaxError::new(format!("invalid number literal `{text}`"), span));
+        // The tokenizer only builds digits and one dot, so this cannot fail;
+        // keeping the text, not a parsed value, preserves the scale.
+        return Ok(NumberValue::Decimal(text.to_owned()));
     }
 
-    text.parse::<i64>().map(NumberValue::Int).map_err(|_| {
-        SyntaxError::new(
-            format!("integer literal `{text}` does not fit in 64 bits"),
-            span,
-        )
-    })
+    match text.parse::<i64>() {
+        Ok(value) => Ok(NumberValue::Int(value)),
+        Err(_) => Ok(NumberValue::BigInt(text.to_owned())),
+    }
 }
 
 /// A message which quotes the token, so a lexer accident is visible.

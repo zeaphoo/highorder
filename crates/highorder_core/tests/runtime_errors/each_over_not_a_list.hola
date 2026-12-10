@@ -1,0 +1,5 @@
+// spec: flow.md §3.1
+// tags: runtime flow each
+// error: expected `list`
+// at: 1:11
+Program { Each { over: "abc" ConsoleOut { text: "x" } } }

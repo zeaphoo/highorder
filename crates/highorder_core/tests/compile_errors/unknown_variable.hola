@@ -1,0 +1,5 @@
+// spec: expressions.md §6.2
+// tags: compile expression scope
+// error: unknown variable `nope`
+// at: 1:33
+Program { ConsoleOut { text: {{ nope }} } }

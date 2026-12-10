@@ -1,0 +1,5 @@
+// spec: flow.md §4.6
+// tags: compile flow routine locals
+// error: Routine has no locals of its own; it reads and writes the caller's
+// at: 1:11
+Program { Routine { name: "save" locals: { x: 1 } } }

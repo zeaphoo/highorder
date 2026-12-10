@@ -28,7 +28,7 @@ use hola_parser::error::SyntaxError;
 use hola_parser::parser::Parser;
 use hola_parser::position::LineOffsets;
 
-pub use compiler::compile;
+pub use compiler::{compile, line_starts};
 
 /// One compiled `Program` object.
 #[derive(Debug)]
@@ -128,9 +128,24 @@ pub fn compile_source_with(
     source: &str,
     registry: &FunctionRegistry,
 ) -> Result<CompiledFile, CompileError> {
+    compile_source_named_with(source, "<source>", registry)
+}
+
+/// Compile a source string, recording `name` as the file a runtime error
+/// should point at.
+///
+/// `run` and `serve` use this so a failure says `app.hola:12:5` rather than
+/// `input.hola:12:5`; the `compile_source_with` form is for tests and callers
+/// which genuinely have no file name.
+pub fn compile_source_named_with(
+    source: &str,
+    name: &str,
+    registry: &FunctionRegistry,
+) -> Result<CompiledFile, CompileError> {
     let mut parser = Parser::new(source);
     let root = parser.parse().map_err(CompileError::from)?;
-    compile_checked(&root, registry)
+    let starts = compiler::line_starts(source);
+    compiler::compile_with_source(&root, registry, name, starts)
 }
 
 /// Compile an already parsed [`AstRoot`], without checking call sites.

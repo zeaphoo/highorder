@@ -2,7 +2,8 @@
 //!
 //! A [`Value`] is what sits in a stack slot. It is either an [`Inline`] scalar
 //! (unit, null, bool, char, int, uint, float, type, hash) or an [`AnyObj`]
-//! handle to a shared value such as a string, list, tuple, object or range.
+//! handle to a shared value such as a string, list, tuple, object, range,
+//! `bigint` or `decimal`.
 //!
 //! Cloning a `Value` is therefore either a copy or a reference-count bump —
 //! never a deep copy. That is the single most important property the VM relies
@@ -21,6 +22,9 @@ use crate::error::VmError;
 use crate::inst::InstValue;
 use crate::shared::{Mut, Ref};
 
+use self::bigint::BigIntValue;
+use self::decimal::DecimalValue;
+
 /// `Value` has to be `Send`: one machine is driven inside a `tokio` task, and
 /// its stack is moved into the execution future (see
 /// `docs/hola/vm-architecture.md` §0). This fails the build if a payload type
@@ -30,6 +34,8 @@ const _: () = {
     assert_send::<Value>();
 };
 
+pub mod bigint;
+pub mod decimal;
 pub mod iter;
 pub mod object;
 pub mod opt;
@@ -123,6 +129,14 @@ fn object_info() -> TypeInfo {
 
 fn range_info() -> TypeInfo {
     TypeInfo::new(Hash::type_hash(["range"]), "range")
+}
+
+fn bigint_info() -> TypeInfo {
+    TypeInfo::new(Hash::type_hash(["bigint"]), "bigint")
+}
+
+fn decimal_info() -> TypeInfo {
+    TypeInfo::new(Hash::type_hash(["decimal"]), "decimal")
 }
 
 /// A value.
@@ -251,6 +265,34 @@ impl Value {
         Self::any(AnyObj::with_type_info(range_info(), range))
     }
 
+    /// An arbitrary-precision integer, parsed from its decimal text.
+    ///
+    /// The text comes from the compiler or from a JSON document, both of which
+    /// have already validated it; an invalid string is a bytecode bug, not a
+    /// program one.
+    pub fn bigint(text: &str) -> Self {
+        Self::from_bigint(
+            BigIntValue::parse(text).unwrap_or_else(|| panic!("invalid bigint literal `{text}`")),
+        )
+    }
+
+    /// An arbitrary-precision integer from an already parsed value.
+    pub fn from_bigint(value: BigIntValue) -> Self {
+        Self::any(AnyObj::with_type_info(bigint_info(), value))
+    }
+
+    /// A decimal, parsed from its literal text (`12.50`, `1e3`).
+    pub fn decimal(text: &str) -> Self {
+        Self::from_decimal(
+            DecimalValue::parse(text).unwrap_or_else(|| panic!("invalid decimal literal `{text}`")),
+        )
+    }
+
+    /// A decimal from an already parsed value.
+    pub fn from_decimal(value: DecimalValue) -> Self {
+        Self::any(AnyObj::with_type_info(decimal_info(), value))
+    }
+
     /// An optional value.
     pub fn option(value: std::option::Option<Value>) -> Self {
         Self::any(AnyObj::new(Opt::new(value)))
@@ -340,10 +382,28 @@ impl Value {
         matches!(self.repr, Repr::Inline(Inline::Float(..)))
     }
 
+    /// Test if the value is a `bigint`.
+    pub fn is_bigint(&self) -> bool {
+        self.as_any()
+            .map(AnyObj::is::<BigIntValue>)
+            .unwrap_or(false)
+    }
+
+    /// Test if the value is a `decimal`.
+    pub fn is_decimal(&self) -> bool {
+        self.as_any()
+            .map(AnyObj::is::<DecimalValue>)
+            .unwrap_or(false)
+    }
+
     /// Test if the value is a number.
+    ///
+    /// `number` is the predicate over every numeric representation
+    /// (`docs/hola/types.md` §9.1); `int` is still only the 64-bit one, which is
+    /// why [`Value::is_integer`] is not extended here.
     #[inline]
     pub fn is_number(&self) -> bool {
-        self.is_integer() || self.is_float()
+        self.is_integer() || self.is_float() || self.is_bigint() || self.is_decimal()
     }
 
     /// Test if the value is a string.
@@ -428,6 +488,16 @@ impl Value {
             Repr::Inline(Inline::Unsigned(value)) => Some(value as f64),
             _ => None,
         }
+    }
+
+    /// Borrow the value as a `bigint`, if it is one.
+    pub fn as_bigint(&self) -> Option<Ref<'_, BigIntValue>> {
+        self.as_any()?.borrow_ref::<BigIntValue>().ok()
+    }
+
+    /// Borrow the value as a `decimal`, if it is one.
+    pub fn as_decimal(&self) -> Option<Ref<'_, DecimalValue>> {
+        self.as_any()?.borrow_ref::<DecimalValue>().ok()
     }
 
     /// Borrow the value as an interner string handle, if it is a string.
@@ -577,6 +647,19 @@ fn any_try_equal(a: &AnyObj, b: &AnyObj, depth: usize) -> Result<bool, VmError> 
         return Ok(*a == *b);
     }
 
+    // `bigint` and `decimal` are scalars too; their `PartialEq` is numeric
+    // (`1.0` and `1.00` compare equal) and does not descend.
+    if let (Ok(a), Ok(b)) = (a.borrow_ref::<BigIntValue>(), b.borrow_ref::<BigIntValue>()) {
+        return Ok(*a == *b);
+    }
+
+    if let (Ok(a), Ok(b)) = (
+        a.borrow_ref::<DecimalValue>(),
+        b.borrow_ref::<DecimalValue>(),
+    ) {
+        return Ok(*a == *b);
+    }
+
     // Everything below holds values, so each level of the descent is counted
     // and the walk stops before it would overflow the stack.
     if depth >= depth::MAX_VALUE_DEPTH {
@@ -654,6 +737,8 @@ impl From<&ConstValue> for Value {
             ConstValue::Type(value) => Value::type_value(*value),
             ConstValue::Hash(value) => Value::hash(*value),
             ConstValue::String(value) => Value::string(value.as_str()),
+            ConstValue::BigInt(value) => Value::bigint(value),
+            ConstValue::Decimal(value) => Value::decimal(value),
             ConstValue::Vec(values) => {
                 Value::vec(values.iter().map(Value::from).collect::<std::vec::Vec<_>>())
             }
@@ -791,6 +876,14 @@ impl fmt::Display for Displayer<'_> {
 
                 if let Some(range) = this.as_range() {
                     return range.fmt(f);
+                }
+
+                if let Some(value) = this.as_bigint() {
+                    return value.fmt(f);
+                }
+
+                if let Some(value) = this.as_decimal() {
+                    return value.fmt(f);
                 }
 
                 if let Some(opt) = this.as_opt() {

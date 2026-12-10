@@ -21,6 +21,8 @@
 //! | [`value`] | `Value`/`Inline`/`AnyObj` and the shared containers |
 //! | [`stack`] | the value stack, partitioned into call frames |
 //! | [`error`] | `VmError`/`VmErrorKind` |
+//! | [`registry`] | every documented object: category, status and spec anchor |
+//! | [`regex`] | the linear-time pattern subset and its cache |
 //! | [`handler`] | native functions + `RuntimeContext` |
 //! | [`host`] | `HostCtx`, the capabilities a native function is given |
 //! | [`shared`] | shared ownership with checked borrowing |
@@ -39,6 +41,8 @@ pub mod host;
 pub mod inst;
 pub mod panic;
 pub mod protocol_impl;
+pub mod regex;
+pub mod registry;
 pub mod shared;
 pub mod stack;
 pub mod unit;

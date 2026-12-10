@@ -1,0 +1,6 @@
+// spec: flow.md §4.1
+// tags: compile flow function arity
+// error: `f` takes 1 argument(s), found 2
+// at: 2:37
+Function { name: "f" locals: { x: 0 } result: {{ locals.x }} }
+Program { ConsoleOut { text: {{ str(f(1, 2)) }} } }

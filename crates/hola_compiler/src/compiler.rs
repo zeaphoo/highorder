@@ -12,13 +12,43 @@
 use hola_bytecode::const_value::ConstValue;
 use hola_bytecode::inst::{Address, Inst, InstArithmeticOp, InstOp, InstValue, Kind, Output};
 use hola_bytecode::unit::{Call, Unit, UnitFn};
-use hola_core::Hash;
+use hola_core::{Hash, Span as CoreSpan};
 use hola_parser::ast::{
     AstRoot, BinaryOperator, Expr, ExprKind, LiteralKind, LogicalOperator, NumberValue, ObjectNode,
     Properties, PropertyValue, PropertyValueKind, UnaryOperator,
 };
 
 use crate::{CompileError, CompiledFile, CompiledProgram, FunctionRegistry};
+
+/// The parser's span type: byte offsets, as the AST records them.
+type ParserSpan = hola_parser::ast::Span;
+
+/// A top-level `Function` declaration, in the form the compiler needs.
+#[derive(Debug, Clone)]
+struct FunctionDef {
+    name: String,
+    path: Vec<String>,
+    keys: Vec<String>,
+    defaults: Vec<PropertyValue>,
+    result: PropertyValue,
+    span: ParserSpan,
+}
+
+/// A top-level `Action` declaration.
+#[derive(Debug, Clone)]
+struct ActionDef {
+    name: String,
+    keys: Vec<String>,
+    defaults: Vec<PropertyValue>,
+    children: Vec<ObjectNode>,
+    span: ParserSpan,
+}
+
+/// The keys a command hands to its handler. `when` and `on_error` are
+/// language-level and are stripped (`docs/hola/flow.md` §2.2); `into` stays in
+/// the argument object because a handler such as `ConsoleInput` reads it, and
+/// is also lowered to the `IndexSet` the language defines.
+const COMMAND_RESERVED_KEYS: &[&str] = &["when", "on_error"];
 
 /// The slot holding the `locals` object for the whole program.
 const LOCALS_SLOT: usize = 0;
@@ -29,9 +59,26 @@ pub fn compile(root: &AstRoot) -> Result<CompiledFile, CompileError> {
 }
 
 /// Compile all top-level `Program` objects, checking every call site.
+///
+/// The source name is what a runtime error prints; a caller which parsed text
+/// should use [`compile_with_source`] so it can also supply line starts.
 pub fn compile_with(
     root: &AstRoot,
     registry: &FunctionRegistry,
+) -> Result<CompiledFile, CompileError> {
+    compile_with_source(root, registry, "<ast>", Vec::new())
+}
+
+/// Compile an AST together with the source it came from.
+///
+/// `line_starts` is the byte offset of every line start, produced by
+/// [`line_starts`]. It is what turns an instruction span into `line:column`
+/// when a program fails at runtime.
+pub fn compile_with_source(
+    root: &AstRoot,
+    registry: &FunctionRegistry,
+    source_name: &str,
+    line_starts: Vec<usize>,
 ) -> Result<CompiledFile, CompileError> {
     let programs: Vec<&ObjectNode> = root
         .objects
@@ -73,11 +120,20 @@ pub fn compile_with(
         }
     }
 
+    let (functions, actions) = collect_callables(root)?;
     let mut compiled = Vec::with_capacity(programs.len());
 
     for program in programs {
         let name = program_name(program)?.map(ToOwned::to_owned);
-        let unit = Compiler::new(name.as_deref(), registry).compile_program(program)?;
+        let unit = Compiler::new(
+            name.as_deref(),
+            registry,
+            source_name,
+            line_starts.clone(),
+            functions.clone(),
+            actions.clone(),
+        )
+        .compile_program(program)?;
         compiled.push(CompiledProgram { name, unit });
     }
 
@@ -85,6 +141,290 @@ pub fn compile_with(
         programs: compiled,
         warnings,
     })
+}
+
+/// The byte offset of the first character of every line.
+///
+/// Kept here rather than in `hola_bytecode`: the bytecode crate is a contract
+/// and should not depend on the parser's source handling, but it does need the
+/// offsets as plain data.
+pub fn line_starts(source: &str) -> Vec<usize> {
+    let mut starts = vec![0];
+
+    for (offset, byte) in source.bytes().enumerate() {
+        if byte == b'\n' {
+            starts.push(offset + 1);
+        }
+    }
+
+    starts
+}
+
+/// Read the top-level `Function`/`Action` declarations.
+///
+/// They are compiled into every program's unit, because a unit is the app's
+/// callable table (`docs/hola/modules.md` §2): a `Program` which calls a
+/// `Function` and a second `Program` which calls the same one must see the
+/// same body.
+fn collect_callables(root: &AstRoot) -> Result<(Vec<FunctionDef>, Vec<ActionDef>), CompileError> {
+    let mut functions = Vec::new();
+    let mut actions = Vec::new();
+    let mut function_names = std::collections::HashSet::new();
+    let mut action_names = std::collections::HashSet::new();
+
+    for object in &root.objects {
+        match object.name.as_str() {
+            "Function" => {
+                let name = string_property(object, "name", "Function")?;
+                let path = name.split('.').map(ToOwned::to_owned).collect::<Vec<_>>();
+
+                if path.is_empty() || !path.iter().all(|segment| is_identifier(segment)) {
+                    return Err(CompileError::new(format!(
+                        "Function.name must be an identifier or a dotted name, found `{name}`"
+                    ))
+                    .at(
+                        object
+                            .properties
+                            .get("name")
+                            .map_or(object.span, |v| v.span),
+                        object.span,
+                    ));
+                }
+
+                if !function_names.insert(name.to_owned()) {
+                    return Err(
+                        CompileError::new(format!("duplicate Function name `{name}`"))
+                            .at(object.name_span_or_whole(), object.span),
+                    );
+                }
+
+                if let Some(child) = object.children.first() {
+                    return Err(CompileError::new(
+                        "Function is an expression and cannot contain commands; use Action for effects",
+                    )
+                    .at(child.name_span_or_whole(), child.span));
+                }
+
+                let (keys, defaults) = local_defaults(object, "Function")?;
+
+                let result = object.properties.get("result").cloned().ok_or_else(|| {
+                    CompileError::new("Function.result is required")
+                        .at(object.name_span_or_whole(), object.span)
+                })?;
+
+                functions.push(FunctionDef {
+                    name: name.to_owned(),
+                    path,
+                    keys,
+                    defaults,
+                    result,
+                    span: object.span,
+                });
+            }
+            "Action" => {
+                let name = string_property(object, "name", "Action")?;
+
+                if name.is_empty() {
+                    return Err(CompileError::new("Action.name must not be empty")
+                        .at(object.name_span_or_whole(), object.span));
+                }
+
+                if !action_names.insert(name.to_owned()) {
+                    return Err(CompileError::new(format!("duplicate Action name `{name}`"))
+                        .at(object.name_span_or_whole(), object.span));
+                }
+
+                let (keys, defaults) = local_defaults(object, "Action")?;
+
+                actions.push(ActionDef {
+                    name: name.to_owned(),
+                    keys,
+                    defaults,
+                    children: object.children.clone(),
+                    span: object.span,
+                });
+            }
+            _ => {}
+        }
+    }
+
+    Ok((functions, actions))
+}
+
+fn local_defaults(
+    object: &ObjectNode,
+    owner: &str,
+) -> Result<(Vec<String>, Vec<PropertyValue>), CompileError> {
+    let Some(value) = object.properties.get("locals") else {
+        return Ok((Vec::new(), Vec::new()));
+    };
+
+    let PropertyValueKind::Object(locals) = &value.kind else {
+        return Err(
+            CompileError::new(format!("{owner}.locals must be an object"))
+                .at(value.span, value.span),
+        );
+    };
+
+    let mut keys = Vec::new();
+    let mut defaults = Vec::new();
+
+    for property in locals.properties.iter() {
+        keys.push(property.key.clone());
+        defaults.push(property.value.clone());
+    }
+
+    Ok((keys, defaults))
+}
+
+fn extract_routines(children: &[ObjectNode]) -> Result<Vec<(String, ObjectNode)>, CompileError> {
+    let mut routines = Vec::new();
+    let mut names = std::collections::HashSet::new();
+
+    for child in children {
+        if child.name != "Routine" {
+            continue;
+        }
+
+        let name = string_property(child, "name", "Routine")?;
+
+        if name.is_empty() {
+            return Err(CompileError::new("Routine.name must not be empty")
+                .at(child.name_span_or_whole(), child.span));
+        }
+
+        if child.properties.get("locals").is_some() {
+            return Err(CompileError::new(
+                "Routine has no locals of its own; it reads and writes the caller's",
+            )
+            .at(child.name_span_or_whole(), child.span));
+        }
+
+        if !names.insert(name.to_owned()) {
+            return Err(
+                CompileError::new(format!("duplicate Routine name `{name}`"))
+                    .at(child.name_span_or_whole(), child.span),
+            );
+        }
+
+        routines.push((name.to_owned(), child.clone()));
+    }
+
+    validate_routine_cycles(&routines)?;
+
+    Ok(routines)
+}
+
+/// Find a recursive `InvokeRoutine` before any of them runs.
+///
+/// The compiler expands routines at the call site, so a cycle would unroll
+/// forever. Checking the call graph once at collection time also catches a
+/// cycle in a routine nobody invokes yet.
+fn validate_routine_cycles(routines: &[(String, ObjectNode)]) -> Result<(), CompileError> {
+    use std::collections::HashMap;
+
+    let mut graph: HashMap<String, Vec<(String, ParserSpan)>> = HashMap::new();
+
+    for (name, body) in routines {
+        let mut calls = Vec::new();
+        collect_routine_calls(&body.children, &mut calls);
+        graph.insert(name.clone(), calls);
+    }
+
+    let mut state: HashMap<String, u8> = HashMap::new();
+
+    for (name, _) in routines {
+        visit_routine(name, &graph, &mut state, &mut Vec::new())?;
+    }
+
+    Ok(())
+}
+
+fn collect_routine_calls(children: &[ObjectNode], calls: &mut Vec<(String, ParserSpan)>) {
+    for child in children {
+        if child.name == "InvokeRoutine" {
+            if let Some(PropertyValue {
+                kind: PropertyValueKind::Literal(LiteralKind::String(name)),
+                span,
+            }) = child.properties.get("name")
+            {
+                calls.push((name.clone(), *span));
+            }
+        }
+
+        collect_routine_calls(&child.children, calls);
+
+        for key in ["otherwise", "alt"] {
+            if let Some(PropertyValue {
+                kind: PropertyValueKind::List(items),
+                ..
+            }) = child.properties.get(key)
+            {
+                for item in items {
+                    if let PropertyValueKind::Object(object) = &item.kind {
+                        collect_routine_calls(std::slice::from_ref(object), calls);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn visit_routine(
+    name: &str,
+    graph: &std::collections::HashMap<String, Vec<(String, ParserSpan)>>,
+    state: &mut std::collections::HashMap<String, u8>,
+    stack: &mut Vec<String>,
+) -> Result<(), CompileError> {
+    match state.get(name).copied().unwrap_or(0) {
+        2 => return Ok(()),
+        1 => {
+            return Err(CompileError::new(format!(
+                "Routine `{name}` calls itself (directly or indirectly)"
+            )));
+        }
+        _ => {}
+    }
+
+    state.insert(name.to_owned(), 1);
+    stack.push(name.to_owned());
+
+    if let Some(edges) = graph.get(name) {
+        for (target, span) in edges {
+            if state.get(target).copied() == Some(1) {
+                return Err(CompileError::new(format!(
+                    "Routine `{target}` calls itself (directly or indirectly)"
+                ))
+                .at(*span, *span));
+            }
+
+            visit_routine(target, graph, state, stack)?;
+        }
+    }
+
+    stack.pop();
+    state.insert(name.to_owned(), 2);
+
+    Ok(())
+}
+
+fn string_property<'a>(
+    object: &'a ObjectNode,
+    key: &str,
+    owner: &str,
+) -> Result<&'a str, CompileError> {
+    let Some(value) = object.properties.get(key) else {
+        return Err(CompileError::new(format!("{owner}.{key} is required"))
+            .at(object.name_span_or_whole(), object.span));
+    };
+
+    match &value.kind {
+        PropertyValueKind::Literal(LiteralKind::String(value)) => Ok(value.as_str()),
+        _ => Err(
+            CompileError::new(format!("{owner}.{key} must be a string literal"))
+                .at(value.span, value.span),
+        ),
+    }
 }
 
 fn program_name(program: &ObjectNode) -> Result<Option<&str>, CompileError> {
@@ -97,6 +437,19 @@ fn program_name(program: &ObjectNode) -> Result<Option<&str>, CompileError> {
         _ => Err(CompileError::new("Program.name must be a string literal")
             .at(value.span, program.name_span_or_whole())),
     }
+}
+
+struct CompilerState {
+    next_slot: usize,
+    path: Vec<String>,
+    pending_jumps: Vec<(usize, u32)>,
+    labels: Vec<(u32, usize)>,
+    next_label: u32,
+    span: ParserSpan,
+    locals_slot: usize,
+    it_slot: Option<usize>,
+    routines: Vec<(String, ObjectNode)>,
+    routine_stack: Vec<String>,
 }
 
 struct Compiler<'r> {
@@ -119,18 +472,48 @@ struct Compiler<'r> {
     /// Placed labels.
     labels: Vec<(u32, usize)>,
     next_label: u32,
+    /// The span the next instruction is compiled from. Updated at every AST
+    /// boundary, so `emit` never has to guess.
+    span: ParserSpan,
+    /// The source id spans carry.
+    file: u32,
+    /// The slot holding the current object's `locals` object.
+    ///
+    /// `0` for a `Program` (its locals are the only object), the built object
+    /// slot for a `Function`/`Action` (their arguments come in as slots).
+    locals_slot: usize,
+    /// The slot holding `it` while a loop body is compiled.
+    it_slot: Option<usize>,
+    /// Top-level functions by dotted name.
+    functions: Vec<FunctionDef>,
+    /// Top-level actions by string name.
+    actions: Vec<ActionDef>,
+    /// `Routine` declarations visible in the current container.
+    routines: Vec<(String, ObjectNode)>,
+    /// Guards `InvokeRoutine` against indirect recursion.
+    routine_stack: Vec<String>,
 }
 
 impl<'r> Compiler<'r> {
-    fn new(name: Option<&str>, registry: &'r FunctionRegistry) -> Self {
+    fn new(
+        name: Option<&str>,
+        registry: &'r FunctionRegistry,
+        source_name: &str,
+        line_starts: Vec<usize>,
+        functions: Vec<FunctionDef>,
+        actions: Vec<ActionDef>,
+    ) -> Self {
         let mut path = vec!["Program".to_owned()];
 
         if let Some(name) = name {
             path.push(name.to_owned());
         }
 
+        let mut unit = Unit::new();
+        let file = unit.add_source(source_name, line_starts);
+
         Self {
-            unit: Unit::new(),
+            unit,
             registry,
             next_slot: 1,
             name: name.unwrap_or("main").to_owned(),
@@ -138,6 +521,14 @@ impl<'r> Compiler<'r> {
             pending_jumps: Vec::new(),
             labels: Vec::new(),
             next_label: 0,
+            span: ParserSpan::empty(),
+            file,
+            locals_slot: LOCALS_SLOT,
+            it_slot: None,
+            functions,
+            actions,
+            routines: Vec::new(),
+            routine_stack: Vec::new(),
         }
     }
 
@@ -150,12 +541,43 @@ impl<'r> Compiler<'r> {
     }
 
     fn compile_program(mut self, program: &ObjectNode) -> Result<Unit, CompileError> {
+        // Functions and actions are compiled first, into the same unit: a call
+        // is a hash, and the callee's offset does not depend on where the
+        // program body starts. A `Jump` at offset 0 is not needed because the
+        // program's entry offset is recorded explicitly below.
+        for index in 0..self.functions.len() {
+            let function = self.functions[index].clone();
+            self.compile_function(&function)?;
+        }
+
+        for index in 0..self.actions.len() {
+            let action = self.actions[index].clone();
+            self.compile_action(&action)?;
+        }
+
+        self.next_slot = 1;
+        self.locals_slot = LOCALS_SLOT;
+        self.it_slot = None;
+        self.routines = extract_routines(&program.children)?;
+        self.routine_stack.clear();
+        self.pending_jumps.clear();
+        self.labels.clear();
+        self.path = vec!["Program".to_owned()];
+
+        if let Some(name) = &program.properties.get("name") {
+            if let PropertyValueKind::Literal(LiteralKind::String(name)) = &name.kind {
+                self.path.push(name.clone());
+            }
+        }
+
+        self.span = program.span;
+        let offset = self.unit.instructions_len();
         let hash = Hash::type_hash([self.name.as_str()]);
 
         self.unit.insert_function(
             hash,
             UnitFn::Offset {
-                offset: 0,
+                offset,
                 call: Call::Immediate,
                 args: 0,
                 captures: None,
@@ -172,17 +594,21 @@ impl<'r> Compiler<'r> {
         match program.properties.get("locals") {
             Some(value) => match &value.kind {
                 PropertyValueKind::Object(locals) => {
-                    self.compile_object(&locals.properties, LOCALS_SLOT)?;
+                    self.compile_object(&locals.properties, locals.span, &[], LOCALS_SLOT)?;
                 }
                 _ => {
                     return Err(CompileError::new("Program.locals must be an object")
                         .at(value.span, value.span))
                 }
             },
-            None => self.compile_object(&Properties::new(), LOCALS_SLOT)?,
+            None => self.compile_object(&Properties::new(), program.span, &[], LOCALS_SLOT)?,
         }
 
         for child in &program.children {
+            if child.name == "Routine" {
+                continue;
+            }
+
             self.compile_command(child)?;
         }
 
@@ -197,12 +623,196 @@ impl<'r> Compiler<'r> {
         Ok(self.unit)
     }
 
-    fn compile_command(&mut self, node: &ObjectNode) -> Result<(), CompileError> {
-        let name = node.name.clone();
-        self.with_path(name, |compiler| compiler.compile_command_inner(node))
+    fn compile_function(&mut self, function: &FunctionDef) -> Result<(), CompileError> {
+        let saved = self.save_state();
+
+        self.path = vec!["Function".to_owned(), function.name.clone()];
+        self.span = function.span;
+        self.next_slot = function.keys.len();
+        self.locals_slot = self.alloc();
+        self.it_slot = None;
+        self.routines.clear();
+        self.routine_stack.clear();
+        self.pending_jumps.clear();
+        self.labels.clear();
+
+        let offset = self.unit.instructions_len();
+        let hash = Hash::type_hash(function.path.as_slice());
+
+        self.unit.insert_function(
+            hash,
+            UnitFn::Offset {
+                offset,
+                call: Call::Immediate,
+                args: function.keys.len(),
+                captures: None,
+            },
+        );
+        self.unit.set_name(hash, function.name.clone());
+
+        let prologue = self.emit(Kind::Allocate { size: 0 });
+
+        // Arguments arrive in slots 0..N; `locals` is the object built from
+        // them, so an expression reads `locals.first` exactly as in a Program.
+        let keys = self.unit.insert_object_keys(function.keys.clone());
+        self.emit(Kind::Object {
+            addr: Address::ZERO,
+            slot: keys,
+            out: Output::keep(Address::new(self.locals_slot)),
+        });
+
+        let result = self.alloc();
+        self.compile_property(&function.result, result)?;
+        self.emit(Kind::Return {
+            addr: Address::new(result),
+        });
+
+        let size = self.next_slot;
+        self.unit
+            .replace_instruction(prologue, Inst::new(Kind::Allocate { size }));
+
+        self.patch_jumps();
+        self.restore_state(saved);
+
+        Ok(())
     }
 
-    fn compile_command_inner(&mut self, node: &ObjectNode) -> Result<(), CompileError> {
+    fn compile_action(&mut self, action: &ActionDef) -> Result<(), CompileError> {
+        let saved = self.save_state();
+
+        self.path = vec!["Action".to_owned(), action.name.clone()];
+        self.span = action.span;
+        self.next_slot = action.keys.len();
+        self.locals_slot = self.alloc();
+        self.it_slot = None;
+        self.routines = extract_routines(&action.children)?;
+        self.routine_stack.clear();
+        self.pending_jumps.clear();
+        self.labels.clear();
+
+        let offset = self.unit.instructions_len();
+        let hash = Hash::type_hash([action.name.as_str()]);
+
+        self.unit.insert_function(
+            hash,
+            UnitFn::Offset {
+                offset,
+                call: Call::Immediate,
+                args: action.keys.len(),
+                captures: None,
+            },
+        );
+        self.unit.set_name(hash, action.name.clone());
+
+        let prologue = self.emit(Kind::Allocate { size: 0 });
+
+        let keys = self.unit.insert_object_keys(action.keys.clone());
+        self.emit(Kind::Object {
+            addr: Address::ZERO,
+            slot: keys,
+            out: Output::keep(Address::new(self.locals_slot)),
+        });
+
+        let last = self.compile_commands(
+            &action
+                .children
+                .iter()
+                .filter(|child| child.name != "Routine")
+                .cloned()
+                .collect::<Vec<_>>(),
+        )?;
+
+        match last {
+            Some(last) => self.emit(Kind::Return {
+                addr: Address::new(last),
+            }),
+            None => self.emit(Kind::ReturnUnit),
+        };
+
+        let size = self.next_slot;
+        self.unit
+            .replace_instruction(prologue, Inst::new(Kind::Allocate { size }));
+
+        self.patch_jumps();
+        self.restore_state(saved);
+
+        Ok(())
+    }
+
+    fn save_state(&mut self) -> CompilerState {
+        CompilerState {
+            next_slot: self.next_slot,
+            path: std::mem::take(&mut self.path),
+            pending_jumps: std::mem::take(&mut self.pending_jumps),
+            labels: std::mem::take(&mut self.labels),
+            next_label: self.next_label,
+            span: self.span,
+            locals_slot: self.locals_slot,
+            it_slot: self.it_slot,
+            routines: std::mem::take(&mut self.routines),
+            routine_stack: std::mem::take(&mut self.routine_stack),
+        }
+    }
+
+    fn restore_state(&mut self, state: CompilerState) {
+        self.next_slot = state.next_slot;
+        self.path = state.path;
+        self.pending_jumps = state.pending_jumps;
+        self.labels = state.labels;
+        self.next_label = state.next_label;
+        self.span = state.span;
+        self.locals_slot = state.locals_slot;
+        self.it_slot = state.it_slot;
+        self.routines = state.routines;
+        self.routine_stack = state.routine_stack;
+    }
+
+    fn compile_commands(&mut self, nodes: &[ObjectNode]) -> Result<Option<usize>, CompileError> {
+        let mut last = None;
+
+        for node in nodes {
+            last = self.compile_command(node)?;
+        }
+
+        Ok(last)
+    }
+
+    fn compile_command(&mut self, node: &ObjectNode) -> Result<Option<usize>, CompileError> {
+        let name = node.name.clone();
+        self.with_span(node.span, |compiler| {
+            compiler.with_path(name, |compiler| compiler.compile_command_inner(node))
+        })
+    }
+
+    fn compile_command_inner(&mut self, node: &ObjectNode) -> Result<Option<usize>, CompileError> {
+        match node.name.as_str() {
+            "Branch" => return self.compile_branch(node),
+            "Each" => return self.compile_each(node),
+            "InvokeFunction" => return self.compile_invoke_function(node),
+            "InvokeAction" => return self.compile_invoke_action(node),
+            "InvokeRoutine" => return self.compile_invoke_routine(node),
+            "Match" => {
+                return Err(CompileError::new(
+                    "Match selects a value; use `?:` or Branch in a command position",
+                )
+                .at(node.name_span_or_whole(), node.span))
+            }
+            "Routine" => {
+                return Err(CompileError::new(
+                    "Routine must be declared directly inside Program/Action/Page, not in a command list",
+                )
+                .at(node.name_span_or_whole(), node.span))
+            }
+            "Function" | "Action" | "Program" => {
+                return Err(CompileError::new(format!(
+                    "`{}` is a top-level declaration, not a command",
+                    node.name
+                ))
+                .at(node.name_span_or_whole(), node.span))
+            }
+            _ => {}
+        }
+
         // A tombstone for a construct which was removed: a file written before
         // that deserves a pointed message rather than the generic one below.
         // It can go once no such file is expected to exist.
@@ -213,9 +823,9 @@ impl<'r> Compiler<'r> {
             .at(node.name_span_or_whole(), node.span));
         }
 
-        // A command is one call with one argument object. Its children used to
-        // be skipped in silence, which is how a nested command block vanished;
-        // until nested execution exists (events, `Action` steps) say so instead.
+        // A generic command is one call with one argument object. Its children
+        // used to be skipped in silence; containers (`Branch`, `Each`) are
+        // handled above, so anything left with a child is a mistake.
         if let Some(child) = node.children.first() {
             return Err(CompileError::new(format!(
                 "`{}` is a command and cannot contain `{}` here; commands run in document order as siblings",
@@ -224,10 +834,24 @@ impl<'r> Compiler<'r> {
             .at(child.name_span_or_whole(), child.span));
         }
 
+        let when = self.compile_condition(node)?;
+        let skip = when.map(|condition| {
+            let label = self.fresh_label();
+            self.jump_if_not_to(condition, label);
+            label
+        });
+
+        let into = self.compile_into_name(node)?;
+
         // A command receives exactly one argument: the object built from its
-        // properties. The runtime validates and interprets that object.
+        // properties. `when` and `into` are language-level and stripped here.
         let args_slot = self.alloc();
-        self.compile_object(&node.properties, args_slot)?;
+        self.compile_object(
+            &node.properties,
+            node.span,
+            COMMAND_RESERVED_KEYS,
+            args_slot,
+        )?;
 
         let result = self.alloc();
         self.resolve(&node.name, node.name_span_or_whole())?;
@@ -251,49 +875,492 @@ impl<'r> Compiler<'r> {
             out: Output::keep(Address::new(result)),
         });
 
-        if let Some(value) = node.properties.get("into") {
-            let PropertyValueKind::Literal(LiteralKind::String(into)) = &value.kind else {
-                return Err(CompileError::new(format!(
-                    "{}.into must be a string literal",
-                    node.name
-                ))
-                .at(value.span, value.span));
-            };
+        if let Some(name) = &into {
+            self.emit_into(name, result)?;
+        }
 
-            if !is_identifier(into) {
-                return Err(CompileError::new(format!(
-                    "{}.into must be a single identifier, found `{into}`",
-                    node.name
-                ))
-                .at(value.span, value.span));
+        if let Some(skip) = skip {
+            let end = self.fresh_label();
+            self.jump_to(end);
+            self.place_label(skip);
+
+            if let Some(name) = &into {
+                let null = self.emit_null();
+                self.emit_into(name, null)?;
             }
 
-            let key = self.alloc();
-            let slot = self.unit.insert_string(into);
+            self.place_label(end);
+        }
 
+        Ok(Some(result))
+    }
+
+    fn compile_condition(&mut self, node: &ObjectNode) -> Result<Option<usize>, CompileError> {
+        let Some(value) = node.properties.get("when") else {
+            return Ok(None);
+        };
+
+        let slot = self.alloc();
+        self.compile_property(value, slot)?;
+        Ok(Some(slot))
+    }
+
+    fn compile_into_name(&self, node: &ObjectNode) -> Result<Option<String>, CompileError> {
+        let Some(value) = node.properties.get("into") else {
+            return Ok(None);
+        };
+
+        let PropertyValueKind::Literal(LiteralKind::String(name)) = &value.kind else {
+            return Err(
+                CompileError::new(format!("{}.into must be a string literal", node.name))
+                    .at(value.span, value.span),
+            );
+        };
+
+        if !is_identifier(name) {
+            return Err(CompileError::new(format!(
+                "{}.into must be a single identifier, found `{name}`",
+                node.name
+            ))
+            .at(value.span, value.span));
+        }
+
+        Ok(Some(name.clone()))
+    }
+
+    fn emit_into(&mut self, name: &str, value: usize) -> Result<(), CompileError> {
+        let key = self.alloc();
+        let slot = self.unit.insert_string(name);
+
+        self.emit(Kind::String {
+            slot,
+            out: Output::keep(Address::new(key)),
+        });
+
+        self.emit(Kind::IndexSet {
+            target: Address::new(self.locals_slot),
+            index: Address::new(key),
+            value: Address::new(value),
+        });
+
+        Ok(())
+    }
+
+    fn emit_null(&mut self) -> usize {
+        let slot = self.alloc();
+
+        self.emit(Kind::Store {
+            value: InstValue::Null,
+            out: Output::keep(Address::new(slot)),
+        });
+
+        slot
+    }
+
+    fn compile_branch(&mut self, node: &ObjectNode) -> Result<Option<usize>, CompileError> {
+        if node.properties.get("into").is_some() {
+            return Err(
+                CompileError::new("Branch does not produce a value; bind a leaf command")
+                    .at(node.name_span_or_whole(), node.span),
+            );
+        }
+
+        let Some(condition) = node.properties.get("when") else {
+            return Err(CompileError::new("Branch.when is required")
+                .at(node.name_span_or_whole(), node.span));
+        };
+
+        let Some(otherwise) = node.properties.get("otherwise") else {
+            return Err(CompileError::new(
+                "Branch.otherwise is required; a condition is not guaranteed to be pure",
+            )
+            .at(node.name_span_or_whole(), node.span));
+        };
+
+        let condition_slot = self.alloc();
+        self.compile_property(condition, condition_slot)?;
+
+        let otherwise_label = self.fresh_label();
+        let end = self.fresh_label();
+
+        self.jump_if_not_to(condition_slot, otherwise_label);
+        self.compile_commands(&node.children)?;
+        self.jump_to(end);
+
+        self.place_label(otherwise_label);
+        self.compile_command_list(otherwise, "Branch.otherwise")?;
+        self.place_label(end);
+
+        Ok(None)
+    }
+
+    fn compile_each(&mut self, node: &ObjectNode) -> Result<Option<usize>, CompileError> {
+        if node.properties.get("into").is_some() {
+            return Err(CompileError::new("Each does not produce a value")
+                .at(node.name_span_or_whole(), node.span));
+        }
+
+        let Some(over) = node.properties.get("over") else {
+            return Err(
+                CompileError::new("Each.over is required").at(node.name_span_or_whole(), node.span)
+            );
+        };
+
+        let index = match node.properties.get("index") {
+            None => None,
+            Some(value) => {
+                let PropertyValueKind::Literal(LiteralKind::String(name)) = &value.kind else {
+                    return Err(CompileError::new("Each.index must be a string literal")
+                        .at(value.span, value.span));
+                };
+
+                if !is_identifier(name) {
+                    return Err(CompileError::new(format!(
+                        "Each.index must be a single identifier, found `{name}`"
+                    ))
+                    .at(value.span, value.span));
+                }
+
+                Some(name.clone())
+            }
+        };
+
+        let when = self.compile_condition(node)?;
+        let end = self.fresh_label();
+
+        if let Some(condition) = when {
+            self.jump_if_not_to(condition, end);
+        }
+
+        let source = self.alloc();
+        self.compile_property(over, source)?;
+
+        let iter = self.alloc();
+        self.emit(Kind::IterNew {
+            source: Address::new(source),
+            out: Output::keep(Address::new(iter)),
+        });
+
+        let it_slot = self.alloc();
+        let index_slot = index.as_ref().map(|_| {
+            let slot = self.alloc();
+            self.store_int(0, slot);
+            slot
+        });
+        let index_key = index.as_ref().map(|name| {
+            let key = self.alloc();
+            let string = self.unit.insert_string(name);
             self.emit(Kind::String {
-                slot,
+                slot: string,
                 out: Output::keep(Address::new(key)),
+            });
+            key
+        });
+
+        // The first body iteration sees `index` as 0, not `null`.
+        if let (Some(index_slot), Some(index_key)) = (index_slot, index_key) {
+            self.emit(Kind::IndexSet {
+                target: Address::new(self.locals_slot),
+                index: Address::new(index_key),
+                value: Address::new(index_slot),
+            });
+        }
+
+        let body = self.fresh_label();
+        let empty = self.fresh_label();
+        let done = self.fresh_label();
+
+        // The first `IterNext` decides whether the body runs at all. If it
+        // exhausts immediately, `alt` is the path; otherwise the body runs and
+        // its own `IterNext` either loops or finishes at `done`.
+        let first = self.emit(Kind::IterNext {
+            addr: Address::new(iter),
+            jump: usize::MAX,
+            out: Output::keep(Address::new(it_slot)),
+        });
+        self.pending_jumps.push((first, empty));
+
+        self.place_label(body);
+
+        let saved_it = self.it_slot;
+        self.it_slot = Some(it_slot);
+
+        self.compile_commands(&node.children)?;
+
+        self.it_slot = saved_it;
+
+        if let (Some(index_slot), Some(index_key)) = (index_slot, index_key) {
+            let one = self.alloc();
+            self.store_int(1, one);
+
+            let next = self.alloc();
+            self.arith(
+                InstArithmeticOp::Add,
+                index_slot,
+                one,
+                Output::keep(Address::new(next)),
+            );
+
+            self.emit(Kind::Copy {
+                addr: Address::new(next),
+                out: Output::keep(Address::new(index_slot)),
             });
 
             self.emit(Kind::IndexSet {
-                target: Address::new(LOCALS_SLOT),
-                index: Address::new(key),
-                value: Address::new(result),
+                target: Address::new(self.locals_slot),
+                index: Address::new(index_key),
+                value: Address::new(index_slot),
             });
+        }
+
+        let next = self.emit(Kind::IterNext {
+            addr: Address::new(iter),
+            jump: usize::MAX,
+            out: Output::keep(Address::new(it_slot)),
+        });
+        self.pending_jumps.push((next, done));
+        self.jump_to(body);
+
+        self.place_label(empty);
+
+        if let Some(alt) = node.properties.get("alt") {
+            self.compile_command_list(alt, "Each.alt")?;
+        }
+
+        self.place_label(done);
+        self.place_label(end);
+
+        Ok(None)
+    }
+
+    fn compile_invoke_function(
+        &mut self,
+        node: &ObjectNode,
+    ) -> Result<Option<usize>, CompileError> {
+        let into = self.compile_into_name(node)?.ok_or_else(|| {
+            CompileError::new("InvokeFunction.into is required")
+                .at(node.name_span_or_whole(), node.span)
+        })?;
+
+        let name = string_property(node, "name", "InvokeFunction")?;
+        let function = self
+            .functions
+            .iter()
+            .find(|function| function.name == name)
+            .cloned()
+            .ok_or_else(|| {
+                CompileError::new(format!("no Function named `{name}`"))
+                    .at(node.name_span_or_whole(), node.span)
+            })?;
+
+        let when = self.compile_condition(node)?;
+        let skip = when.map(|condition| {
+            let label = self.fresh_label();
+            self.jump_if_not_to(condition, label);
+            label
+        });
+
+        let first = self.alloc_n(function.keys.len());
+        self.compile_named_arguments(node, &function.keys, &function.defaults, first)?;
+
+        let result = self.alloc();
+        let hash = Hash::type_hash(function.path.as_slice());
+
+        self.emit(Kind::Call {
+            hash,
+            addr: Address::new(first),
+            args: function.keys.len(),
+            out: Output::keep(Address::new(result)),
+        });
+        self.emit(Kind::Await {
+            addr: Address::new(result),
+            out: Output::keep(Address::new(result)),
+        });
+
+        self.emit_into(&into, result)?;
+
+        if let Some(skip) = skip {
+            let end = self.fresh_label();
+            self.jump_to(end);
+            self.place_label(skip);
+            let null = self.emit_null();
+            self.emit_into(&into, null)?;
+            self.place_label(end);
+        }
+
+        Ok(Some(result))
+    }
+
+    fn compile_invoke_action(&mut self, node: &ObjectNode) -> Result<Option<usize>, CompileError> {
+        let name = string_property(node, "name", "InvokeAction")?;
+        let action = self
+            .actions
+            .iter()
+            .find(|action| action.name == name)
+            .cloned()
+            .ok_or_else(|| {
+                CompileError::new(format!("no Action named `{name}`"))
+                    .at(node.name_span_or_whole(), node.span)
+            })?;
+
+        let into = self.compile_into_name(node)?;
+        let when = self.compile_condition(node)?;
+        let skip = when.map(|condition| {
+            let label = self.fresh_label();
+            self.jump_if_not_to(condition, label);
+            label
+        });
+
+        let first = self.alloc_n(action.keys.len());
+        self.compile_named_arguments(node, &action.keys, &action.defaults, first)?;
+
+        let result = self.alloc();
+        let hash = Hash::type_hash([action.name.as_str()]);
+
+        self.emit(Kind::Call {
+            hash,
+            addr: Address::new(first),
+            args: action.keys.len(),
+            out: Output::keep(Address::new(result)),
+        });
+        self.emit(Kind::Await {
+            addr: Address::new(result),
+            out: Output::keep(Address::new(result)),
+        });
+
+        if let Some(name) = &into {
+            self.emit_into(name, result)?;
+        }
+
+        if let Some(skip) = skip {
+            let end = self.fresh_label();
+            self.jump_to(end);
+            self.place_label(skip);
+            if let Some(name) = &into {
+                let null = self.emit_null();
+                self.emit_into(name, null)?;
+            }
+            self.place_label(end);
+        }
+
+        Ok(Some(result))
+    }
+
+    fn compile_invoke_routine(&mut self, node: &ObjectNode) -> Result<Option<usize>, CompileError> {
+        if node.properties.get("into").is_some() {
+            return Err(CompileError::new("InvokeRoutine does not produce a value")
+                .at(node.name_span_or_whole(), node.span));
+        }
+
+        let name = string_property(node, "name", "InvokeRoutine")?;
+        let body = self
+            .routines
+            .iter()
+            .find(|(routine, _)| routine == name)
+            .map(|(_, body)| body.children.clone())
+            .ok_or_else(|| {
+                CompileError::new(format!("no Routine named `{name}` in this object"))
+                    .at(node.name_span_or_whole(), node.span)
+            })?;
+
+        if self.routine_stack.iter().any(|routine| routine == name) {
+            return Err(CompileError::new(format!(
+                "Routine `{name}` calls itself (directly or indirectly)"
+            ))
+            .at(node.name_span_or_whole(), node.span));
+        }
+
+        let when = self.compile_condition(node)?;
+        let end = self.fresh_label();
+
+        if let Some(condition) = when {
+            self.jump_if_not_to(condition, end);
+        }
+
+        self.routine_stack.push(name.to_owned());
+        let result = self.compile_commands(&body);
+        self.routine_stack.pop();
+        result?;
+
+        self.place_label(end);
+
+        Ok(None)
+    }
+
+    fn compile_command_list(
+        &mut self,
+        value: &PropertyValue,
+        _what: &str,
+    ) -> Result<(), CompileError> {
+        let PropertyValueKind::List(items) = &value.kind else {
+            return Err(CompileError::new("expected a list of commands").at(value.span, value.span));
+        };
+
+        for item in items {
+            let PropertyValueKind::Object(command) = &item.kind else {
+                return Err(CompileError::new("expected a command object in the list")
+                    .at(item.span, item.span));
+            };
+
+            self.compile_command(command)?;
         }
 
         Ok(())
     }
 
-    /// Compile an object literal into `out`.
-    ///
-    /// Keys are sorted so that the bytecode is reproducible, and interned as one
-    /// key set so that `Kind::Object` needs no per-field string. The source's
-    /// own order is not reproducible across two files which differ only in it,
-    /// and the runtime looks keys up by name anyway.
-    fn compile_object(&mut self, properties: &Properties, out: usize) -> Result<(), CompileError> {
-        let mut entries = properties.iter().collect::<Vec<_>>();
+    fn compile_named_arguments(
+        &mut self,
+        node: &ObjectNode,
+        keys: &[String],
+        defaults: &[PropertyValue],
+        first: usize,
+    ) -> Result<(), CompileError> {
+        let args = match node.properties.get("args") {
+            None => None,
+            Some(value) => match &value.kind {
+                PropertyValueKind::Object(object) => Some(&object.properties),
+                _ => {
+                    return Err(
+                        CompileError::new(format!("{}.args must be an object", node.name))
+                            .at(value.span, value.span),
+                    )
+                }
+            },
+        };
+
+        if let Some(args) = args {
+            for key in args.keys() {
+                if !keys.iter().any(|candidate| candidate == key) {
+                    return Err(CompileError::new(format!(
+                        "{} has no parameter named `{key}`",
+                        node.name
+                    ))
+                    .at(node.span, node.span));
+                }
+            }
+        }
+
+        for (index, key) in keys.iter().enumerate() {
+            let value = args
+                .and_then(|args| args.get(key))
+                .unwrap_or(&defaults[index]);
+
+            self.compile_property(value, first + index)?;
+        }
+
+        Ok(())
+    }
+    fn compile_object(
+        &mut self,
+        properties: &Properties,
+        span: ParserSpan,
+        skip: &[&str],
+        out: usize,
+    ) -> Result<(), CompileError> {
+        let mut entries = properties
+            .iter()
+            .filter(|property| !skip.contains(&property.key.as_str()))
+            .collect::<Vec<_>>();
         entries.sort_by(|a, b| a.key.cmp(&b.key));
 
         let first = self.alloc_n(entries.len());
@@ -313,11 +1380,14 @@ impl<'r> Compiler<'r> {
 
         let slot = self.unit.insert_object_keys(keys);
 
-        self.emit(Kind::Object {
-            addr: Address::new(first),
-            slot,
-            out: Output::keep(Address::new(out)),
-        });
+        self.emit_at(
+            span,
+            Kind::Object {
+                addr: Address::new(first),
+                slot,
+                out: Output::keep(Address::new(out)),
+            },
+        );
 
         Ok(())
     }
@@ -327,13 +1397,27 @@ impl<'r> Compiler<'r> {
         value: &PropertyValue,
         out_slot: usize,
     ) -> Result<(), CompileError> {
+        self.with_span(value.span, |compiler| {
+            compiler.compile_property_inner(value, out_slot)
+        })
+    }
+
+    fn compile_property_inner(
+        &mut self,
+        value: &PropertyValue,
+        out_slot: usize,
+    ) -> Result<(), CompileError> {
         match &value.kind {
             PropertyValueKind::Literal(literal) => {
                 self.load_literal(literal, out_slot);
                 Ok(())
             }
-            PropertyValueKind::List(items) => self.compile_list(items, out_slot),
+            PropertyValueKind::List(items) => self.compile_list(items, value.span, out_slot),
             PropertyValueKind::Object(object) => {
+                if object.name == "Match" {
+                    return self.compile_match(object, out_slot);
+                }
+
                 // A value is built from properties only, so children here are
                 // not data the compiler can produce — they used to be dropped,
                 // which made a nested block disappear without a word.
@@ -345,15 +1429,79 @@ impl<'r> Compiler<'r> {
                     .at(child.name_span_or_whole(), child.span));
                 }
 
-                self.compile_object(&object.properties, out_slot)
+                self.compile_object(&object.properties, object.span, &[], out_slot)
             }
             PropertyValueKind::Expression(expr) => self.compile_expr(expr, out_slot),
         }
     }
 
+    fn compile_match(&mut self, object: &ObjectNode, out_slot: usize) -> Result<(), CompileError> {
+        let Some(value) = object.properties.get("value") else {
+            return Err(CompileError::new("Match.value is required")
+                .at(object.name_span_or_whole(), object.span));
+        };
+
+        let selector = self.alloc();
+        self.compile_property(value, selector)?;
+
+        let end = self.fresh_label();
+
+        for child in &object.children {
+            if child.name != "CaseValue" {
+                return Err(CompileError::new(format!(
+                    "Match only contains CaseValue, found `{}`",
+                    child.name
+                ))
+                .at(child.name_span_or_whole(), child.span));
+            }
+
+            let Some(case) = child.properties.get("case") else {
+                return Err(CompileError::new("CaseValue.case is required")
+                    .at(child.name_span_or_whole(), child.span));
+            };
+            let Some(result) = child.properties.get("value") else {
+                return Err(CompileError::new("CaseValue.value is required")
+                    .at(child.name_span_or_whole(), child.span));
+            };
+
+            let case_slot = self.alloc();
+            self.compile_property(case, case_slot)?;
+
+            let equal = self.alloc();
+            self.op(
+                InstOp::Eq,
+                selector,
+                case_slot,
+                Output::keep(Address::new(equal)),
+            );
+
+            let next = self.fresh_label();
+            self.jump_if_not_to(equal, next);
+
+            self.compile_property(result, out_slot)?;
+            self.jump_to(end);
+            self.place_label(next);
+        }
+
+        match object.properties.get("default") {
+            Some(default) => self.compile_property(default, out_slot)?,
+            None => {
+                let null = self.emit_null();
+                self.emit(Kind::Copy {
+                    addr: Address::new(null),
+                    out: Output::keep(Address::new(out_slot)),
+                });
+            }
+        }
+
+        self.place_label(end);
+        Ok(())
+    }
+
     fn compile_list(
         &mut self,
         items: &[PropertyValue],
+        span: ParserSpan,
         out_slot: usize,
     ) -> Result<(), CompileError> {
         let first = self.alloc_n(items.len());
@@ -362,16 +1510,25 @@ impl<'r> Compiler<'r> {
             self.compile_property(item, first + index)?;
         }
 
-        self.emit(Kind::Vec {
-            addr: Address::new(first),
-            count: items.len(),
-            out: Output::keep(Address::new(out_slot)),
-        });
+        self.emit_at(
+            span,
+            Kind::Vec {
+                addr: Address::new(first),
+                count: items.len(),
+                out: Output::keep(Address::new(out_slot)),
+            },
+        );
 
         Ok(())
     }
 
     fn compile_expr(&mut self, expr: &Expr, out_slot: usize) -> Result<(), CompileError> {
+        self.with_span(expr.span, |compiler| {
+            compiler.compile_expr_inner(expr, out_slot)
+        })
+    }
+
+    fn compile_expr_inner(&mut self, expr: &Expr, out_slot: usize) -> Result<(), CompileError> {
         let out = Output::keep(Address::new(out_slot));
 
         match &expr.kind {
@@ -387,22 +1544,38 @@ impl<'r> Compiler<'r> {
                     self.compile_expr(item, first + index)?;
                 }
 
-                self.emit(Kind::Vec {
-                    addr: Address::new(first),
-                    count: items.len(),
-                    out,
-                });
+                self.emit_at(
+                    expr.span,
+                    Kind::Vec {
+                        addr: Address::new(first),
+                        count: items.len(),
+                        out,
+                    },
+                );
 
                 Ok(())
             }
             ExprKind::Variable(name) => match name.as_str() {
                 "locals" => {
                     self.emit(Kind::Copy {
-                        addr: Address::new(LOCALS_SLOT),
+                        addr: Address::new(self.locals_slot),
                         out,
                     });
                     Ok(())
                 }
+                "it" => match self.it_slot {
+                    Some(slot) => {
+                        self.emit(Kind::Copy {
+                            addr: Address::new(slot),
+                            out,
+                        });
+                        Ok(())
+                    }
+                    None => Err(CompileError::new(
+                        "`it` is only available inside Each/Foreach/Query.filter",
+                    )
+                    .at(expr.span, expr.span)),
+                },
                 other => Err(CompileError::new(format!("unknown variable `{other}`"))
                     .at(expr.span, expr.span)),
             },
@@ -609,11 +1782,9 @@ impl<'r> Compiler<'r> {
                     BinaryOperator::Subtract => self.arith(InstArithmeticOp::Sub, lhs, rhs, out),
                     BinaryOperator::Multiply => self.arith(InstArithmeticOp::Mul, lhs, rhs, out),
                     BinaryOperator::Divide => {
-                        // HOLA's `/` always produces a float, while the VM keeps
-                        // rune's integer division — so the operands are widened
-                        // here (docs/hola/vm-migration.md R4).
-                        let lhs = self.widen_to_float(lhs)?;
-                        let rhs = self.widen_to_float(rhs)?;
+                        // `/` is true division. The VM decides the result
+                        // representation: int/bigint/decimal divide to a
+                        // decimal, float to a float (§9.2–§9.4).
                         self.arith(InstArithmeticOp::Div, lhs, rhs, out);
                     }
                     BinaryOperator::Modulo => {
@@ -688,7 +1859,64 @@ impl<'r> Compiler<'r> {
                     .at(expr.span, expr.span)
                 })?;
 
-                self.resolve(&path.join("."), expr.span)?;
+                let name = path.join(".");
+
+                if let Some(function) = self
+                    .functions
+                    .iter()
+                    .find(|function| function.name == name)
+                    .cloned()
+                {
+                    if args.len() > function.keys.len() {
+                        return Err(CompileError::new(format!(
+                            "`{name}` takes {} argument(s), found {}",
+                            function.keys.len(),
+                            args.len()
+                        ))
+                        .at(expr.span, expr.span));
+                    }
+
+                    let first = self.alloc_n(function.keys.len());
+
+                    self.with_path(name.clone(), |compiler| {
+                        for index in 0..function.keys.len() {
+                            if let Some(argument) = args.get(index) {
+                                compiler.compile_expr(argument, first + index)?;
+                            } else {
+                                compiler
+                                    .compile_property(&function.defaults[index], first + index)?;
+                            }
+                        }
+
+                        let hash = Hash::type_hash(function.path.as_slice());
+                        compiler.unit.set_name(hash, function.name.clone());
+                        compiler.emit(Kind::Call {
+                            hash,
+                            addr: Address::new(first),
+                            args: function.keys.len(),
+                            out,
+                        });
+
+                        Ok::<(), CompileError>(())
+                    })?;
+
+                    return Ok(());
+                }
+
+                self.resolve(&name, expr.span)?;
+
+                // A literal pattern is checked here, where a line and column
+                // exist. A dynamic pattern is checked by the handler and
+                // reports the same stable code (`values.md` §7.5/§7.8).
+                if matches!(path.as_slice(), ["matches"] | ["fn", "matches"]) {
+                    if let Some(argument) = args.get(1) {
+                        if let ExprKind::Literal(LiteralKind::String(pattern)) = &argument.kind {
+                            hola_bytecode::regex::validate(pattern).map_err(|error| {
+                                CompileError::new(error.code()).at(argument.span, argument.span)
+                            })?;
+                        }
+                    }
+                }
 
                 let hash = Hash::type_hash(path.as_slice());
 
@@ -733,6 +1961,30 @@ impl<'r> Compiler<'r> {
             return Ok(());
         }
 
+        // A name the language documents but the host does not install is a
+        // different problem from a typo: say which one it is, and where the
+        // missing half is defined. The registry is the one table both the
+        // compiler and the status document are checked against.
+        if let Some(object) = hola_bytecode::registry::find(name) {
+            match object.status {
+                hola_bytecode::registry::Status::Specified => {
+                    return Err(CompileError::new(format!(
+                        "`{name}` is specified but not implemented yet ({} {})",
+                        object.doc, object.section
+                    ))
+                    .at(span, span));
+                }
+                hola_bytecode::registry::Status::Undecided => {
+                    return Err(CompileError::new(format!(
+                        "`{name}` is named in the design but not defined yet ({} {})",
+                        object.doc, object.section
+                    ))
+                    .at(span, span));
+                }
+                hola_bytecode::registry::Status::Implemented => {}
+            }
+        }
+
         let known = self.registry.iter().collect::<Vec<_>>();
 
         // A message which lists everything is unreadable once a host has a
@@ -769,28 +2021,6 @@ impl<'r> Compiler<'r> {
             b: Address::new(b),
             out,
         });
-    }
-
-    /// `value as float`, materialising the type name as a static string.
-    fn widen_to_float(&mut self, value: usize) -> Result<usize, CompileError> {
-        let name = self.alloc();
-        let slot = self.unit.insert_string("float");
-
-        self.emit(Kind::String {
-            slot,
-            out: Output::keep(Address::new(name)),
-        });
-
-        let out = self.alloc();
-
-        self.emit(Kind::Op {
-            op: InstOp::As,
-            a: Address::new(value),
-            b: Address::new(name),
-            out: Output::keep(Address::new(out)),
-        });
-
-        Ok(out)
     }
 
     // -- labels and forward jumps -----------------------------------------
@@ -850,6 +2080,11 @@ impl<'r> Compiler<'r> {
                 Kind::JumpIf { cond, .. } => Kind::JumpIf { cond, jump: target },
                 Kind::JumpIfNot { cond, .. } => Kind::JumpIfNot { cond, jump: target },
                 Kind::JumpIfNull { cond, .. } => Kind::JumpIfNull { cond, jump: target },
+                Kind::IterNext { addr, out, .. } => Kind::IterNext {
+                    addr,
+                    jump: target,
+                    out,
+                },
                 other => panic!("cannot patch a non-jump instruction: {other:?}"),
             };
 
@@ -862,6 +2097,13 @@ impl<'r> Compiler<'r> {
     fn store_bool(&mut self, value: bool, out_slot: usize) {
         self.emit(Kind::Store {
             value: InstValue::Bool(value),
+            out: Output::keep(Address::new(out_slot)),
+        });
+    }
+
+    fn store_int(&mut self, value: i64, out_slot: usize) {
+        self.emit(Kind::Store {
+            value: InstValue::Signed(value),
             out: Output::keep(Address::new(out_slot)),
         });
     }
@@ -879,12 +2121,34 @@ impl<'r> Compiler<'r> {
         first
     }
 
+    /// Run `f` with the current span set, restoring it afterwards.
+    ///
+    /// Every AST boundary uses this, so an instruction emitted after a nested
+    /// expression still points at the construct it belongs to rather than at
+    /// the last leaf that was compiled.
+    fn with_span<T>(&mut self, span: ParserSpan, f: impl FnOnce(&mut Self) -> T) -> T {
+        let saved = self.span;
+        self.span = span;
+        let result = f(self);
+        self.span = saved;
+        result
+    }
+
     fn emit(&mut self, kind: Kind) -> usize {
+        self.emit_at(self.span, kind)
+    }
+
+    fn emit_at(&mut self, span: ParserSpan, kind: Kind) -> usize {
         let ip = self.unit.instructions_len();
         let location = self.path.join(".");
 
         self.unit.push_instruction(Inst::new(kind));
         self.unit.set_location(ip, location);
+        self.unit.set_span_in(
+            ip,
+            self.file,
+            CoreSpan::new(span.start.0 as usize, span.end.0 as usize),
+        );
         ip
     }
 
@@ -900,6 +2164,34 @@ impl<'r> Compiler<'r> {
                 return;
             }
             LiteralKind::Number(NumberValue::Int(value)) => InstValue::Signed(*value),
+            LiteralKind::Number(NumberValue::BigInt(value)) => {
+                // Canonical text: `0001` and `1` are the same constant, and
+                // display cannot show a leading zero the number does not have.
+                let value = hola_bytecode::value::bigint::BigIntValue::parse(value)
+                    .expect("the tokenizer produced digits")
+                    .to_string();
+                let hash = self.unit.insert_constant(ConstValue::BigInt(value));
+                self.emit(Kind::Constant {
+                    hash,
+                    out: Output::keep(Address::new(out_slot)),
+                });
+                return;
+            }
+            LiteralKind::Number(NumberValue::Decimal(value)) => {
+                // Parsing removes leading zeros but keeps the written scale:
+                // `012.50` is the constant `12.50`.
+                let value = hola_bytecode::value::decimal::DecimalValue::parse(value)
+                    .expect("the tokenizer produced a decimal")
+                    .to_string();
+                let hash = self.unit.insert_constant(ConstValue::Decimal(value));
+                self.emit(Kind::Constant {
+                    hash,
+                    out: Output::keep(Address::new(out_slot)),
+                });
+                return;
+            }
+            // A float value a host or test constructed directly; the language
+            // has no float literal.
             LiteralKind::Number(NumberValue::Float(value)) => InstValue::Float(*value),
             LiteralKind::Bool(value) => InstValue::Bool(*value),
             LiteralKind::Null => InstValue::Null,

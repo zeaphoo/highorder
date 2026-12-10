@@ -1,0 +1,5 @@
+// spec: flow.md §4.6
+// tags: compile flow routine each
+// error: Routine must be declared directly inside Program/Action/Page, not in a command list
+// at: 1:27
+Program { Each { over: [] Routine { name: "save" } } }

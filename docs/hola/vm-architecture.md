@@ -309,13 +309,13 @@ String StringConcat Format
 Arithmetic Bitwise Shift AssignArithmetic AssignBitwise AssignShift
 Op Not Neg
 Try Panic MatchType MatchSequence MatchObject
-IterNext
+IterNew IterNext
 Await Yield YieldUnit
 ```
 
 `*` = HOLA 新增（null 传播 / `??` / `?.`），见 §6。
 
-### 4.1 旧 `OpCode` → 新 `Kind` 映射（95 → 55）
+### 4.1 旧 `OpCode` → 新 `Kind` 映射（95 → 60）
 
 | 旧 | 新 | 备注 |
 |---|---|---|
@@ -364,7 +364,8 @@ Await Yield YieldUnit
 | `As` / `Is` / `IsNot` | `Op{As/Is/IsNot}` | |
 | `Try` | `Try` | 协议 `TRY`（`ControlFlow`） |
 | `Struct` | **删除** | HOLA 无结构体，实例用 `Object` |
-| `IterNext` | `IterNext{addr,jump,out}` | 需 `Option` 值 + `Protocol::NEXT` |
+| `IterNew` | `IterNew{source,out}` | 集合（list/tuple/range）→ `Iter`；`Each` 的生产者 |
+| `IterNext` | `IterNext{addr,jump,out}` | 接受 `Iter`；旧的 `Opt` 形式仍保留 |
 | `Closure` / `Environment` | 同名 | 捕获集真的存进 `Value::Function` |
 | `Format` | `Format{format,args,out}` | `format` = `static_strings` 槽位 |
 | `Await` `Yield` `YieldUnit` | 同名 | 见 `vm-async.md` |

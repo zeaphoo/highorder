@@ -1,0 +1,5 @@
+// spec: design.md §2.1
+// tags: compile into locals
+// error: ConsoleOut.into must be a single identifier, found `a.b`
+// at: 1:40
+Program { ConsoleOut { text: "x" into: "a.b" } }

@@ -20,6 +20,9 @@ jobs:
       # Every crate is formatted now, so the check is the whole workspace.
       - run: cargo fmt --all -- --check
       - run: cargo test --workspace
+      # Every corpus case names the spec section it checks; this is also the
+      # cheap "how many cases per section" report.
+      - run: scripts/spec-coverage.sh
       # The editor's parser is this workspace compiled to WebAssembly; if it
       # stops building for wasm32 the editor stops working, and nothing else in
       # this job would notice.

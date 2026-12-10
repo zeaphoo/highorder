@@ -493,8 +493,32 @@ impl Vm {
                 Err(error) => {
                     let error = error.with_ip(ip);
 
-                    let error = match self.unit.span_at(ip) {
-                        Some(span) => error.with_span(span),
+                    // A unit compiled from source has a source table, so the
+                    // error can say `file:line:column` rather than a byte
+                    // range. A hand-assembled unit in a VM test has no source;
+                    // it keeps the span-only form.
+                    let error = match self.unit.span_at_with_file(ip) {
+                        Some((file, span)) => {
+                            let source = self.unit.source_name(file).map(|name| {
+                                let (line, column) = self
+                                    .unit
+                                    .source_position(file, span)
+                                    .unwrap_or((1, span.start + 1));
+
+                                hola_bytecode::error::SourceLocation {
+                                    file,
+                                    name: name.to_owned(),
+                                    line,
+                                    column,
+                                    span,
+                                }
+                            });
+
+                            match source {
+                                Some(source) => error.with_source(source),
+                                None => error.with_span(span),
+                            }
+                        }
                         None => error,
                     };
 
@@ -649,6 +673,7 @@ impl Vm {
                 index,
                 value,
             } => self.op_index_set(target, index, value),
+            Kind::IterNew { source, out } => self.op_iter_new(source, out),
             Kind::IterNext { addr, jump, out } => self.op_iter_next(addr, jump, out),
             Kind::TupleIndexGetAt { addr, index, out } => {
                 let value = self.stack.at(addr).clone();
@@ -1495,6 +1520,19 @@ impl Vm {
     /// The value is the `Opt` produced by `Protocol::NEXT`: `Some(value)` stores
     /// the element and continues, `None` jumps past the loop. This is rune's
     /// contract; the compiler emits it from `Foreach`-like constructs.
+    fn op_iter_new(&mut self, source: Address, out: Output) -> Result<Option<VmHalt>, VmError> {
+        let value = self.stack.at(source).clone();
+
+        // `Each.over` is a collection, not a string: a string is one value, so
+        // iterating its characters is a different operation (`flow.md` §3.1).
+        if !(value.is_vec() || value.is_tuple() || value.is_range()) {
+            return Err(VmError::new(VmErrorKind::expected("list", &value)));
+        }
+
+        self.store(out, Value::iter(value))?;
+        Ok(None)
+    }
+
     fn op_iter_next(
         &mut self,
         addr: Address,
@@ -1502,6 +1540,20 @@ impl Vm {
         out: Output,
     ) -> Result<Option<VmHalt>, VmError> {
         let value = self.stack.at(addr).clone();
+
+        if value.is_iter() {
+            let next = {
+                let mut iter = value.as_iter_mut().expect("checked above");
+                iter.next()
+            };
+
+            match next {
+                Some(element) => self.store(out, element)?,
+                None => self.ip = self.unit.translate(jump)?,
+            }
+
+            return Ok(None);
+        }
 
         let opt = value
             .as_any()

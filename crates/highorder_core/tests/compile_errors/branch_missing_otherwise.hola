@@ -1,0 +1,5 @@
+// spec: flow.md §2.3
+// tags: compile flow branch
+// error: Branch.otherwise is required; a condition is not guaranteed to be pure
+// at: 1:11
+Program { Branch { when: true ConsoleOut { text: "x" } } }

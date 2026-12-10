@@ -151,32 +151,91 @@ impl From<&str> for StaticString {
     }
 }
 
+/// One source file a unit was compiled from.
+///
+/// The line starts are what turn a byte span into `line:column`; they are
+/// recorded at compile time because a runtime error has the span but not the
+/// text. Multi-file compilation gives each input its own id, which is what
+/// `failure.md` §10 needs for `location.file`.
+#[derive(Debug, Clone, Default)]
+pub struct SourceInfo {
+    name: String,
+    /// Byte offset of the first character of every line, starting with 0.
+    line_starts: Vec<usize>,
+}
+
+impl SourceInfo {
+    /// The file name a diagnostic should print.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The `(line, column)` of a span, both 1-based.
+    pub fn position(&self, span: Span) -> (usize, usize) {
+        if self.line_starts.is_empty() {
+            return (1, span.start + 1);
+        }
+
+        let line = match self.line_starts.binary_search(&span.start) {
+            Ok(index) => index,
+            Err(index) => index.saturating_sub(1),
+        };
+
+        let line_start = self.line_starts[line];
+        (line + 1, span.start.saturating_sub(line_start) + 1)
+    }
+}
+
 /// Debug information attached to a unit.
 ///
 /// Deliberately minimal: HOLA diagnostics want *where in the object tree* and
 /// *which source range*, not full variable-level debug info.
 #[derive(Debug, Clone, Default)]
 pub struct DebugInfo {
-    /// `(instruction pointer, span)`, sorted by instruction pointer.
-    spans: Vec<(usize, Span)>,
+    /// Source files, indexed by the id stored with every span.
+    sources: Vec<SourceInfo>,
+    /// `(instruction pointer, source id, span)`, sorted by instruction pointer.
+    spans: Vec<(usize, u32, Span)>,
     /// `(instruction pointer, object-tree location)`, sorted by instruction
-    /// pointer. HOLA's AST carries no positions, so the location — the path of
-    /// the object the instruction was compiled from, e.g.
-    /// `Program.home.ConsoleOut.text` — is what a runtime error shows.
+    /// pointer. This is the path of the object the instruction was compiled
+    /// from, e.g. `Program.home.ConsoleOut.text`; the source span is stored
+    /// beside it, and the unit's source table turns it into `line:column`.
     locations: Vec<(usize, String)>,
     /// `(function hash, path)` for readable diagnostics, e.g. `Program.home`.
     names: Vec<(Hash, String)>,
 }
 
 impl DebugInfo {
-    /// Attach a span to the instruction at `ip`.
+    /// Register a source file, returning the id spans should carry.
+    pub fn add_source(&mut self, name: impl Into<String>, line_starts: Vec<usize>) -> u32 {
+        let id = self.sources.len() as u32;
+
+        self.sources.push(SourceInfo {
+            name: name.into(),
+            line_starts,
+        });
+
+        id
+    }
+
+    /// The source registered under `file`, if any.
+    pub fn source(&self, file: u32) -> Option<&SourceInfo> {
+        self.sources.get(file as usize)
+    }
+
+    /// Attach a span to the instruction at `ip` in source `file`.
     ///
     /// Spans are stored sorted, so this may be called out of order.
-    pub fn set_span(&mut self, ip: usize, span: Span) {
-        match self.spans.binary_search_by_key(&ip, |(ip, _)| *ip) {
-            Ok(index) => self.spans[index].1 = span,
-            Err(index) => self.spans.insert(index, (ip, span)),
+    pub fn set_span_in(&mut self, ip: usize, file: u32, span: Span) {
+        match self.spans.binary_search_by_key(&ip, |(ip, _, _)| *ip) {
+            Ok(index) => self.spans[index] = (ip, file, span),
+            Err(index) => self.spans.insert(index, (ip, file, span)),
         }
+    }
+
+    /// Attach a span to the instruction at `ip` in the first source.
+    pub fn set_span(&mut self, ip: usize, span: Span) {
+        self.set_span_in(ip, 0, span);
     }
 
     /// Attach an object-tree location to the instruction at `ip`.
@@ -202,14 +261,20 @@ impl DebugInfo {
 
     /// Get the span covering the instruction at `ip`.
     pub fn span_at(&self, ip: usize) -> Option<Span> {
-        let index = match self.spans.binary_search_by_key(&ip, |(ip, _)| *ip) {
+        self.span_at_with_file(ip).map(|(_, span)| span)
+    }
+
+    /// Get the span and its source id for the instruction at `ip`.
+    pub fn span_at_with_file(&self, ip: usize) -> Option<(u32, Span)> {
+        let index = match self.spans.binary_search_by_key(&ip, |(ip, _, _)| *ip) {
             Ok(index) => index,
             // Fall back to the closest span before `ip`.
             Err(0) => return None,
             Err(index) => index - 1,
         };
 
-        Some(self.spans[index].1)
+        let (_, file, span) = self.spans[index];
+        Some((file, span))
     }
 
     /// Register a readable name for a function.
@@ -225,8 +290,8 @@ impl DebugInfo {
             .map(|(_, path)| path.as_str())
     }
 
-    /// Iterate over the recorded spans.
-    pub fn spans(&self) -> &[(usize, Span)] {
+    /// Iterate over the recorded spans as `(ip, source id, span)`.
+    pub fn spans(&self) -> &[(usize, u32, Span)] {
         &self.spans
     }
 }
@@ -407,11 +472,23 @@ impl<S> Unit<S> {
         self.debug = Some(Box::new(debug));
     }
 
-    /// Attach a span to the instruction at `ip`.
-    pub fn set_span(&mut self, ip: usize, span: Span) {
+    /// Register a source file, returning the id spans should carry.
+    pub fn add_source(&mut self, name: impl Into<String>, line_starts: Vec<usize>) -> u32 {
         self.debug
             .get_or_insert_with(Default::default)
-            .set_span(ip, span);
+            .add_source(name, line_starts)
+    }
+
+    /// Attach a span to the instruction at `ip`.
+    pub fn set_span(&mut self, ip: usize, span: Span) {
+        self.set_span_in(ip, 0, span);
+    }
+
+    /// Attach a span in source `file` to the instruction at `ip`.
+    pub fn set_span_in(&mut self, ip: usize, file: u32, span: Span) {
+        self.debug
+            .get_or_insert_with(Default::default)
+            .set_span_in(ip, file, span);
     }
 
     /// Attach an object-tree location to the instruction at `ip`.
@@ -514,6 +591,29 @@ where
     /// The span of the instruction at `ip`, if debug info is present.
     pub fn span_at(&self, ip: usize) -> Option<Span> {
         self.debug.as_ref().and_then(|debug| debug.span_at(ip))
+    }
+
+    /// The span and source id of the instruction at `ip`.
+    pub fn span_at_with_file(&self, ip: usize) -> Option<(u32, Span)> {
+        self.debug
+            .as_ref()
+            .and_then(|debug| debug.span_at_with_file(ip))
+    }
+
+    /// The name of a registered source file.
+    pub fn source_name(&self, file: u32) -> Option<&str> {
+        self.debug
+            .as_ref()
+            .and_then(|debug| debug.source(file))
+            .map(SourceInfo::name)
+    }
+
+    /// The `(line, column)` of a span in a registered source file.
+    pub fn source_position(&self, file: u32, span: Span) -> Option<(usize, usize)> {
+        self.debug
+            .as_ref()
+            .and_then(|debug| debug.source(file))
+            .map(|source| source.position(span))
     }
 
     /// The object-tree location of the instruction at `ip`, if debug info is

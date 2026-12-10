@@ -38,6 +38,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_standard_set_is_exactly_the_registry() {
+        // The registry is the declared set; this is the installed set. A name
+        // which grows on one side and not the other fails here rather than
+        // becoming a compile-time check which rejects working programs.
+        let installed = standard()
+            .iter()
+            .map(ToOwned::to_owned)
+            .collect::<std::collections::BTreeSet<_>>();
+        let declared = hola_bytecode::registry::implemented_callables()
+            .map(ToOwned::to_owned)
+            .collect::<std::collections::BTreeSet<_>>();
+
+        assert_eq!(installed, declared);
+    }
+
+    #[test]
     fn the_standard_set_names_what_is_installed() {
         let names = standard().iter().map(ToOwned::to_owned).collect::<Vec<_>>();
 

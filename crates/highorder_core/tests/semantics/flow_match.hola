@@ -1,0 +1,25 @@
+// spec: flow.md §2.4
+// tags: flow match casevalue default
+// output:
+// OK
+// fallback
+Program {
+    locals: { state: "done" }
+
+    ConsoleOut {
+        text: Match {
+            value: {{ locals.state }}
+            default: "?"
+            CaseValue { case: "draft" value: "D" }
+            CaseValue { case: "done" value: "OK" }
+        }
+    }
+
+    ConsoleOut {
+        text: Match {
+            value: "missing"
+            default: "fallback"
+            CaseValue { case: "draft" value: "D" }
+        }
+    }
+}

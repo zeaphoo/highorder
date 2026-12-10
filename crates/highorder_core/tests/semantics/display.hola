@@ -1,3 +1,5 @@
+// spec: types.md §7
+// tags: display strings numbers null
 // output:
 // {"a": 1, "b c": 2}
 // {"a": 1, "b c": 2}
@@ -5,8 +7,8 @@
 // [1, "a", null]
 // null
 // null
-// 3
-// 0.30000000000000004
+// 3.0
+// 0.3
 // héllo
 Program {
     locals: {

@@ -37,6 +37,10 @@ pub enum ConstValue {
     Hash(Hash),
     /// A string.
     String(String),
+    /// An arbitrary-precision integer, as decimal text.
+    BigInt(String),
+    /// An arbitrary-precision decimal, as literal text (`12.50`).
+    Decimal(String),
     /// A list.
     Vec(Vec<ConstValue>),
     /// A tuple.
@@ -60,6 +64,8 @@ impl ConstValue {
             ConstValue::Type(_) => "type",
             ConstValue::Hash(_) => "hash",
             ConstValue::String(_) => "string",
+            ConstValue::BigInt(_) => "bigint",
+            ConstValue::Decimal(_) => "decimal",
             ConstValue::Vec(_) => "list",
             ConstValue::Tuple(_) => "tuple",
             ConstValue::Object(_) => "object",
@@ -96,6 +102,7 @@ impl ConstValue {
             ConstValue::Type(value) => value.type_hash().as_u64().hash(hasher),
             ConstValue::Hash(value) => value.as_u64().hash(hasher),
             ConstValue::String(value) => value.hash(hasher),
+            ConstValue::BigInt(value) | ConstValue::Decimal(value) => value.hash(hasher),
             ConstValue::Vec(values) | ConstValue::Tuple(values) => {
                 hasher.write_usize(values.len());
                 for value in values {
@@ -124,9 +131,11 @@ impl ConstValue {
             ConstValue::Type(_) => 7,
             ConstValue::Hash(_) => 8,
             ConstValue::String(_) => 9,
-            ConstValue::Vec(_) => 10,
-            ConstValue::Tuple(_) => 11,
-            ConstValue::Object(_) => 12,
+            ConstValue::BigInt(_) => 10,
+            ConstValue::Decimal(_) => 11,
+            ConstValue::Vec(_) => 12,
+            ConstValue::Tuple(_) => 13,
+            ConstValue::Object(_) => 14,
         }
     }
 }
@@ -144,6 +153,7 @@ impl fmt::Display for ConstValue {
             ConstValue::Type(value) => value.fmt(f),
             ConstValue::Hash(value) => write!(f, "{value:?}"),
             ConstValue::String(value) => write!(f, "{value:?}"),
+            ConstValue::BigInt(value) | ConstValue::Decimal(value) => f.write_str(value),
             ConstValue::Vec(values) => write_seq(f, "[", "]", values),
             ConstValue::Tuple(values) => write_seq(f, "(", ")", values),
             ConstValue::Object(values) => {

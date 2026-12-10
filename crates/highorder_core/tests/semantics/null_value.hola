@@ -1,3 +1,5 @@
+// spec: types.md §2
+// tags: null truthiness propagation
 // output:
 // null
 // null

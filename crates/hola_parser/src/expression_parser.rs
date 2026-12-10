@@ -1,5 +1,5 @@
 use crate::ast::{
-    BinaryOperator, Expr, ExprKind, LiteralKind, LogicalOperator, NumberValue, Span, UnaryOperator,
+    BinaryOperator, Expr, ExprKind, LiteralKind, LogicalOperator, Span, UnaryOperator,
 };
 use crate::error::SyntaxError;
 use crate::tokenizer::{Token, TokenKind};
@@ -110,36 +110,9 @@ impl<'a> ExpressionParser<'a> {
 
         match token.kind {
             TokenKind::NumberLiteral => {
-                // The tokenizer only produces well-formed numbers, so this is
-                // the second half of the same rule: a literal which does not fit
-                // is an error, never a silently different value (an integer too
-                // large for `i64` used to become a float).
-                let number = if token.value.contains('.') {
-                    token
-                        .value
-                        .parse::<f64>()
-                        .map(NumberValue::Float)
-                        .map_err(|_| {
-                            SyntaxError::new(
-                                format!("invalid number literal `{}`", token.value),
-                                span,
-                            )
-                        })?
-                } else {
-                    token
-                        .value
-                        .parse::<i64>()
-                        .map(NumberValue::Int)
-                        .map_err(|_| {
-                            SyntaxError::new(
-                                format!(
-                                    "integer literal `{}` does not fit in 64 bits",
-                                    token.value
-                                ),
-                                span,
-                            )
-                        })?
-                };
+                // One parser for structure and expressions: the distinction
+                // between int, bigint and decimal cannot drift between them.
+                let number = crate::parser::parse_number(&token.value, span)?;
 
                 Ok(Expr::new(
                     ExprKind::Literal(LiteralKind::Number(number)),

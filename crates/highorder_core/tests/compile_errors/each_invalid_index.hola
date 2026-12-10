@@ -1,0 +1,5 @@
+// spec: flow.md §3.4
+// tags: compile flow each
+// error: Each.index must be a single identifier, found `a.b`
+// at: 1:34
+Program { Each { over: [] index: "a.b" ConsoleOut { text: "x" } } }

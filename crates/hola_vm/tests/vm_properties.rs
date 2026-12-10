@@ -127,11 +127,12 @@ fn run_binary(unit: &Unit, a: i64, b: i64) -> Reference {
 
 #[test]
 fn integer_arithmetic_matches_checked_i64() {
+    // `/` is true division and produces a decimal, so it has its own
+    // exactness tests rather than a checked-`i64` reference.
     let operations = [
         InstArithmeticOp::Add,
         InstArithmeticOp::Sub,
         InstArithmeticOp::Mul,
-        InstArithmeticOp::Div,
         InstArithmeticOp::Rem,
     ];
 
@@ -161,27 +162,16 @@ fn powers_match_the_rust_operations() {
         // Small bases and exponents so negative exponents and zero are common
         // without overflow dominating.
         let base = rng.i64() % 20;
-        let exponent = rng.i64() % 12;
+        let exponent = rng.below(12) as i64;
 
-        let expected = if exponent >= 0 {
-            match base.checked_pow(exponent as u32) {
-                Some(value) => Reference::Value(value),
-                None => Reference::Overflow,
-            }
-        } else {
-            Reference::Value((base as f64).powf(exponent as f64).round() as i64)
+        let expected = match base.checked_pow(exponent as u32) {
+            Some(value) => Reference::Value(value),
+            None => Reference::Overflow,
         };
 
         let mut vm = Vm::without_runtime(Arc::new(unit.clone()));
         let result = vm.execute(["main"], [Value::integer(base), Value::integer(exponent)]);
-
-        // A negative exponent produces a float.
-        let actual = match result {
-            Ok(value) if value.is_float() => {
-                Reference::Value(value.as_float().unwrap().round() as i64)
-            }
-            other => classify(other),
-        };
+        let actual = classify(result);
 
         assert_eq!(actual, expected, "case {case}: {base} ** {exponent}");
     }

@@ -1,0 +1,37 @@
+// spec: flow.md §3.1
+// tags: flow each index alt it
+// output:
+// 1:0
+// 2:1
+// empty
+// 1
+// 2
+// 3
+Program {
+    locals: {
+        xs: [1, 2]
+        empty: []
+        nested: [[1, 2], [3]]
+    }
+
+    Each {
+        over: {{ locals.xs }}
+        index: "i"
+        ConsoleOut { text: {{ str(it) + ":" + str(locals.i) }} }
+        alt: [ ConsoleOut { text: "none" } ]
+    }
+
+    Each {
+        over: {{ locals.empty }}
+        ConsoleOut { text: "body" }
+        alt: [ ConsoleOut { text: "empty" } ]
+    }
+
+    Each {
+        over: {{ locals.nested }}
+        Each {
+            over: {{ it }}
+            ConsoleOut { text: {{ str(it) }} }
+        }
+    }
+}

@@ -190,7 +190,7 @@ fn an_error_leaves_the_machine_reusable() {
     assert_eq!(
         vm.call(div, vec![Value::integer(8), Value::integer(2)])
             .unwrap(),
-        Value::integer(4)
+        Value::decimal("4")
     );
     assert_eq!(vm.call(good, vec![]).unwrap(), Value::integer(3));
 }

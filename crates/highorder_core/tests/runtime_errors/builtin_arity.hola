@@ -1,0 +1,5 @@
+// spec: builtin-objects.md §7
+// tags: runtime builtin arity
+// error: expected 1 argument, got 0
+// at: 1:33
+Program { ConsoleOut { text: {{ str() }} } }

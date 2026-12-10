@@ -1,3 +1,5 @@
+// spec: types.md §4
+// tags: strings unicode
 // output:
 // 5
 // é

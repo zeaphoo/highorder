@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use hola_bytecode::shared::Shared;
-use hola_compiler::compile_source_with;
+use hola_compiler::compile_source_named_with;
 use hola_system::{Console, ConsoleHost, StdConsole};
 use hola_vm::CancelFlag;
 
@@ -74,8 +74,9 @@ pub async fn run_file_with_console<C: Console + Send + Sync + 'static>(
 
     // Checked against what this process can actually install, so a command
     // nobody implements fails here rather than when a request reaches it.
-    let compiled = compile_source_with(&source, &crate::functions::standard())
-        .map_err(|error| RunError::compile(format!("{display}:{}", error.render(&source))))?;
+    let compiled =
+        compile_source_named_with(&source, &display.to_string(), &crate::functions::standard())
+            .map_err(|error| RunError::compile(format!("{display}:{}", error.render(&source))))?;
 
     for warning in &compiled.warnings {
         eprintln!("warning: {display}: {warning}");
@@ -91,7 +92,12 @@ pub async fn run_file_with_console<C: Console + Send + Sync + 'static>(
 
     execute(Arc::new(app), CancelFlag::new(), Limits::default())
         .await
-        .map_err(|error| RunError::runtime(format!("{display}: {error}")))?;
+        .map_err(|error| match error {
+            // A VM error already names the file it was compiled from; adding
+            // `display` again would print the path twice.
+            crate::execute::ExecError::Vm(error) => RunError::runtime(error.to_string()),
+            other => RunError::runtime(format!("{display}: {other}")),
+        })?;
 
     Ok(0)
 }
@@ -322,7 +328,7 @@ Program {
     }
 
     #[tokio::test]
-    async fn runtime_errors_name_the_object_location() {
+    async fn runtime_errors_name_the_source_and_object_location() {
         let path = temp_file("boom", r#"Program { ConsoleOut { text: {{ 1 / 0 }} } }"#);
         let console = Shared::new(MemoryConsole::new());
 
@@ -347,8 +353,10 @@ Program {
             "message: {}",
             error.message
         );
+        // With a source name attached, the message leads with
+        // `file:line:column`; the object-tree path is still there in parens.
         assert!(
-            error.message.contains("instruction"),
+            error.message.contains(&format!("{}:1:", path.display())),
             "message: {}",
             error.message
         );

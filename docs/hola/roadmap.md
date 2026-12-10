@@ -1,0 +1,316 @@
+# 实现路线：从规范到可执行语义
+
+这份文档回答一个问题：**规范已经写完了，接下来按什么顺序把它变成代码与用例？**
+
+它不重复定义。每个阶段的语义仍然以对应文档为准；这里只定顺序、验收标准，以及
+"这一阶段要新增哪些可执行材料"。对象当前状态以 [`spec-status.md`](./spec-status.md)
+和 `crates/hola_bytecode/src/registry.rs` 为准。
+
+> 状态：P0（基建）、P3a（值层纯函数）、P3b（`bigint`/`decimal`）已完成；P3c 起为计划。
+
+## 1. 原则
+
+1. **先有判据，再写实现**：每一层落地前，先有能失败的语料（syntax / semantics /
+   compile error / runtime error）。没有用例的 ✅ 不算完成。
+2. **一次只开一个语义边界**：流控、失败、值层、数据、页面各自独立验收；不把
+   "顺便把 Query 也做了"塞进一个 PR。
+3. **文档、注册表、用例三方一致**：一个对象在 `registry.rs` 里有一行，在文档里有
+   一节，在语料里至少有一条（或显式标注"仅客户端"）。
+4. **确定性**：时间、随机、会话、存储全部由夹具注入；语料不依赖真实时钟与网络。
+
+## 2. 现状
+
+已实现（✅）：
+
+- 语法、表达式、7 种值、`Program.locals` / `into:`；
+- 值层：字符串、集合、数字显示（`values.md` §2、§3、§5，62 条表驱动用例）；
+- `bigint` / `decimal`：字面量、精确提升、34 位 half-even 除法、JSON 精确解析；
+- `Program`、`ConsoleOut`、`ConsoleInput`、`Fetch`；
+- VM 59 条指令、异步、预算、取消、Miri、属性测试；
+- 编辑器 wasm、渲染树协议、React 客户端、最小 HTTP 服务。
+
+已定义未实现（📝）：流控、失败、高阶函数、正则、日期、数据模型、查询、事务、迁移、
+`Page` 服务端、`Serve`/`Service`/WS、多文件编译、约一半 UI 对象。
+
+定义不足（❓）：`Schema` 引用完整性、`Aggregate` 多字段分组命名、`filter` 嵌套字段、
+`Each.as`、`Match` 进命令位置、`Function` 失败报告、会话传输细节。
+
+## 3. 路线
+
+```text
+P0 基建 ✅ ──▶ P3a 值层纯函数 ✅ ──▶ P3b bigint/decimal ✅ ──▶ P3c 正则 ✅
+                                                              │
+                                                              ▼
+                                                      P1 流控/复用 ✅
+                                                              │
+                                                              ▼
+                                                      P2 失败处理
+                                                              │
+                                                              ▼
+                                              P3.5 多文件 ──▶ P4 数据模型/查询/事务
+                                                              │
+                                                              ▼
+                                                   P5 Store/Session/迁移
+                                                              │
+                                                              ▼
+                                                   P6 Page/服务/UI
+                                                              │
+                                                              ▼
+                                                   P7 工具链/编辑器
+                                                              │
+                                                              ▼
+                                                   P8 一致性与加固
+```
+
+**为什么 P3a/P3b 先于 P1**：值层纯函数不依赖流控；`bigint`/`decimal` 会改数字字面量、
+显示、比较与 JSON 解析，越晚做，P1/P4 的数值期望越要重写。高阶函数（P3d）依赖
+`Function`，所以留在 P1 之后。
+
+### P0 基建（✅ 已完成）
+
+**目标**：让后面每一层都能"写一条用例就验一条语义"，并且失败能指出位置。
+
+已完成：
+
+- `hola_bytecode::registry`：所有文档对象一张表（类别、状态、规范位置）；
+  编译器对"已定义未实现"给专门诊断，`highorder_core::functions` 断言安装集与表一致。
+- 三个可执行语料目录：`semantics/`、`compile_errors/`、`runtime_errors/`；
+  统一 `// spec:` / `// tags:` 头部；`scripts/spec-coverage.sh` 检查缺失标签并汇总。
+- 编译器为每条指令写入 span 与 source id；`Unit` 保存文件表与行首偏移；
+  `VmError` 能给出 `file:line:column`。
+- `run`/`serve` 编译时带上真实文件名，运行期错误不再只有字节范围。
+
+退出标准（已满足）：`cargo test --workspace` 全绿，`scripts/spec-coverage.sh` 无缺失标签。
+
+P0 留到需要时再补的两件（不阻塞 P1）：
+
+- `setup:` 夹具（固定时钟、种子随机、`user`、`session`、`store`）：流控与失败阶段还
+  用不到，P4 前随第一个数据用例一起加；
+- 表格生成器（TOML → `.hola`）：P3 的函数/数值笛卡尔积才值得生成，P0 先保持手写
+  用例可 review。
+
+### P3 值层与数值（先做）
+
+#### P3a 字符串、集合、数字显示（✅ 已完成）
+
+**范围**：`values.md` §2 的 10 个字符串函数、§3 的 10 个集合函数、§5 的
+`format_number`。
+
+已落地：
+
+- `trim` / `upper` / `lower` / `split` / `replace` / `starts_with` / `ends_with` /
+  `index_of` / `pad_start` / `pad_end`；
+- `sort`（稳定、`-field`、`null` 最先）/ `unique` / `reverse` / `flatten` /
+  `sum` / `avg` / `min` / `max` / `take` / `skip`；
+- `format_number`（固定小数位、half-even）；
+- 首参 `null` 传播；字符串一律按字符；集合返回新列表，不改原值。
+
+语料：`crates/highorder_core/tests/values.rs`，62 条表驱动用例，覆盖正常值、
+空集合、`null`、Unicode、类型错误与边界。注册表与安装集已同步。
+
+#### P3b `bigint` / `decimal`（✅ 已完成）
+
+**范围**：数字字面量、`Value` 表示、算术、比较、显示、序列化、`Fetch` JSON 数字。
+`data_type: Decimal { scale }` 属于数据模型，随 P4 的 `Property` 校验一起接。
+
+**验收**：
+
+- 超出 `i64` 的整数字面量自动成为 `bigint`；`int` 溢出仍报错。
+- `12.50` 是 `decimal`，scale 来自字面量；`0.1 + 0.2 == 0.3`；`str(3.0) == "3.0"`。
+- 除法除不尽按 34 位有效数字 half-even；除零仍报错。
+- `float` 与 `decimal` 混算报错；`int → float` 必须显式 `as`。
+- JSON 里带小数点/指数的数字按文本解析成 `decimal`，整数按 `int`/`bigint`。
+
+已落地：`ConstValue::BigInt`/`Decimal`、`Value` 的堆上表示、精确提升算术、34 位
+half-even 除法、JSON 数字按文本解析；`numbers.hola` / `display.hola` 已更新，
+`crates/highorder_core/tests/numerics.rs` 有 50+ 条表驱动用例。显式
+`divide(a,b,precision,mode)` 还没提供，留到需要它的数据/报表阶段。
+
+#### P3c 正则（✅ 已完成）
+
+**范围**：`matches`、`Property.pattern`、`Validate.pattern`；只允许线性时间语法。
+
+已落地：`hola_bytecode::regex`（`regex` crate，线性时间）、字面量编译期校验、
+`matches()` 搜索语义、1 MiB 输入 / 4 KiB pattern 上限、64 条 LRU 缓存、稳定错误码
+`pattern_syntax` / `pattern_too_long` / `input_too_long`。语料在
+`highorder_core/tests/regexes.rs` 与 `compile_errors/regex_*.hola`。
+
+`Property.pattern` / `Validate.pattern` 的字段级校验要等 P4 的 `Shape`/`Validate`
+落地；引擎与编译期校验已经就位。
+
+#### P3d 高阶函数（P1 之后）
+
+`map` / `filter` / `reduce` / `any` / `all` 的第二个参数是 `Function` 名字。P1 已经
+落地函数调用入口，P3d 现在可以接；它不影响 P4 的数据模型，排在 P2 前后都行。
+
+### P1 流控与复用（✅ 已完成）
+
+**范围**：`when`、`Branch`、`Each`、`Match`/`CaseValue`、`Foreach`、
+`Function`/`InvokeFunction`、`Routine`/`InvokeRoutine`、`Action`/`InvokeAction`；
+`it` / `it_index` 根变量。
+
+**要改**：`hola_compiler`（命令内联、`JumpIf*`/`IterNext`、`UnitFn::Offset`）、
+`hola_vm`（迭代器、函数帧）、`highorder_core`（Action 执行入口）。
+
+**验收**：
+
+- `when` 假 → 命令不执行、`into` 绑 `null`；条件求值错误 → 整个失败。
+- `Branch` 条件只求值一次；`Each` 取快照、`alt`、`index` 写 `locals`；非集合报错。
+- `Function` 参数按 `locals` 声明顺序、缺省值、元数编译期检查、允许递归。
+- `Routine` 编译期内联，不产生自己的 `locals`，禁止递归与越界声明。
+- 高阶函数（`map/filter/reduce/any/all`）需要的"按名字调用应用 `Function`"入口已定案；P3d 落地。
+
+已落地：`when`、`Branch`、`Each`（快照、`alt`、`index`、`it`）、`Match`、
+`Function`/`InvokeFunction`、`Routine`/`InvokeRoutine`、`Action`/`InvokeAction`。
+`Foreach` / `it_index` 留到 P6。语义语料在 `highorder_core/tests/semantics/flow_*.hola`，
+编译错误在 `compile_errors/`，`IterNew`/`IterNext` 有 VM 覆盖。
+
+### P2 失败处理
+
+**范围**：`on_error` / `OnError` / `error` / `Assert`；`PushHandler`/`PopHandler`/`Raise`；
+错误分类、错误码、失败报告（`failure.md` §9–§10）。
+
+**验收**：
+
+- 用户数据错误可捕获；代码错误、预算、取消、panic 不可捕获。
+- 处理体不匹配 `when` → 上抛；`rethrow: true` → 处理完继续上抛；处理体自身失败不再进自己。
+- 失败命令的 `into:` 不写入；嵌套 handler 就近接住。
+- 报告含 `code/message/command/location/details/trace`；位置来自编译期。
+
+**新增语料**：错误码每码至少一条、handler 形状/冒泡/报告 golden、HTTP 状态映射。
+
+### P3.5 多文件编译单位
+
+**范围**：`compile_sources(&[(FileId, &str)])`、目录递归、全局声明表、重名检查、
+file id；CLI 位置参数接受文件或目录。
+
+**验收**：文件顺序/目录无语义；重名报两处位置；空目录报错；点文件与符号链接跳过。
+
+**新增语料**：多文件 ≥ 30、CLI ≥ 10、位置 golden。
+
+### P4 数据模型 + 查询 + 事务（Memory 先行）
+
+**顺序**：
+
+1. `patch` / `unset`；
+2. `Shape`/`Schema`/`Property`/`Enum` 注册表与 `data_type` 校验；
+3. `Memory` 槽位（`GlobalGet`/`GlobalSet` 终于有生产者）；
+4. `Load`/`Save`/`Update`、`_id`；
+5. `CreateObject`/`UpdateObject`/`DeleteObject`；
+6. `Query`（谓词 + 参数表、可下推子集、稳定排序/分页/`total_into`）；
+7. `Aggregate`、`LocalValue`；
+8. `Transaction`（进入前求值清单、回滚、幂等键）；
+9. `Validate`（依赖 `Shape` 基线）。
+
+**验收**：读侧合成、未声明键、缺失 vs `null`；排序末尾追加 `_id`；聚合空集语义；
+事务步骤禁止 `when`/`on_error`；预算/取消只在进入前生效。
+
+**新增语料**：数据/查询 ≥ 120、`patch`/`unset` 属性 ≥ 20、10k 行确定性数据集。
+
+### P5 Store + Session + Migration
+
+**范围**：`Store` 后端、`Session` 后端与宿主接口、`user` 注入、`Logout`/`ClearSession`、
+`Migration` 与 `highorder migrate`。
+
+**验收**：Store 复用 P4 全部 conformance；进程重启持久化；`if_version`/`unique_keys` 冲突；
+会话 TTL/重签/容量；迁移顺序、幂等、分批、记账、空库基线、部分失败留在 `pending`。
+
+**新增语料**：Store/Session/迁移 ≥ 100、崩溃恢复、100k 行性能基线。
+
+### P6 Page 服务端 + Serve/Service/WS + UI
+
+**范围**：`Page` 编译与路由、一次渲染、`events`/`meta`/`values`/`revision`、`effects`、
+`hooks`；`/_ho/` 端点；`Serve`/`Service`/WebSocket；剩余 UI 对象。
+
+**验收**：Page golden（两次渲染除 `revision` 外相同、`Foreach` 行内 `meta`、`visible:false`、
+`DataTable` + `Query`、输入保留、乱序 revision、`ShowModal` effects、坏树拒收）；
+HTTP 矩阵与 `serve.md` §6 一致；Service 的 HTTP/WS 同结果；UI 对象有映射表。
+
+**新增语料**：Page ≥ 40、HTTP ≥ 30、Service ≥ 20、Serve ≥ 15、WS ≥ 10、客户端 ≥ 40、
+UI 契约 ≥ 30、e2e ≥ 12。
+
+### P7 工具链与编辑器
+
+**范围**：多文件 CLI、`highorder build`、`--watch`（可选）、编辑器语义诊断、
+native/wasm 同语料。
+
+**验收**：同一批语法语料在 native 与 wasm 下 AST/诊断一致；未知属性/对象有诊断；
+构建产物 round-trip 后执行结果一致。
+
+### P8 一致性与加固
+
+- `spec-status.md`、`expressions.md §9`、`registry.rs`、语料四方对齐；
+- 覆盖率报告：spec 章节 → 用例数；✅ 无用例 → CI 失败；
+- `vm-testing.md §3.1` 的"无生产者"列表随阶段减少；
+- fuzz（tokenizer/parser/VM）、Miri、bench、CI 分片。
+
+## 4. 测试资源怎么放
+
+```text
+crates/highorder_core/tests/
+  semantics/         # 程序 → 控制台输出
+  compile_errors/    # 程序 → 编译失败消息与位置
+  runtime_errors/    # 程序 → 运行期失败消息与位置
+  data/              # Shape/Schema/CRUD/Query/Transaction（P4 起）
+  pages/             # Page + 渲染树 golden（P6 起）
+  http/              # 请求/响应 golden（P6 起）
+  fixtures/          # 确定性种子数据
+  common/mod.rs      # 头部解析与断言
+```
+
+一个用例的头部：
+
+```hola
+// spec: flow.md §3.1
+// tags: flow each snapshot index
+// output:
+// saved a
+// saved b
+Program { ... }
+```
+
+```hola
+// spec: types.md §3.3
+// tags: runtime numbers division
+// error: divide by zero
+// at: 1:33
+Program { ... }
+```
+
+规则：
+
+- `// spec:` 必填，指向 `docs/hola/` 里的文件与章节；`scripts/spec-coverage.sh` 检查。
+- `// tags:` 用于分组，不参与断言。
+- 语义用例用 `// output:` / `// input:`；失败用例用 `// error:` / `// at:`。
+- 涉及时间/随机/会话/存储的用例必须带 `setup:`（P4 起），由夹具注入。
+- 批量笛卡尔积写表格再生成，不手写几百个文件。
+
+## 5. 对象注册表怎么用
+
+`crates/hola_bytecode/src/registry.rs` 是对象清单的唯一数据源：
+
+- 新增对象时先加一行（名字、类别、状态、`doc`/`section`），再写文档与实现；
+- 编译器对 `Status::Specified` 的名字给 "specified but not implemented yet"，
+  而不是 "no function named"；
+- `highorder_core::functions` 的测试断言"安装集 == `implemented_callables()`"；
+- `hola_bytecode` 的测试断言每个 `doc` 文件存在。
+
+## 6. 动手前要先拍的决定
+
+| 决定 | 影响 |
+|---|---|
+| `Schema` 引用完整性 | Store 布局 |
+| `decimal` 表示、`number` 谓词、`float` 无面量后的迁移 | 值层、JSON、`data_type` |
+| `Aggregate.group_by` 多字段结果键 | 查询契约 |
+| `filter` 嵌套字段 | 查询子集与存储布局 |
+| `Each.as`、`Match` 进命令位置 | 流控语法 |
+| 会话传输（cookie 名、签名、TTL） | 宿主实现 |
+| 错误码治理 | 跨端契约 |
+| `SetSession`/`ConditionCheck` 兼容期限 | 编译器兼容层 |
+
+## 7. 相关文档
+
+- [spec-status.md](./spec-status.md)：定义完成度
+- [vm-testing.md](./vm-testing.md)：测试分层与指令覆盖
+- [modules.md](./modules.md)：编译输入集合
+- [failure.md](./failure.md)：失败报告形状

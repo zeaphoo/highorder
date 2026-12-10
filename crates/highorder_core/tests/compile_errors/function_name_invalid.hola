@@ -1,0 +1,6 @@
+// spec: flow.md §4.4
+// tags: compile flow function name
+// error: Function.name must be an identifier or a dotted name, found `bad-name`
+// at: 1:18
+Function { name: "bad-name" result: 1 }
+Program { }

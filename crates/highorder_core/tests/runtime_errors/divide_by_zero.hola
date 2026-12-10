@@ -1,0 +1,5 @@
+// spec: types.md §3.3
+// tags: runtime numbers division
+// error: divide by zero
+// at: 1:33
+Program { ConsoleOut { text: {{ 1 / 0 }} } }

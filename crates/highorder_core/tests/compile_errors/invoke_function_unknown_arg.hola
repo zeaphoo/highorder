@@ -1,0 +1,6 @@
+// spec: flow.md §4.1
+// tags: compile flow invoke-function args
+// error: InvokeFunction has no parameter named `y`
+// at: 2:11
+Function { name: "f" locals: { x: 0 } result: {{ locals.x }} }
+Program { InvokeFunction { name: "f" args: { y: 1 } into: "r" } }

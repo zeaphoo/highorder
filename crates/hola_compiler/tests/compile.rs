@@ -577,3 +577,77 @@ fn as_needs_a_concrete_type() {
     compile_source("Program { ConsoleOut { text: {{ 1 is number }} } }")
         .expect("`is number` asks a question");
 }
+
+#[test]
+fn instructions_carry_a_source_position() {
+    // A runtime error has only the instruction pointer; the compiler is the
+    // last place which knows which file and byte range that pointer came from.
+    let source = "Program {\n    ConsoleOut { text: {{ 1 / 0 }} }\n}\n";
+    let compiled = hola_compiler::compile_source_named_with(
+        source,
+        "case.hola",
+        &hola_compiler::FunctionRegistry::unchecked(),
+    )
+    .unwrap();
+
+    let unit = &compiled.programs[0].unit;
+    assert_eq!(unit.source_name(0), Some("case.hola"));
+    assert_eq!(
+        unit.debug_info().unwrap().spans().len(),
+        unit.instructions_len(),
+        "every instruction should have an explicit span"
+    );
+
+    let positions = (0..unit.instructions_len())
+        .filter_map(|ip| unit.span_at_with_file(ip))
+        .map(|(file, span)| unit.source_position(file, span).unwrap())
+        .collect::<Vec<_>>();
+
+    assert!(
+        positions
+            .iter()
+            .any(|(line, column)| *line == 2 && *column >= 24),
+        "expected an instruction on line 2 at or after the expression, got {positions:?}"
+    );
+}
+
+#[test]
+fn bigint_and_decimal_literals_go_through_the_constant_pool() {
+    let source = r#"Program { ConsoleOut { text: {{ str(99999999999999999999 + 12.50) }} } }"#;
+    let compiled = hola_compiler::compile_source(source).unwrap();
+    let unit = &compiled.programs[0].unit;
+
+    let mut found = Vec::new();
+
+    for ip in 0..unit.instructions_len() {
+        if let Some((inst, _)) = unit.instruction_at(ip).unwrap() {
+            if let Kind::Constant { hash, .. } = inst.kind {
+                found.push(unit.constant(&hash).expect("a constant").clone());
+            }
+        }
+    }
+
+    assert!(
+        found
+            .iter()
+            .any(|value| matches!(value, hola_bytecode::const_value::ConstValue::BigInt(_))),
+        "expected a BigInt constant, got {found:?}"
+    );
+    assert!(
+        found
+            .iter()
+            .any(|value| matches!(value, hola_bytecode::const_value::ConstValue::Decimal(_))),
+        "expected a Decimal constant, got {found:?}"
+    );
+}
+
+#[test]
+fn a_pattern_literal_over_four_kib_is_a_compile_error() {
+    let pattern = "a".repeat(4097);
+    let source = format!(
+        "Program {{ ConsoleOut {{ text: {{{{ str(matches(\"a\", \"{pattern}\")) }}}} }} }}"
+    );
+
+    let error = hola_compiler::compile_source(&source).expect_err("the pattern is too long");
+    assert_eq!(error.message, "pattern_too_long");
+}

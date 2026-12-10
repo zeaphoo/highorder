@@ -1,5 +1,7 @@
-//! The pure functions a program may call: `len`, `str`, `int`, `float`,
-//! `bool`, `abs`, `is_empty`, `join`, `clamp`, `round_to`, `coalesce`.
+//! The pure functions a program may call: the value layer of
+//! `docs/hola/values.md` — strings, collections, number display, plus the
+//! original conversions (`len`, `str`, `int`, `float`, `bool`, `abs`,
+//! `is_empty`, `join`, `clamp`, `round_to`, `coalesce`).
 //!
 //! # Why they live here
 //!
@@ -27,12 +29,18 @@
 //! capability and goes to `hola_system`, not here: `fn.now`/`fn.today` read a
 //! clock, `fn.random` needs a source of randomness, `fn.format_datetime` needs
 //! a timezone. None of those is implemented.
+//!
+//! `map`/`filter`/`reduce`/`any`/`all` are also absent: their second argument
+//! is the name of an application `Function`, which needs the call entry point
+//! from P1. Regex (`matches`) and dates are later value-layer phases.
 
 use crate::error::{VmError, VmErrorKind};
 use crate::handler::{Arity, FunctionHandler, RuntimeContext};
 use crate::value::Value;
 
-use crate::convert::{cast, is_truthy, length, CastError};
+use crate::convert::{cast, exact_decimal, is_truthy, length, numeric_cmp, CastError};
+use crate::value::bigint::BigIntValue;
+use crate::value::decimal::DecimalValue;
 
 /// The body of a builtin, called with exactly its arity of arguments.
 type Body = fn(&[Value]) -> Result<Value, VmError>;
@@ -95,6 +103,119 @@ const BUILTINS: &[Builtin] = &[
         names: &["round_to", "fn.round_to"],
         arity: Arity::Exact(2),
         body: round_to,
+    },
+    // -- strings (`values.md` §2) --------------------------------------
+    Builtin {
+        names: &["trim", "fn.trim"],
+        arity: Arity::Exact(1),
+        body: trim,
+    },
+    Builtin {
+        names: &["upper", "fn.upper"],
+        arity: Arity::Exact(1),
+        body: upper,
+    },
+    Builtin {
+        names: &["lower", "fn.lower"],
+        arity: Arity::Exact(1),
+        body: lower,
+    },
+    Builtin {
+        names: &["split", "fn.split"],
+        arity: Arity::Exact(2),
+        body: split,
+    },
+    Builtin {
+        names: &["replace", "fn.replace"],
+        arity: Arity::Exact(3),
+        body: replace,
+    },
+    Builtin {
+        names: &["starts_with", "fn.starts_with"],
+        arity: Arity::Exact(2),
+        body: starts_with,
+    },
+    Builtin {
+        names: &["ends_with", "fn.ends_with"],
+        arity: Arity::Exact(2),
+        body: ends_with,
+    },
+    Builtin {
+        names: &["index_of", "fn.index_of"],
+        arity: Arity::Exact(2),
+        body: index_of,
+    },
+    Builtin {
+        names: &["matches", "fn.matches"],
+        arity: Arity::Exact(2),
+        body: matches,
+    },
+    Builtin {
+        names: &["pad_start", "fn.pad_start"],
+        arity: Arity::Exact(3),
+        body: pad_start,
+    },
+    Builtin {
+        names: &["pad_end", "fn.pad_end"],
+        arity: Arity::Exact(3),
+        body: pad_end,
+    },
+    // -- collections (`values.md` §3) -----------------------------------
+    Builtin {
+        names: &["sort", "fn.sort"],
+        arity: Arity::between(1, 2),
+        body: sort,
+    },
+    Builtin {
+        names: &["unique", "fn.unique"],
+        arity: Arity::Exact(1),
+        body: unique,
+    },
+    Builtin {
+        names: &["reverse", "fn.reverse"],
+        arity: Arity::Exact(1),
+        body: reverse,
+    },
+    Builtin {
+        names: &["flatten", "fn.flatten"],
+        arity: Arity::Exact(1),
+        body: flatten,
+    },
+    Builtin {
+        names: &["sum", "fn.sum"],
+        arity: Arity::Exact(1),
+        body: sum,
+    },
+    Builtin {
+        names: &["avg", "fn.avg"],
+        arity: Arity::Exact(1),
+        body: avg,
+    },
+    Builtin {
+        names: &["min", "fn.min"],
+        arity: Arity::Exact(1),
+        body: min,
+    },
+    Builtin {
+        names: &["max", "fn.max"],
+        arity: Arity::Exact(1),
+        body: max,
+    },
+    Builtin {
+        names: &["take", "fn.take"],
+        arity: Arity::Exact(2),
+        body: take,
+    },
+    Builtin {
+        names: &["skip", "fn.skip"],
+        arity: Arity::Exact(2),
+        body: skip,
+    },
+    // -- number display (`values.md` §5) --------------------------------
+    Builtin {
+        names: &["format_number", "fn.format_number"],
+        arity: Arity::Exact(2),
+        body: format_number,
     },
     Builtin {
         // `fn.coalesce(...)`: the first argument which is not `null`.
@@ -197,6 +318,14 @@ fn bool_(args: &[Value]) -> Result<Value, VmError> {
 fn abs(args: &[Value]) -> Result<Value, VmError> {
     let value = argument(args);
 
+    if let Some(value) = value.as_bigint() {
+        return Ok(Value::from_bigint(value.abs()));
+    }
+
+    if let Some(value) = value.as_decimal() {
+        return Ok(Value::from_decimal(value.abs()));
+    }
+
     if let Some(value) = value.as_signed() {
         return match value.checked_abs() {
             Some(value) => Ok(Value::integer(value)),
@@ -275,27 +404,81 @@ fn join(args: &[Value]) -> Result<Value, VmError> {
 
 /// `clamp(value, min, max)`: `min` if below, `max` if above, else the value.
 fn clamp(args: &[Value]) -> Result<Value, VmError> {
-    let value = number(&args[0])?;
-    let min = number(&args[1])?;
-    let max = number(&args[2])?;
-
-    if min > max {
-        return Err(VmError::new(VmErrorKind::Host {
-            message: format!("clamp(min, max) with min {min} above max {max}"),
-        }));
+    for value in args {
+        if !value.is_number() {
+            return Err(VmError::new(VmErrorKind::ExpectedType {
+                expected: "number",
+                actual: value.type_info(),
+            }));
+        }
     }
 
-    Ok(number_value(value.clamp(min, max)))
+    let Some(above_max) = numeric_cmp(&args[0], &args[2]) else {
+        return Err(VmError::host("clamp: NaN is not ordered"));
+    };
+    let Some(below_min) = numeric_cmp(&args[0], &args[1]) else {
+        return Err(VmError::host("clamp: NaN is not ordered"));
+    };
+    let Some(min_above_max) = numeric_cmp(&args[1], &args[2]) else {
+        return Err(VmError::host("clamp: NaN is not ordered"));
+    };
+
+    if min_above_max.is_gt() {
+        return Err(VmError::host("clamp(min, max) with min above max"));
+    }
+
+    if below_min.is_lt() {
+        return Ok(args[1].clone());
+    }
+
+    if above_max.is_gt() {
+        return Ok(args[2].clone());
+    }
+
+    Ok(args[0].clone())
 }
 
 /// `round_to(value, decimals)`: rounded to that many decimals.
 fn round_to(args: &[Value]) -> Result<Value, VmError> {
-    let value = number(&args[0])?;
-
     let Some(decimals) = args[1].as_signed() else {
+        return Err(expected_int(&args[1]));
+    };
+
+    if let Some(value) = args[0].as_decimal() {
+        if decimals <= 0 {
+            let value = value
+                .round_to(0)
+                .ok_or_else(|| VmError::new(VmErrorKind::Overflow))?;
+            return match value.to_i64() {
+                Some(value) => Ok(Value::integer(value)),
+                None => Ok(Value::from_decimal(value)),
+            };
+        }
+
+        let decimals = u32::try_from(decimals).map_err(|_| VmError::new(VmErrorKind::Overflow))?;
+        return value
+            .round_to(decimals)
+            .map(Value::from_decimal)
+            .ok_or_else(|| VmError::new(VmErrorKind::Overflow));
+    }
+
+    if let Some(value) = args[0].as_bigint() {
+        if decimals <= 0 {
+            return Ok(Value::from_bigint(value.clone()));
+        }
+
+        let decimal = DecimalValue::new(value.as_inner().clone(), 0);
+        let decimals = u32::try_from(decimals).map_err(|_| VmError::new(VmErrorKind::Overflow))?;
+        return decimal
+            .round_to(decimals)
+            .map(Value::from_decimal)
+            .ok_or_else(|| VmError::new(VmErrorKind::Overflow));
+    }
+
+    let Some(value) = args[0].as_float() else {
         return Err(VmError::new(VmErrorKind::ExpectedType {
-            expected: "int",
-            actual: args[1].type_info(),
+            expected: "number",
+            actual: args[0].type_info(),
         }));
     };
 
@@ -309,6 +492,689 @@ fn round_to(args: &[Value]) -> Result<Value, VmError> {
     Ok(Value::float((value * factor).round() / factor))
 }
 
+/// The text of an argument, or the type error the caller should see.
+fn text_arg(value: &Value) -> Result<std::string::String, VmError> {
+    value
+        .as_string()
+        .map(|text| text.as_str().to_owned())
+        .ok_or_else(|| {
+            VmError::new(VmErrorKind::ExpectedType {
+                expected: "string",
+                actual: value.type_info(),
+            })
+        })
+}
+
+/// The items of a list, copied so the function returns a new list and never
+/// mutates its argument (`values.md` §3).
+fn list_arg(value: &Value) -> Result<std::vec::Vec<Value>, VmError> {
+    value
+        .as_vec()
+        .map(|list| list.as_slice().to_vec())
+        .ok_or_else(|| {
+            VmError::new(VmErrorKind::ExpectedType {
+                expected: "list",
+                actual: value.type_info(),
+            })
+        })
+}
+
+fn expected_int(value: &Value) -> VmError {
+    VmError::new(VmErrorKind::ExpectedType {
+        expected: "int",
+        actual: value.type_info(),
+    })
+}
+
+/// `trim(s)`: remove leading and trailing Unicode White_Space.
+fn trim(args: &[Value]) -> Result<Value, VmError> {
+    if args[0].is_null() {
+        return Ok(Value::null());
+    }
+
+    let text = text_arg(&args[0])?;
+    Ok(Value::string(text.trim()))
+}
+
+/// Unicode **simple** case mapping: a character whose mapping would expand
+/// (`ß` → `SS`) stays as it is, so the length never changes.
+fn case_map(value: &Value, upper: bool) -> Result<Value, VmError> {
+    if value.is_null() {
+        return Ok(Value::null());
+    }
+
+    let text = text_arg(value)?;
+    let mapped = text
+        .chars()
+        .map(|character| {
+            let mapped = if upper {
+                character.to_uppercase().collect::<std::vec::Vec<_>>()
+            } else {
+                character.to_lowercase().collect::<std::vec::Vec<_>>()
+            };
+
+            match mapped.as_slice() {
+                [single] => *single,
+                _ => character,
+            }
+        })
+        .collect::<std::string::String>();
+
+    Ok(Value::string(mapped))
+}
+
+fn upper(args: &[Value]) -> Result<Value, VmError> {
+    case_map(&args[0], true)
+}
+
+fn lower(args: &[Value]) -> Result<Value, VmError> {
+    case_map(&args[0], false)
+}
+
+/// `split(s, sep)`: literal separator; `""` splits by character; an empty
+/// input is an empty list.
+fn split(args: &[Value]) -> Result<Value, VmError> {
+    if args[0].is_null() {
+        return Ok(Value::null());
+    }
+
+    let text = text_arg(&args[0])?;
+    let separator = text_arg(&args[1])?;
+
+    if text.is_empty() {
+        return Ok(Value::vec(std::vec::Vec::new()));
+    }
+
+    let parts = if separator.is_empty() {
+        text.chars()
+            .map(|character| Value::string(character.to_string()))
+            .collect::<std::vec::Vec<_>>()
+    } else {
+        text.split(&separator)
+            .map(|part| Value::string(part.to_owned()))
+            .collect::<std::vec::Vec<_>>()
+    };
+
+    Ok(Value::vec(parts))
+}
+
+/// `replace(s, from, to)`: every literal occurrence; an empty `from` is an
+/// error rather than "insert between every character".
+fn replace(args: &[Value]) -> Result<Value, VmError> {
+    if args[0].is_null() {
+        return Ok(Value::null());
+    }
+
+    let text = text_arg(&args[0])?;
+    let from = text_arg(&args[1])?;
+    let to = text_arg(&args[2])?;
+
+    if from.is_empty() {
+        return Err(VmError::host("replace: `from` must not be empty"));
+    }
+
+    Ok(Value::string(text.replace(&from, &to)))
+}
+
+fn starts_with(args: &[Value]) -> Result<Value, VmError> {
+    if args[0].is_null() {
+        return Ok(Value::null());
+    }
+
+    let text = text_arg(&args[0])?;
+    let prefix = text_arg(&args[1])?;
+    Ok(Value::bool(text.starts_with(&prefix)))
+}
+
+fn ends_with(args: &[Value]) -> Result<Value, VmError> {
+    if args[0].is_null() {
+        return Ok(Value::null());
+    }
+
+    let text = text_arg(&args[0])?;
+    let suffix = text_arg(&args[1])?;
+    Ok(Value::bool(text.ends_with(&suffix)))
+}
+
+/// `index_of(s, p)`: 0-based **character** index, or `null` when absent.
+fn index_of(args: &[Value]) -> Result<Value, VmError> {
+    if args[0].is_null() {
+        return Ok(Value::null());
+    }
+
+    let text = text_arg(&args[0])?;
+    let needle = text_arg(&args[1])?;
+
+    if needle.is_empty() {
+        return Ok(Value::integer(0));
+    }
+
+    Ok(match text.find(&needle) {
+        Some(byte) => Value::integer(text[..byte].chars().count() as i64),
+        None => Value::null(),
+    })
+}
+
+/// `matches(s, pattern)`: a search, not a whole-string match. A literal
+/// pattern is validated at compile time; a dynamic one here, reporting the
+/// stable `pattern_syntax` code rather than the engine's message.
+fn matches(args: &[Value]) -> Result<Value, VmError> {
+    if args[0].is_null() {
+        return Ok(Value::null());
+    }
+
+    let text = text_arg(&args[0])?;
+    let pattern = text_arg(&args[1])?;
+
+    crate::regex::is_match(&pattern, &text)
+        .map(Value::bool)
+        .map_err(|error| VmError::host(error.code()))
+}
+
+fn pad(args: &[Value], start: bool) -> Result<Value, VmError> {
+    if args[0].is_null() {
+        return Ok(Value::null());
+    }
+
+    let text = text_arg(&args[0])?;
+    let Some(target) = args[1].as_signed() else {
+        return Err(expected_int(&args[1]));
+    };
+    let fill = text_arg(&args[2])?;
+
+    let mut characters = fill.chars();
+    let Some(fill) = characters.next() else {
+        return Err(VmError::host("pad: `fill` must be exactly one character"));
+    };
+    if characters.next().is_some() {
+        return Err(VmError::host("pad: `fill` must be exactly one character"));
+    }
+
+    let length = text.chars().count();
+    let target = usize::try_from(target).unwrap_or(0);
+
+    if target <= length {
+        return Ok(Value::string(text));
+    }
+
+    let padding = std::iter::repeat_n(fill, target - length).collect::<std::string::String>();
+
+    Ok(Value::string(if start {
+        padding + &text
+    } else {
+        text + &padding
+    }))
+}
+
+fn pad_start(args: &[Value]) -> Result<Value, VmError> {
+    pad(args, true)
+}
+
+fn pad_end(args: &[Value]) -> Result<Value, VmError> {
+    pad(args, false)
+}
+
+/// The sort key of an item: itself, or one field of an object.
+fn sort_key(item: &Value, field: Option<&str>) -> Result<Value, VmError> {
+    let Some(field) = field else {
+        return Ok(item.clone());
+    };
+
+    let Some(object) = item.as_object() else {
+        return Err(VmError::new(VmErrorKind::ExpectedType {
+            expected: "object",
+            actual: item.type_info(),
+        }));
+    };
+
+    Ok(object.get(field).cloned().unwrap_or_else(Value::null))
+}
+
+/// Reject a list whose keys cannot be ordered, before sorting touches them.
+fn validate_keys(keys: &[Value]) -> Result<(), VmError> {
+    let mut kind: Option<&'static str> = None;
+
+    for key in keys {
+        if key.is_null() {
+            continue;
+        }
+
+        let current = if key.is_number() {
+            if key.as_float().is_some_and(f64::is_nan) {
+                return Err(VmError::host("sort: cannot compare NaN"));
+            }
+            "number"
+        } else if key.is_string() {
+            "string"
+        } else if key.is_bool() {
+            "bool"
+        } else {
+            return Err(VmError::host(format!(
+                "sort: cannot compare a {}",
+                key.type_info().name
+            )));
+        };
+
+        match kind {
+            Some(previous) if previous != current => {
+                return Err(VmError::host(format!(
+                    "sort: a list cannot mix {previous} and {current}"
+                )));
+            }
+            Some(_) => {}
+            None => kind = Some(current),
+        }
+    }
+
+    Ok(())
+}
+
+fn compare_keys(a: &Value, b: &Value, descending: bool) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+
+    // `null` (including a missing field) is first regardless of direction,
+    // which is the rule `order_by` uses (`values.md` §3).
+    let ordering = if a.is_null() || b.is_null() {
+        match (a.is_null(), b.is_null()) {
+            (true, true) => Ordering::Equal,
+            (true, false) => Ordering::Less,
+            (false, true) => Ordering::Greater,
+            (false, false) => Ordering::Equal,
+        }
+    } else if a.is_number() && b.is_number() {
+        numeric_cmp(a, b).unwrap_or(Ordering::Equal)
+    } else if let (Some(a), Some(b)) = (a.as_string(), b.as_string()) {
+        a.as_str().as_bytes().cmp(b.as_str().as_bytes())
+    } else {
+        match (a.as_bool(), b.as_bool()) {
+            (Some(a), Some(b)) => a.cmp(&b),
+            _ => Ordering::Equal,
+        }
+    };
+
+    if a.is_null() || b.is_null() || !descending {
+        ordering
+    } else {
+        ordering.reverse()
+    }
+}
+
+/// `sort(list)` / `sort(list, "-field")`: stable; a missing field is `null`
+/// and sorts first.
+fn sort(args: &[Value]) -> Result<Value, VmError> {
+    if args[0].is_null() {
+        return Ok(Value::null());
+    }
+
+    let items = list_arg(&args[0])?;
+
+    let (field, descending) = match args.get(1) {
+        None => (None, false),
+        Some(value) => {
+            let text = text_arg(value)?;
+            match text.strip_prefix('-') {
+                Some(rest) => (Some(rest.to_owned()), true),
+                None => (Some(text), false),
+            }
+        }
+    };
+
+    let mut entries = items
+        .into_iter()
+        .map(|item| {
+            let key = sort_key(&item, field.as_deref())?;
+            Ok((item, key))
+        })
+        .collect::<Result<std::vec::Vec<_>, VmError>>()?;
+
+    validate_keys(
+        &entries
+            .iter()
+            .map(|(_, key)| key.clone())
+            .collect::<std::vec::Vec<_>>(),
+    )?;
+
+    entries.sort_by(|(_, a), (_, b)| compare_keys(a, b, descending));
+
+    Ok(Value::vec(
+        entries.into_iter().map(|(item, _)| item).collect(),
+    ))
+}
+
+/// `unique(list)`: preserve the first occurrence, comparing deeply.
+fn unique(args: &[Value]) -> Result<Value, VmError> {
+    if args[0].is_null() {
+        return Ok(Value::null());
+    }
+
+    let items = list_arg(&args[0])?;
+    let mut unique: std::vec::Vec<Value> = std::vec::Vec::new();
+
+    for item in items {
+        let mut duplicate = false;
+
+        for existing in &unique {
+            // Deep equality, plus the numeric equality `==` uses: `1`, `1.0`
+            // and `1.00` are one value even though their representations
+            // differ.
+            let numeric = existing.is_number()
+                && item.is_number()
+                && crate::convert::numeric_eq(existing, &item);
+
+            if existing.try_equal(&item)? || numeric {
+                duplicate = true;
+                break;
+            }
+        }
+
+        if !duplicate {
+            unique.push(item);
+        }
+    }
+
+    Ok(Value::vec(unique))
+}
+
+fn reverse(args: &[Value]) -> Result<Value, VmError> {
+    if args[0].is_null() {
+        return Ok(Value::null());
+    }
+
+    let mut items = list_arg(&args[0])?;
+    items.reverse();
+    Ok(Value::vec(items))
+}
+
+/// `flatten(list)`: one level only; nested lists become their items.
+fn flatten(args: &[Value]) -> Result<Value, VmError> {
+    if args[0].is_null() {
+        return Ok(Value::null());
+    }
+
+    let items = list_arg(&args[0])?;
+    let mut flattened = std::vec::Vec::new();
+
+    for item in items {
+        let inner = item.as_vec().map(|inner| inner.as_slice().to_vec());
+
+        match inner {
+            Some(inner) => flattened.extend(inner),
+            None => flattened.push(item),
+        }
+    }
+
+    Ok(Value::vec(flattened))
+}
+
+/// `sum(list)`: `0` for an empty list; the result follows the `+` rules.
+///
+/// `float` only sums with `float`; mixing it with `int`/`bigint`/`decimal` is
+/// the same error `+` reports. Exact inputs stay exact.
+fn sum(args: &[Value]) -> Result<Value, VmError> {
+    if args[0].is_null() {
+        return Ok(Value::null());
+    }
+
+    let items = list_arg(&args[0])?;
+
+    if items.is_empty() {
+        return Ok(Value::integer(0));
+    }
+
+    for item in &items {
+        if !item.is_number() {
+            return Err(VmError::new(VmErrorKind::ExpectedType {
+                expected: "number",
+                actual: item.type_info(),
+            }));
+        }
+    }
+
+    let has_float = items.iter().any(Value::is_float);
+    let has_decimal = items.iter().any(Value::is_decimal);
+    // A `uint` which does not fit `i64` needs the bigint path too.
+    let has_bigint = items.iter().any(|item| {
+        item.is_bigint() || (item.as_unsigned().is_some() && item.as_signed().is_none())
+    });
+
+    if has_float && items.iter().any(|item| !item.is_float()) {
+        return Err(VmError::host("sum: cannot mix float with an exact number"));
+    }
+
+    if has_float {
+        let mut total = 0f64;
+        for item in &items {
+            total += item.as_float().expect("a float");
+        }
+        return Ok(Value::float(total));
+    }
+
+    if has_decimal || has_bigint {
+        let mut total = DecimalValue::from_i64(0);
+        for item in &items {
+            let Some(value) = exact_decimal(item) else {
+                return Err(VmError::new(VmErrorKind::ExpectedType {
+                    expected: "number",
+                    actual: item.type_info(),
+                }));
+            };
+            total = total
+                .add(&value)
+                .ok_or_else(|| VmError::new(VmErrorKind::Overflow))?;
+        }
+
+        if has_decimal {
+            return Ok(Value::from_decimal(total));
+        }
+
+        // A bigint list whose sum is still integral stays a bigint.
+        return Ok(Value::from_bigint(BigIntValue::from_inner(
+            total.coefficient().clone(),
+        )));
+    }
+
+    let mut total = 0i64;
+    for item in &items {
+        let Some(value) = item.as_signed() else {
+            return Err(VmError::new(VmErrorKind::ExpectedType {
+                expected: "int",
+                actual: item.type_info(),
+            }));
+        };
+        total = total
+            .checked_add(value)
+            .ok_or_else(|| VmError::new(VmErrorKind::Overflow))?;
+    }
+
+    Ok(Value::integer(total))
+}
+
+/// `avg(list)`: `null` for an empty list; exact inputs average as a decimal.
+fn avg(args: &[Value]) -> Result<Value, VmError> {
+    if args[0].is_null() {
+        return Ok(Value::null());
+    }
+
+    let items = list_arg(&args[0])?;
+
+    if items.is_empty() {
+        return Ok(Value::null());
+    }
+
+    for item in &items {
+        if !item.is_number() {
+            return Err(VmError::new(VmErrorKind::ExpectedType {
+                expected: "number",
+                actual: item.type_info(),
+            }));
+        }
+    }
+
+    let has_float = items.iter().any(Value::is_float);
+
+    if has_float && items.iter().any(|item| !item.is_float()) {
+        return Err(VmError::host("avg: cannot mix float with an exact number"));
+    }
+
+    if has_float {
+        let mut total = 0f64;
+        for item in &items {
+            total += item.as_float().expect("a float");
+        }
+        return Ok(number_value(total / items.len() as f64));
+    }
+
+    let mut total = DecimalValue::from_i64(0);
+    for item in &items {
+        let Some(value) = exact_decimal(item) else {
+            return Err(VmError::new(VmErrorKind::ExpectedType {
+                expected: "number",
+                actual: item.type_info(),
+            }));
+        };
+        total = total
+            .add(&value)
+            .ok_or_else(|| VmError::new(VmErrorKind::Overflow))?;
+    }
+
+    let divisor = DecimalValue::from_i64(items.len() as i64);
+    total
+        .div(&divisor)
+        .map(Value::from_decimal)
+        .ok_or_else(|| VmError::new(VmErrorKind::DivideByZero))
+}
+
+fn extreme(args: &[Value], want_max: bool) -> Result<Value, VmError> {
+    if args[0].is_null() {
+        return Ok(Value::null());
+    }
+
+    let items = list_arg(&args[0])?;
+    let mut best: Option<Value> = None;
+
+    for item in items {
+        if !item.is_number() {
+            return Err(VmError::new(VmErrorKind::ExpectedType {
+                expected: "number",
+                actual: item.type_info(),
+            }));
+        }
+
+        let replace = match &best {
+            None => true,
+            Some(current) => match numeric_cmp(&item, current) {
+                Some(ordering) => {
+                    if want_max {
+                        ordering.is_gt()
+                    } else {
+                        ordering.is_lt()
+                    }
+                }
+                None => return Err(VmError::host("min/max: cannot compare NaN")),
+            },
+        };
+
+        if replace {
+            best = Some(item);
+        }
+    }
+
+    Ok(best.unwrap_or_else(Value::null))
+}
+
+fn min(args: &[Value]) -> Result<Value, VmError> {
+    extreme(args, false)
+}
+
+fn max(args: &[Value]) -> Result<Value, VmError> {
+    extreme(args, true)
+}
+
+/// `take(list, n)`: the first `n`; a negative `n` takes from the end.
+fn take(args: &[Value]) -> Result<Value, VmError> {
+    if args[0].is_null() {
+        return Ok(Value::null());
+    }
+
+    let items = list_arg(&args[0])?;
+    let Some(count) = args[1].as_signed() else {
+        return Err(expected_int(&args[1]));
+    };
+
+    let count = count.unsigned_abs().min(items.len() as u64) as usize;
+
+    Ok(Value::vec(if count == 0 {
+        std::vec::Vec::new()
+    } else if args[1].as_signed().expect("checked above") >= 0 {
+        items[..count].to_vec()
+    } else {
+        items[items.len() - count..].to_vec()
+    }))
+}
+
+/// `skip(list, n)`: drop the first `n`; a negative `n` drops from the end.
+fn skip(args: &[Value]) -> Result<Value, VmError> {
+    if args[0].is_null() {
+        return Ok(Value::null());
+    }
+
+    let items = list_arg(&args[0])?;
+    let Some(count) = args[1].as_signed() else {
+        return Err(expected_int(&args[1]));
+    };
+
+    let count = count.unsigned_abs().min(items.len() as u64) as usize;
+
+    Ok(Value::vec(if count == 0 {
+        items
+    } else if args[1].as_signed().expect("checked above") >= 0 {
+        items[count..].to_vec()
+    } else {
+        items[..items.len() - count].to_vec()
+    }))
+}
+
+/// `format_number(v, decimals)`: fixed decimal places, half-even.
+///
+/// Before `decimal` exists this formats through `f64`; when it does, the same
+/// function formats the decimal value exactly (`types.md` §9.4).
+fn format_number(args: &[Value]) -> Result<Value, VmError> {
+    if args[0].is_null() {
+        return Ok(Value::null());
+    }
+
+    let Some(decimals) = args[1].as_signed() else {
+        return Err(expected_int(&args[1]));
+    };
+
+    let decimals = u32::try_from(decimals)
+        .map_err(|_| VmError::host("format_number: decimals must not be negative"))?;
+    let precision = decimals as usize;
+
+    if args[0].is_number() && !args[0].is_float() {
+        let Some(value) = exact_decimal(&args[0]) else {
+            return Err(VmError::new(VmErrorKind::ExpectedType {
+                expected: "number",
+                actual: args[0].type_info(),
+            }));
+        };
+
+        return value
+            .round_to(decimals)
+            .map(|value| Value::string(value.to_string()))
+            .ok_or_else(|| VmError::new(VmErrorKind::Overflow));
+    }
+
+    let Some(value) = args[0].as_float() else {
+        return Err(VmError::new(VmErrorKind::ExpectedType {
+            expected: "number",
+            actual: args[0].type_info(),
+        }));
+    };
+
+    Ok(Value::string(format!("{value:.precision$}")))
+}
+
 /// `coalesce(...)`: the first argument which is not `null`.
 ///
 /// The last argument's value is the answer when every candidate is `null`,
@@ -319,15 +1185,6 @@ fn coalesce(args: &[Value]) -> Result<Value, VmError> {
         .find(|value| !value.is_null())
         .cloned()
         .unwrap_or_else(Value::null))
-}
-
-fn number(value: &Value) -> Result<f64, VmError> {
-    value.as_float().ok_or_else(|| {
-        VmError::new(VmErrorKind::ExpectedType {
-            expected: "number",
-            actual: value.type_info(),
-        })
-    })
 }
 
 fn number_value(value: f64) -> Value {
@@ -490,8 +1347,8 @@ mod tests {
             Value::integer(5)
         );
         assert_eq!(
-            call(&["round_to"], &[Value::float(3.14159), Value::integer(2)]).unwrap(),
-            Value::float(3.14)
+            call(&["round_to"], &[Value::float(3.125), Value::integer(2)]).unwrap(),
+            Value::float(3.13)
         );
         assert_eq!(
             call(&["round_to"], &[Value::float(3.6), Value::integer(0)]).unwrap(),

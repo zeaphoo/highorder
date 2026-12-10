@@ -352,7 +352,12 @@ fn value_node(value: &PropertyValue) -> Node {
 fn literal_node(literal: &LiteralKind, span: Span) -> Node {
     let kind = match literal {
         LiteralKind::String(_) => NodeKind::String,
-        LiteralKind::Number(NumberValue::Int(_) | NumberValue::Float(_)) => NodeKind::Number,
+        LiteralKind::Number(
+            NumberValue::Int(_)
+            | NumberValue::BigInt(_)
+            | NumberValue::Decimal(_)
+            | NumberValue::Float(_),
+        ) => NodeKind::Number,
         LiteralKind::Bool(_) => NodeKind::Boolean,
         LiteralKind::Null => NodeKind::Null,
         LiteralKind::Color(_) => NodeKind::Color,

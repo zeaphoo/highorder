@@ -1,2 +1,0 @@
-// expect: does not fit in 64 bits
-Program { a: {{ 99999999999999999999 }} }

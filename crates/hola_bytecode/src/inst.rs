@@ -655,6 +655,12 @@ pub enum Kind {
         addr: Address,
         out: Output,
     },
+    /// Start iterating the list/tuple/range at `source`.
+    ///
+    /// The result is an [`crate::value::Iter`] in `out`; `IterNext` advances it.
+    /// Strings are deliberately not accepted: `Each.over` is a collection, and
+    /// a string is a value, not a list of characters (`docs/hola/flow.md` §3.1).
+    IterNew { source: Address, out: Output },
     /// Advance the iterator at `addr`, jumping to `jump` when exhausted.
     IterNext {
         addr: Address,
@@ -728,6 +734,7 @@ impl Kind {
             Kind::MatchType { .. } => "match-type",
             Kind::MatchSequence { .. } => "match-sequence",
             Kind::MatchObject { .. } => "match-object",
+            Kind::IterNew { .. } => "iter-new",
             Kind::IterNext { .. } => "iter-next",
             Kind::Await { .. } => "await",
             Kind::Yield { .. } => "yield",
@@ -870,6 +877,7 @@ impl fmt::Display for Kind {
                 addr,
                 out,
             } => write!(f, " {slot} {exact} {addr} {out}"),
+            Kind::IterNew { source, out } => write!(f, " {source} {out}"),
             Kind::IterNext { addr, jump, out } => write!(f, " {addr} {jump} {out}"),
             Kind::Await { addr, out } => write!(f, " {addr} {out}"),
             Kind::Yield { addr, out } => write!(f, " {addr} {out}"),

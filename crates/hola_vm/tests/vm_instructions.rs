@@ -410,9 +410,6 @@ fn arithmetic_errors_are_structured() {
         (InstArithmeticOp::Rem, 1, 0, |kind| {
             matches!(kind, VmErrorKind::DivideByZero)
         }),
-        (InstArithmeticOp::Div, i64::MIN, -1, |kind| {
-            matches!(kind, VmErrorKind::Overflow)
-        }),
     ];
 
     for (op, a, b, predicate) in cases {
@@ -501,7 +498,7 @@ fn bitwise_and_shift_edge_cases() {
 
 #[test]
 fn power_and_membership_operators() {
-    // `2 ** 10` is an integer, `2 ** -1` a float; `2 ** 63` overflows.
+    // `2 ** 10` is an integer, `2 ** -1` an exact decimal; `2 ** 63` overflows.
     let mut asm = Asm::new();
     let main = asm.function("main", 0, Call::Immediate);
 
@@ -515,7 +512,7 @@ fn power_and_membership_operators() {
     asm.ret(5);
     asm.entry_named("main", main);
 
-    assert_eq!(run(asm.finish(), vec![]).unwrap(), Value::float(1024.5));
+    assert_eq!(run(asm.finish(), vec![]).unwrap(), Value::decimal("1024.5"));
 
     let mut asm = Asm::new();
     let main = asm.function("main", 0, Call::Immediate);
@@ -930,4 +927,52 @@ fn await_passes_a_value_through() {
     let result = run(asm.finish(), vec![]).unwrap();
 
     assert_eq!(result, Value::integer(7));
+}
+
+#[test]
+fn iter_new_walks_a_list_and_rejects_a_string() {
+    let mut asm = Asm::new();
+    let main = asm.function("main", 0, Call::Immediate);
+
+    asm.allocate(5);
+    asm.store_int(10, 0);
+    asm.store_int(20, 1);
+    asm.vec(0, 2, 2);
+    asm.emit(Kind::IterNew {
+        source: Address::new(2),
+        out: Output::keep(Address::new(3)),
+    });
+    let next = asm.emit(Kind::IterNext {
+        addr: Address::new(3),
+        jump: usize::MAX,
+        out: Output::keep(Address::new(4)),
+    });
+    asm.ret(4);
+
+    let end = asm.ip();
+    asm.replace(
+        next,
+        Kind::IterNext {
+            addr: Address::new(3),
+            jump: end,
+            out: Output::keep(Address::new(4)),
+        },
+    );
+    asm.entry_named("main", main);
+
+    assert_eq!(run(asm.finish(), vec![]).unwrap(), Value::integer(10));
+
+    let mut asm = Asm::new();
+    let main = asm.function("main", 0, Call::Immediate);
+    asm.allocate(2);
+    asm.store_string("abc", 0);
+    asm.emit(Kind::IterNew {
+        source: Address::ZERO,
+        out: Output::keep(Address::new(1)),
+    });
+    asm.ret(1);
+    asm.entry_named("main", main);
+
+    let error = run(asm.finish(), vec![]).unwrap_err();
+    assert!(error.to_string().contains("list"), "{error}");
 }

@@ -10,6 +10,8 @@
 use hola_core::Hash;
 
 use crate::any_obj::TypeInfo;
+use crate::value::bigint::BigIntValue;
+use crate::value::decimal::DecimalValue;
 use crate::value::Value;
 
 /// Whether a value is true in a condition (`docs/hola/expressions.md` §5.1).
@@ -21,6 +23,8 @@ pub fn is_truthy(value: &Value) -> bool {
         _ if let Some(value) = value.as_signed() => value != 0,
         _ if let Some(value) = value.as_unsigned() => value != 0,
         _ if let Some(value) = value.as_float() => value != 0.0,
+        _ if let Some(value) = value.as_bigint() => !value.is_zero(),
+        _ if let Some(value) = value.as_decimal() => !value.is_zero(),
         _ if let Some(value) = value.as_string() => !value.is_empty(),
         _ if let Some(value) = value.as_vec() => !value.is_empty(),
         _ if let Some(value) = value.as_object() => !value.is_empty(),
@@ -82,8 +86,8 @@ pub fn length(value: &Value) -> Option<usize> {
 /// type name at all, or a typo?). Aliases are included so `is integer` and
 /// `is int` cannot disagree.
 pub const TYPE_NAMES: &[&str] = &[
-    "null", "bool", "boolean", "int", "integer", "uint", "float", "number", "char", "string",
-    "str", "list", "array", "tuple", "object", "range", "function", "iterator",
+    "null", "bool", "boolean", "int", "integer", "uint", "float", "bigint", "decimal", "number",
+    "char", "string", "str", "list", "array", "tuple", "object", "range", "function", "iterator",
 ];
 
 /// Whether `name` is a type name `is`/`as` accept.
@@ -106,6 +110,8 @@ pub fn is_type(value: &Value, name: &str) -> bool {
         "int" | "integer" => value.is_integer(),
         "uint" => value.as_unsigned().is_some(),
         "float" => value.is_float(),
+        "bigint" => value.is_bigint(),
+        "decimal" => value.is_decimal(),
         "number" => value.is_number(),
         "char" => value.as_char().is_some(),
         "string" | "str" => value.is_string(),
@@ -195,6 +201,81 @@ fn bounds(len: usize, start: Option<i64>, end: Option<i64>) -> (usize, usize) {
     }
 }
 
+/// Compare two numeric values, keeping exact representations exact.
+///
+/// `int`, `bigint` and `decimal` are compared through a common decimal; a pair
+/// which involves `float` is compared as `f64` (which is what IEEE 754 means).
+/// `None` means "not comparable", which is how `NaN` behaves.
+pub fn numeric_cmp(a: &Value, b: &Value) -> Option<std::cmp::Ordering> {
+    if !(a.is_number() && b.is_number()) {
+        return None;
+    }
+
+    if a.is_float() || b.is_float() {
+        return numeric_to_f64(a)?.partial_cmp(&numeric_to_f64(b)?);
+    }
+
+    Some(exact_decimal(a)?.compare(&exact_decimal(b)?))
+}
+
+/// Equality for numbers across representations (`1 == 1.0`, `1 == 1n`).
+pub fn numeric_eq(a: &Value, b: &Value) -> bool {
+    numeric_cmp(a, b) == Some(std::cmp::Ordering::Equal)
+}
+
+/// The `f64` a numeric value means, when the request explicitly asks for one.
+pub fn numeric_to_f64(value: &Value) -> Option<f64> {
+    if let Some(value) = value.as_float() {
+        return Some(value);
+    }
+
+    if let Some(value) = value.as_signed() {
+        return Some(value as f64);
+    }
+
+    if let Some(value) = value.as_unsigned() {
+        return Some(value as f64);
+    }
+
+    if let Some(value) = value.as_bigint() {
+        return value.to_f64();
+    }
+
+    value.as_decimal()?.to_f64()
+}
+
+/// The exact decimal a numeric value means, when it has one.
+pub fn exact_decimal(value: &Value) -> Option<DecimalValue> {
+    if let Some(value) = value.as_decimal() {
+        return Some(value.clone());
+    }
+
+    if let Some(value) = value.as_bigint() {
+        return Some(DecimalValue::new(value.as_inner().clone(), 0));
+    }
+
+    if let Some(value) = value.as_signed() {
+        return Some(DecimalValue::from_i64(value));
+    }
+
+    value
+        .as_unsigned()
+        .map(|value| DecimalValue::new(num_bigint::BigInt::from(value), 0))
+}
+
+/// Whether a numeric value is zero. Non-numbers are not zero.
+pub fn numeric_is_zero(value: &Value) -> bool {
+    if let Some(value) = value.as_bigint() {
+        return value.is_zero();
+    }
+
+    if let Some(value) = value.as_decimal() {
+        return value.is_zero();
+    }
+
+    value.as_float().map(|value| value == 0.0).unwrap_or(false)
+}
+
 /// A failed conversion.
 #[derive(Debug, Clone, Copy)]
 pub enum CastError {
@@ -220,6 +301,18 @@ pub fn cast(value: &Value, target: &str) -> Result<Value, CastError> {
                 return Ok(Value::integer(value as i64));
             }
 
+            if let Some(value) = value.as_bigint() {
+                if let Some(value) = value.to_i64() {
+                    return Ok(Value::integer(value));
+                }
+            }
+
+            if let Some(value) = value.as_decimal() {
+                if let Some(value) = value.to_i64() {
+                    return Ok(Value::integer(value));
+                }
+            }
+
             if let Some(text) = value.as_string() {
                 if let Ok(value) = text.trim().parse::<i64>() {
                     return Ok(Value::integer(value));
@@ -231,15 +324,97 @@ pub fn cast(value: &Value, target: &str) -> Result<Value, CastError> {
                 actual: value.type_info(),
             })
         }
+        "bigint" => {
+            if let Some(value) = value.as_bigint() {
+                return Ok(Value::from_bigint(value.clone()));
+            }
+
+            if let Some(value) = value.as_signed() {
+                return Ok(Value::from_bigint(BigIntValue::from_i64(value)));
+            }
+
+            if let Some(value) = value.as_unsigned() {
+                return Ok(Value::from_bigint(BigIntValue::from_u64(value)));
+            }
+
+            if let Some(text) = value.as_string() {
+                if let Some(value) = BigIntValue::parse(text.trim()) {
+                    return Ok(Value::from_bigint(value));
+                }
+            }
+
+            Err(CastError::NotConvertible {
+                expected: "bigint",
+                actual: value.type_info(),
+            })
+        }
+        "decimal" => {
+            if let Some(value) = value.as_decimal() {
+                return Ok(Value::from_decimal(value.clone()));
+            }
+
+            if let Some(value) = value.as_bigint() {
+                return Ok(Value::from_decimal(DecimalValue::new(
+                    value.as_inner().clone(),
+                    0,
+                )));
+            }
+
+            if let Some(value) = value.as_signed() {
+                return Ok(Value::from_decimal(DecimalValue::from_i64(value)));
+            }
+
+            if let Some(value) = value.as_unsigned() {
+                return Ok(Value::from_decimal(DecimalValue::new(
+                    num_bigint::BigInt::from(value),
+                    0,
+                )));
+            }
+
+            if let Some(value) = value.as_float() {
+                if let Some(value) = DecimalValue::from_f64(value) {
+                    return Ok(Value::from_decimal(value));
+                }
+            }
+
+            if let Some(text) = value.as_string() {
+                if let Some(value) = DecimalValue::parse(text.trim()) {
+                    return Ok(Value::from_decimal(value));
+                }
+            }
+
+            Err(CastError::NotConvertible {
+                expected: "decimal",
+                actual: value.type_info(),
+            })
+        }
         // `number` is deliberately absent: it is the *predicate* "is numeric",
         // and a conversion has to pick between int and float.
-        "float" => value
-            .as_float()
-            .map(Value::float)
-            .ok_or(CastError::NotConvertible {
+        "float" => {
+            if let Some(value) = value.as_float() {
+                return Ok(Value::float(value));
+            }
+
+            if let Some(value) = value.as_bigint() {
+                if let Some(value) = value.to_f64() {
+                    return Ok(Value::float(value));
+                }
+            }
+
+            if let Some(value) = value.as_decimal() {
+                if let Some(value) = value.to_f64() {
+                    return Ok(Value::float(value));
+                }
+            }
+
+            // A numeric string is not accepted: `"1" as float` is a conversion
+            // from text, which `as decimal`/`as int` own; the float branch is
+            // explicitly for numeric values (§9.2 decision 1).
+            Err(CastError::NotConvertible {
                 expected: "float",
                 actual: value.type_info(),
-            }),
+            })
+        }
         "string" | "str" => Ok(Value::string(display_string(value))),
         "bool" | "boolean" => Ok(Value::bool(is_truthy(value))),
         other => Err(CastError::UnknownTarget(Hash::type_hash([other]))),
@@ -319,6 +494,60 @@ mod tests {
         assert!(matches!(
             cast(&Value::integer(1), "wat"),
             Err(CastError::UnknownTarget(_))
+        ));
+    }
+
+    #[test]
+    fn numbers_compare_across_representations() {
+        let int = Value::integer(1);
+        let big = Value::bigint("1");
+        let decimal = Value::decimal("1.00");
+        let float = Value::float(1.0);
+
+        for left in [&int, &big, &decimal] {
+            for right in [&int, &big, &decimal] {
+                assert!(numeric_eq(left, right), "{left} == {right}");
+            }
+            assert!(numeric_eq(left, &float), "{left} == 1.0");
+        }
+
+        assert!(numeric_eq(&Value::integer(1), &Value::float(1.0)));
+        assert!(!numeric_eq(&Value::integer(1), &Value::float(1.5)));
+        assert!(!numeric_eq(
+            &Value::float(f64::NAN),
+            &Value::float(f64::NAN)
+        ));
+    }
+
+    #[test]
+    fn bigint_and_decimal_cast_without_losing_precision() {
+        let big = cast(&Value::integer(5), "bigint").unwrap();
+        assert!(big.is_bigint());
+        assert_eq!(big.to_string(), "5");
+
+        let decimal = cast(&big, "decimal").unwrap();
+        assert!(decimal.is_decimal());
+        assert_eq!(decimal.to_string(), "5");
+
+        assert_eq!(
+            cast(&Value::decimal("12.75"), "int").unwrap(),
+            Value::integer(12)
+        );
+        assert!(matches!(
+            cast(&Value::bigint("99999999999999999999"), "int"),
+            Err(CastError::NotConvertible {
+                expected: "int",
+                ..
+            })
+        ));
+        // `as float` is explicit; `"1" as float` is still not accepted.
+        assert!(cast(&Value::bigint("1"), "float").unwrap().is_float());
+        assert!(matches!(
+            cast(&Value::string("1"), "float"),
+            Err(CastError::NotConvertible {
+                expected: "float",
+                ..
+            })
         ));
     }
 }

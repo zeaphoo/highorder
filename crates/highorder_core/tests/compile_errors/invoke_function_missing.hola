@@ -1,0 +1,5 @@
+// spec: flow.md §4.1
+// tags: compile flow invoke-function
+// error: no Function named `nope`
+// at: 1:11
+Program { InvokeFunction { name: "nope" into: "x" } }

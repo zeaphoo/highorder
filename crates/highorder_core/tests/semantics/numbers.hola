@@ -1,3 +1,5 @@
+// spec: types.md §3
+// tags: numbers arithmetic
 // output:
 // 3.5
 // 2
@@ -6,9 +8,9 @@
 // -4
 // 7
 // true
-// 3
-// 3
-// 0.30000000000000004
+// 3.0
+// 3.0
+// 0.3
 Program {
     ConsoleOut { text: {{ str(7 / 2) }} }
     ConsoleOut { text: {{ str(6 / 3) }} }

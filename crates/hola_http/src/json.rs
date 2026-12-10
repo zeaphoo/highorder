@@ -6,6 +6,7 @@
 //! lists, numbers are numbers. Nothing about the shape is special, so a
 //! document indexes it with the syntax it already has.
 
+use hola_bytecode::value::bigint::BigIntValue;
 use hola_bytecode::value::{Object, Value};
 use serde_json::Value as Json;
 
@@ -19,16 +20,18 @@ pub fn to_value(value: &Json) -> Value {
         Json::Null => Value::null(),
         Json::Bool(value) => Value::bool(*value),
         Json::Number(number) => {
-            if let Some(value) = number.as_i64() {
+            // `arbitrary_precision` keeps the JSON text, which is the only way
+            // to read `1.50` as a decimal with scale 2 instead of an `f64`.
+            let text = number.to_string();
+
+            if text.contains(['.', 'e', 'E']) {
+                Value::decimal(&text)
+            } else if let Some(value) = number.as_i64() {
                 Value::integer(value)
             } else if let Some(value) = number.as_u64() {
-                // A positive integer which does not fit `i64`: the machine has
-                // one integer type, so a value this large is a float rather
-                // than an error. Documents do not carry 64-bit ids with the top
-                // bit set on purpose.
-                Value::float(value as f64)
+                Value::from_bigint(BigIntValue::from_u64(value))
             } else {
-                Value::float(number.as_f64().unwrap_or(f64::NAN))
+                Value::bigint(&text)
             }
         }
         Json::String(value) => Value::string(value.clone()),
@@ -58,7 +61,9 @@ mod tests {
         assert!(parse("null").is_null());
         assert_eq!(parse("true"), Value::bool(true));
         assert_eq!(parse("42"), Value::integer(42));
-        assert_eq!(parse("1.5"), Value::float(1.5));
+        assert_eq!(parse("1.5").to_string(), "1.5");
+        assert!(parse("1.5").is_decimal());
+        assert_eq!(parse("1.50").to_string(), "1.50");
         assert_eq!(parse("\"hola\""), Value::string("hola"));
     }
 
@@ -83,10 +88,15 @@ mod tests {
     }
 
     #[test]
-    fn a_number_too_large_for_i64_becomes_a_float() {
-        assert_eq!(
-            parse("18446744073709551615"),
-            Value::float(1.8446744073709552e19)
-        );
+    fn a_number_too_large_for_i64_becomes_a_bigint() {
+        let value = parse("18446744073709551615");
+        assert!(value.is_bigint());
+        assert_eq!(value.to_string(), "18446744073709551615");
+    }
+
+    #[test]
+    fn a_fraction_keeps_the_json_text() {
+        assert_eq!(parse("0.10").to_string(), "0.10");
+        assert_eq!(parse("1e3").to_string(), "1000");
     }
 }

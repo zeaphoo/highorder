@@ -19,10 +19,10 @@ use crate::value::Value;
 
 /// One frame of the trace an error collected while unwinding.
 ///
-/// Mirrors rune's backtrace, but records what HOLA has: the object-tree
-/// location the instruction was compiled from (`Program.home.ConsoleOut.text`)
-/// rather than a source span for every frame, because the HOLA AST carries no
-/// positions yet.
+/// Mirrors rune's backtrace, but records what HOLA has: the source span and the
+/// object-tree location the instruction was compiled from
+/// (`Program.home.ConsoleOut.text`). The resolved `file:line:column` lives on
+/// the error itself, where the unit's source table is still available.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TraceFrame {
     /// The instruction pointer the frame was executing.
@@ -44,12 +44,32 @@ impl fmt::Display for TraceFrame {
     }
 }
 
+/// A resolved source position: the file name and `line:column` a failure
+/// report prints.
+///
+/// The VM resolves a byte span through the unit's source table when the error
+/// is raised, because only the unit knows which file the span came from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceLocation {
+    /// The source id in the unit which raised the error.
+    pub file: u32,
+    /// The file name, as the compiler was told it.
+    pub name: String,
+    /// 1-based line.
+    pub line: usize,
+    /// 1-based column.
+    pub column: usize,
+    /// The byte range the position came from.
+    pub span: Span,
+}
+
 /// A VM error.
 #[derive(Debug, Clone)]
 pub struct VmError {
     kind: Box<VmErrorKind>,
     ip: Option<usize>,
     span: Option<Span>,
+    source: Option<SourceLocation>,
     location: Option<String>,
     trace: Vec<TraceFrame>,
 }
@@ -61,6 +81,7 @@ impl VmError {
             kind: Box::new(kind),
             ip: None,
             span: None,
+            source: None,
             location: None,
             trace: Vec::new(),
         }
@@ -127,6 +148,23 @@ impl VmError {
         self.span
     }
 
+    /// Attach a resolved source position.
+    #[must_use]
+    pub fn with_source(mut self, source: SourceLocation) -> Self {
+        if self.source.is_none() {
+            self.span = Some(source.span);
+            self.source = Some(source);
+        }
+
+        self
+    }
+
+    /// The resolved source position, if the unit had a source table.
+    #[inline]
+    pub fn source(&self) -> Option<&SourceLocation> {
+        self.source.as_ref()
+    }
+
     /// Attach the object-tree location the error happened at.
     #[must_use]
     pub fn with_location(mut self, location: impl Into<String>) -> Self {
@@ -159,6 +197,27 @@ impl VmError {
 
 impl fmt::Display for VmError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(source) = &self.source {
+            match &self.location {
+                Some(location) => write!(
+                    f,
+                    "at {}:{}:{} ({location}): {}",
+                    source.name, source.line, source.column, self.kind
+                )?,
+                None => write!(
+                    f,
+                    "at {}:{}:{}: {}",
+                    source.name, source.line, source.column, self.kind
+                )?,
+            }
+
+            for frame in &self.trace {
+                write!(f, "\n  in {frame}")?;
+            }
+
+            return Ok(());
+        }
+
         match (&self.location, self.ip, self.span) {
             (Some(location), Some(ip), Some(span)) => write!(
                 f,

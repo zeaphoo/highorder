@@ -1,3 +1,5 @@
+// spec: design.md §2
+// tags: declarations into locals
 // output:
 // 0
 // a

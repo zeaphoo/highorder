@@ -1,0 +1,8 @@
+// spec: flow.md §4.6
+// tags: compile flow routine recursion
+// error: Routine `save` calls itself (directly or indirectly)
+// at: 2:50
+Program {
+    Routine { name: "save" InvokeRoutine { name: "save" } }
+    InvokeRoutine { name: "save" }
+}

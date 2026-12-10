@@ -1,0 +1,5 @@
+// spec: values.md §7.3
+// tags: compile regex forbidden
+// error: pattern_syntax
+// at: 1:52
+Program { ConsoleOut { text: {{ str(matches("abc", "[[:alpha:]]")) }} } }

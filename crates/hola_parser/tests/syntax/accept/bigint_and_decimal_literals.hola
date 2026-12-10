@@ -1,0 +1,10 @@
+// A fraction is a decimal whose scale is the written one; an integer which
+// does not fit in `i64` is a bigint rather than an error (types.md §9.1–§9.2).
+Program {
+    locals: {
+        price: 12.50
+        huge: 99999999999999999999
+        grouped: 1_000_000
+    }
+    ConsoleOut { text: {{ str(locals.price) }} }
+}

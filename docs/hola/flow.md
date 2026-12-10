@@ -2,9 +2,9 @@
 
 本文定义**一个值怎么选、一段命令跑几次、一段逻辑怎么复用**。
 
-> 状态：**规范草案，全部未实现**。本版已实现的流控只有表达式里的 `?:` / `??` /
-> `&&` / `||` 和 `JumpIf*` 指令（[expressions.md](./expressions.md) §5.1、§5.4）。本文的
-> `when`、`Branch`、`Each`、`Function` 都还没有生产者。
+> 状态：**已实现**。`when`、`Branch`、`Each`、`Match`、`Function`/`InvokeFunction`、
+> `Routine`/`InvokeRoutine`、`Action`/`InvokeAction` 都有生产者；`Foreach` 的渲染展开
+> 随 P6 的页面层落地（`it_index` 同）。
 >
 > 相关：[design.md](./design.md) §2（声明而不是语句）、
 > [expressions.md](./expressions.md) §6（作用域）、
@@ -310,8 +310,8 @@ ConsoleOut { text: {{ "bye " + locals.who }} }                      // ✅ 复�
 `Action` 已经定义好了（[builtin-objects.md](./builtin-objects.md) §3.5）：自己的
 `locals` + 命令步骤 + `args` 绑定。它就是效果世界的函数。
 
-> 未实现的部分与本文无关：`Action` 需要一个"在执行内部调用一段命令树"的能力，
-> 而当前 VM 只有"调用函数"。
+`Action` 与 `Function` 共用同一种 `UnitFn::Offset` 帧；区别只在体是命令列表还是
+一个 `result` 表达式。
 
 ### 4.3 三者的关系
 
@@ -467,15 +467,15 @@ Program {
 | 构造 | 指令 | 现状 |
 |---|---|---|
 | 表达式 `?:` / `??` / `&&` / `||` | `JumpIf` / `JumpIfNull` / `JumpIfNot` | ✅ 编译器已发（`compiler.rs:815-831`） |
-| 命令上的 `when` | `JumpIfNot` 包住整条命令 | ❌ 待接 |
-| `Branch` | 同上 + `Jump` 跳过 `otherwise` | ❌ 待接 |
-| `Each.over` | `IterNext`（跳到 `jump` 即迭代结束）+ 一个计数器槽（`index`） | ❌ 指令已有（`inst.rs:659`），**没有生产者** |
-| `Each.alt` | 循环前判空 → 跳转 | ❌ 待接 |
-| `Foreach` | 渲染层展开，不进字节码 | ❌ 待接（无渲染器） |
-| `Function` | `UnitFn::Offset { args, captures: None }` + 体尾 `Return { addr }` | ❌ 指令契约已有 |
-| `InvokeFunction` | `Call` + 一条 `Await` + `IndexSet` 写 `into:`（与普通命令同形） | ❌ 待接 |
-| `InvokeRoutine` | **无**：编译期把命令体展开到调用点（与 `Branch` / `Each` 的主体一样是内联） | ❌ 待接 |
-| `Match` | 值位置：`JumpIf` 链 + 结果槽 | ❌ 待接 |
+| 命令上的 `when` | `JumpIfNot` 包住整条命令 | ✅ |
+| `Branch` | 同上 + `Jump` 跳过 `otherwise` | ✅ |
+| `Each.over` | `IterNew` + `IterNext`（跳到 `jump` 即迭代结束）+ 一个计数器槽（`index`） | ✅ |
+| `Each.alt` | 循环前判空 → 跳转 | ✅ |
+| `Foreach` | 渲染层展开，不进字节码 | 📝 P6（无渲染器） |
+| `Function` | `UnitFn::Offset { args, captures: None }` + 体尾 `Return { addr }` | ✅ |
+| `InvokeFunction` | `Call` + 一条 `Await` + `IndexSet` 写 `into:`（与普通命令同形） | ✅ |
+| `InvokeRoutine` | **无**：编译期把命令体展开到调用点（与 `Branch` / `Each` 的主体一样是内联） | ✅ |
+| `Match` | 值位置：`JumpIf` 链 + 结果槽 | ✅ |
 
 字段处理顺序：**`when` 先于一切**（包括 `into:` 的写入）；`Branch` / `Each` 的
 `when` 是外层，内部的子对象再逐条判各自的 `when`。

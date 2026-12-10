@@ -202,9 +202,15 @@ pub enum LiteralKind {
 }
 
 /// A number, keeping the distinction the source made.
-#[derive(Debug, PartialEq, Clone, Copy)]
+///
+/// A fraction (`12.50`) is a `decimal`, not a `float`: `docs/hola/types.md`
+/// §9.2 decision 2. `Float` remains for values a host or a test constructs
+/// directly; there is no float literal.
+#[derive(Debug, PartialEq, Clone)]
 pub enum NumberValue {
     Int(i64),
+    BigInt(String),
+    Decimal(String),
     Float(f64),
 }
 

@@ -1,0 +1,7 @@
+// spec: query.md §2
+// tags: compile query not-implemented
+// error: `Query` is specified but not implemented yet (query.md §2)
+// at: 2:5
+Program {
+    Query { }
+}

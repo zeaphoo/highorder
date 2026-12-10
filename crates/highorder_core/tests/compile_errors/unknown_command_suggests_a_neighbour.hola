@@ -1,0 +1,5 @@
+// spec: builtin-objects.md §7
+// tags: compile command suggestion
+// error: no function named `Console` (did you mean ConsoleInput, ConsoleOut?)
+// at: 1:11
+Program { Console { } }

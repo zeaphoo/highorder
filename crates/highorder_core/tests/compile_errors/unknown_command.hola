@@ -1,0 +1,7 @@
+// spec: builtin-objects.md §7
+// tags: compile command unknown
+// error: no function named `Nope`
+// at: 2:5
+Program {
+    Nope { }
+}

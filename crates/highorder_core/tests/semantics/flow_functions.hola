@@ -1,0 +1,27 @@
+// spec: flow.md §4.1
+// tags: flow function invoke-function defaults recursion
+// output:
+// Ada Lovelace
+// Ada 
+// 120
+// Grace 
+Function {
+    name: "full_name"
+    locals: { first: "" last: "" }
+    result: {{ locals.first + " " + locals.last }}
+}
+
+Function {
+    name: "fact"
+    locals: { n: 0 }
+    result: {{ locals.n <= 1 ? 1 : locals.n * fact(locals.n - 1) }}
+}
+
+Program {
+    ConsoleOut { text: {{ full_name("Ada", "Lovelace") }} }
+    ConsoleOut { text: {{ full_name("Ada") }} }
+    ConsoleOut { text: {{ str(fact(5)) }} }
+
+    InvokeFunction { name: "full_name" args: { first: "Grace" } into: "who" }
+    ConsoleOut { text: {{ locals.who }} }
+}

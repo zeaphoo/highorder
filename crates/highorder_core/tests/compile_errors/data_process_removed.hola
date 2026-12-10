@@ -1,0 +1,5 @@
+// spec: design.md §2
+// tags: compile legacy removed
+// error: `DataProcess` was removed: commands already run in document order, so write them as siblings
+// at: 1:11
+Program { DataProcess { } }

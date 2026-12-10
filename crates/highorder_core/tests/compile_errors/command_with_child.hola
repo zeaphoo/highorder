@@ -1,0 +1,5 @@
+// spec: builtin-objects.md §6.2
+// tags: compile command children
+// error: `ConsoleOut` is a command and cannot contain `ConsoleOut` here; commands run in document order as siblings
+// at: 1:34
+Program { ConsoleOut { text: "x" ConsoleOut { text: "y" } } }

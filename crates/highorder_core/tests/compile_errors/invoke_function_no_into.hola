@@ -1,0 +1,5 @@
+// spec: flow.md §4.1
+// tags: compile flow invoke-function
+// error: InvokeFunction.into is required
+// at: 1:11
+Program { InvokeFunction { name: "f" } }

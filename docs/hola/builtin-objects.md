@@ -544,9 +544,9 @@ Page {
 （默认参数见 [types.md](./types.md) §9.4）。纯函数，但 `decimal` 还不存在，所以
 排在它之后。
 
-**实现状态**：已实现的是只依赖参数的那批，且不带 `fn.` 前缀的写法同样可用
-（`len(x)` 与 `fn.len(x)` 是同一个函数）。它们随 `App` 自动安装
-（`hola_bytecode::builtins`）。其余函数都需要能力：`fn.now`/`fn.today` 要
+**实现状态**：已实现的是只依赖参数的那批（下表 + 上面的值层函数），且不带
+`fn.` 前缀的写法同样可用（`len(x)` 与 `fn.len(x)` 是同一个函数）。它们随 `App`
+自动安装（`hola_bytecode::builtins`）。其余函数都需要能力：`fn.now`/`fn.today` 要
 时钟、`fn.random` 要随机源、`fn.format_datetime` 要时区 —— 这些属于
 `hola_system`，按需安装，目前都还没有实现。变参已经支持
 （`Arity::AtLeast`），`fn.coalesce(...)` 就是靠它。
@@ -562,8 +562,14 @@ Page {
 | `is_empty(value)` | 长度为零；`null` 为 `true` |
 | `join(list, separator)` | 元素的字符串形式拼接 |
 | `clamp(value, min, max)` | 限制在区间内 |
-| `round_to(value, decimals)` | 舍入到指定小数位；`decimals` ≤ 0 得整数。小数面量变 `decimal` 后按上下文舍入（默认 half-even，[types.md](./types.md) §9.4）；当前对 `float` 用的是 half-away-from-zero，会统一 |
+| `round_to(value, decimals)` | 舍入到指定小数位；`decimals` ≤ 0 得整数。`decimal` 用 half-even；`float` 仍是浮点路径的舍入（[types.md](./types.md) §9.4） |
 | `coalesce(a, b, …)` | 第一个非 `null` 的参数；全为 `null` 得 `null` |
+
+**值层函数也已落地**：`trim` / `upper` / `lower` / `split` / `replace` /
+`starts_with` / `ends_with` / `index_of` / `pad_start` / `pad_end`（字符串），
+`sort` / `unique` / `reverse` / `flatten` / `sum` / `avg` / `min` / `max` /
+`take` / `skip`（集合），`format_number`（数字显示），`matches`（正则）。
+语义与边界以 [values.md](./values.md) §2、§3、§5、§7 为准；`fn.` 前缀与裸名等价。
 
 | 函数 | 说明 |
 |---|---|

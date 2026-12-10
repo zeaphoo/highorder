@@ -1,0 +1,26 @@
+// spec: flow.md §4.2
+// tags: flow action invoke-action defaults
+// output:
+// hi Ada
+// done
+// hi 
+// done
+// hi outer
+// done
+Action {
+    name: "greet"
+    locals: { who: "" }
+    ConsoleOut { text: {{ "hi " + locals.who }} }
+    ConsoleOut { text: "done" }
+}
+
+Action {
+    name: "outer"
+    InvokeAction { name: "greet" args: { who: "outer" } }
+}
+
+Program {
+    InvokeAction { name: "greet" args: { who: "Ada" } }
+    InvokeAction { name: "greet" }
+    InvokeAction { name: "outer" }
+}

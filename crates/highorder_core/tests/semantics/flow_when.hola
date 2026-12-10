@@ -1,0 +1,24 @@
+// spec: flow.md §2.2
+// tags: flow when branch otherwise
+// output:
+// null
+// other
+// yes
+Program {
+    locals: { ready: false }
+
+    ConsoleOut { text: "hidden" when: {{ locals.ready }} into: "x" }
+    ConsoleOut { text: {{ str(locals.x) }} }
+
+    Branch {
+        when: {{ false }}
+        ConsoleOut { text: "body" }
+        otherwise: [ ConsoleOut { text: "other" } ]
+    }
+
+    Branch {
+        when: {{ true }}
+        ConsoleOut { text: "yes" }
+        otherwise: [ ConsoleOut { text: "no" } ]
+    }
+}

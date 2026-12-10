@@ -1,0 +1,17 @@
+// spec: flow.md §4.6
+// tags: flow routine invoke-routine when inline
+// output:
+// saved x
+// saved x
+Program {
+    locals: { title: "x" }
+
+    Routine {
+        name: "save"
+        ConsoleOut { text: {{ "saved " + locals.title }} }
+    }
+
+    InvokeRoutine { name: "save" }
+    InvokeRoutine { name: "save" when: {{ false }} }
+    InvokeRoutine { name: "save" when: {{ true }} }
+}

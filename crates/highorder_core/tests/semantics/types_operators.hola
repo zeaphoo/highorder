@@ -1,3 +1,5 @@
+// spec: types.md §6
+// tags: is as operators
 // output:
 // true
 // false
@@ -19,7 +21,7 @@ Program {
     ConsoleOut { text: {{ str(null is null) }} }
     ConsoleOut { text: {{ str([1] is list) }} }
     ConsoleOut { text: {{ str([1] is tuple) }} }
-    ConsoleOut { text: {{ str(1 + 1 as float) }} }
+    ConsoleOut { text: {{ str((1 as float) + (1 as float)) }} }
     ConsoleOut { text: {{ str("42" as int) }} }
     ConsoleOut { text: {{ str(2.9 as int) }} }
 }

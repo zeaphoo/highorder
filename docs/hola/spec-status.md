@@ -17,11 +17,13 @@
 | 词法与文档结构（对象、属性、列表、注释） | [grammar.ebnf](./grammar.ebnf)、[language-spec.md](./language-spec.md) | ✅ 语料可执行（`hola_parser/tests/syntax/`） |
 | 表达式（运算、优先级、`??`/`?:`/`?.`、切片、调用、`is`/`as`） | [expressions.md](./expressions.md) | ✅ 语料 + 语义用例 |
 | 值类型（7 种、相等、真值、显示、转换、`null` 传播） | [types.md](./types.md) | ✅ 语义用例（`highorder_core/tests/semantics/`） |
-| `bigint` / `decimal` | [types.md](./types.md) §9.1–9.4 | 📝 **定义完成，未实现**：名字、隐式转换规则、小数面量、任意精度、除法精度（34 位、half-even）都定了 |
+| `bigint` / `decimal` | [types.md](./types.md) §9.1–9.4 | ✅ 字面量、精确提升、任意精度、默认 34 位 half-even 除法、JSON 精确解析；📝 显式 `divide(a,b,precision,mode)`；语料在 `highorder_core/tests/numerics.rs` |
 | 声明而非语句、`into:` 绑定 | [design.md](./design.md) §2、§2.1 | ✅ 语义用例 |
 | 作用域与上下文变量 | [expressions.md](./expressions.md) §6 | ✅ `locals`；📝 `user`/`it`/`error`；📝 `values`/`meta`/`it_index`（[page.md](./page.md) §4） |
-| 纯函数（`len`/`str`/…/`coalesce`） | [builtin-objects.md](./builtin-objects.md) §7 | ✅（11 个）+ 📝 需要能力的那批 |
-| 值层：字符串 / 集合 / 数字显示 / 日期 / 正则 | [values.md](./values.md) | 📝 函数语义、边界、正则引擎约束已定义；未实现（`date`/`datetime` 见 [types.md](./types.md) §9.5） |
+| 纯函数（`len`/`str`/…/`coalesce`） | [builtin-objects.md](./builtin-objects.md) §7 | ✅（11 个）+ ✅ 值层字符串/集合/显示/正则（`values.md` §2/§3/§5/§7）+ 📝 高阶函数/日期 |
+| 值层：字符串 / 集合 / 数字显示 | [values.md](./values.md) §2、§3、§5 | ✅ 已实现，语料在 `highorder_core/tests/values.rs` |
+| 值层：高阶函数 / 日期 | [values.md](./values.md) §4、§6 | 📝 高阶函数等 P3d（`Function` 已实现）；日期缺类型 |
+| 值层：正则 | [values.md](./values.md) §7 | ✅ `matches` 与字面量编译期校验已实现；`Property.pattern` / `Validate.pattern` 随 P4 接 |
 | 命令 = `Call`、一次 `Await` | [design.md](./design.md) §4、[vm-async.md](./vm-async.md) | ✅ |
 
 ## 2. 内置对象
@@ -31,8 +33,8 @@
 | `Program` / `ConsoleOut` / `ConsoleInput` | [io-objects.md](./io-objects.md) | ✅ |
 | `Fetch`（含 TLS、`as: "json"`） | [net-objects.md](./net-objects.md) | ✅ |
 | 事件 / 钩子 | [builtin-objects.md](./builtin-objects.md) §6 | 📝 形状已定义，未实现（无渲染器） |
-| `Action` / `InvokeAction` | §3.5、§5.2 | 📝 调用语义已定义，未实现 |
-| `Function`（纯函数） | §3.6 | 📝 参数即 `locals`、元数编译期检查，见 [flow.md](./flow.md) §4.1 |
+| `Action` / `InvokeAction` | §3.5、§5.2 | ✅ 已实现（`InvokeAction`、`ExecuteAction` 兼容写法仍 📝） |
+| `Function`（纯函数） | §3.6 | ✅ 参数即 `locals`、元数编译期检查，见 [flow.md](./flow.md) §4.1 |
 | `Query` / `Aggregate` | [query.md](./query.md) | 📝 `filter` 是表达式、可下推子集、编译产物、store 契约、排序分页、聚合空集语义已定义；未实现 |
 | `LocalValue` | [query-objects.md](./query-objects.md) §1.2 | 📝 参数已定义，未实现 |
 | `CreateObject` / `UpdateObject` / `DeleteObject` | [data-objects.md](./data-objects.md) §3 | 📝 写语义（`patch` + `unset`）、寻址、失败、返回已定义 |
@@ -42,11 +44,11 @@
 | `Format` / `Expr` | [query-objects.md](./query-objects.md) §1.5 | 📝 模板语法已定义；`DatetimeFormat` ❓（没有日期类型） |
 | 失败（`on_error` / `OnError` / `error` / `Assert` / 失败报告） | [failure.md](./failure.md) | 📝 分类、同形形式、冒泡、错误码、兜底层级、`Assert` 与报告形状已定义；未实现 |
 | 模块与应用（编译输入、全局名字、无 `Import`） | [modules.md](./modules.md) | 📝 编译单位、名字唯一性、目录不参与命名已定义；未实现 |
-| 流控（`when` / `Branch` / `Each` / `Function` / `InvokeFunction` / `Routine` / `InvokeRoutine`） | [flow.md](./flow.md) | 📝 参数、语义、失败、可见性已定义；未实现 |
+| 流控（`when` / `Branch` / `Each` / `Function` / `InvokeFunction` / `Routine` / `InvokeRoutine` / `Match` / `Action`） | [flow.md](./flow.md) | ✅ 已实现；`Foreach` / `it_index` 随 P6；容器级 `on_error` 随 P2 |
 | `Page` 应用：URL → 渲染树 → 客户端渲染 → 事件回传 | [page.md](./page.md) | 📝 页面即 URL、`name`/`meta`/`values`、`effects`、`revision`、全量树 + diff 已定义；服务端未实现（渲染树协议与渲染器 ✅） |
 | `Page` / `Modal` / `Component` / `ComponentUse` | [builtin-objects.md](./builtin-objects.md) §3 | 📝 属性表 + [page.md](./page.md) §2.1 的展开规则；`Modal` 只能随 `ShowModal` 的 `effects` 下发（§6.1） |
 | UI 对象（54 行 / 55 个名字） | [ui-objects.md](./ui-objects.md) | 📝 属性→组件映射、`style` 映射、`Unknown` 兜底已定；一半对象已接入（`webclient-react`） |
-| `Foreach` / `Match` | [query-objects.md](./query-objects.md) §1 | 📝 `it` 绑定、空集合（`alt`）、值/命令位置的区别定义在 [flow.md](./flow.md) §2.4、§3.2 |
+| `Foreach` / `Match` | [query-objects.md](./query-objects.md) §1 | `Match` ✅；`Foreach` 📝 随 P6（`it` 绑定/`alt` 已由 `Each` 验证） |
 | `Validate` | [builtin-objects.md](./builtin-objects.md) §5.3 | 📝 规则词表、错误码、顺序、跨端分工已定义；`ValidateLocals` 是兼容写法 |
 | `ConditionCheck` | §5.3 | 📝 定义为 `when` 的兼容写法（[flow.md](./flow.md) §2.2），未实现 |
 | 导航/界面命令（`RouteTo`/`ShowModal`/…） | §5.4 | 📝 服务端执行、结果变响应的 `effects`（[page.md](./page.md) §6）；未实现 |
@@ -64,7 +66,7 @@
 |---|---|---|
 | VM 可进 tokio 任务、取消、预算 | [vm-migration.md](./vm-migration.md) P8 | ✅ |
 | 异步：命令返回一个 `Future`，一次 `await` | [vm-async.md](./vm-async.md) | ✅ |
-| 指令集（59 条） | [vm-architecture.md](./vm-architecture.md) | ✅ 实现；**37 条没有生产者**，分类见 [vm-testing.md](./vm-testing.md) §3.1 |
+| 指令集（60 条） | [vm-architecture.md](./vm-architecture.md) | ✅ 实现；`IterNew`/`IterNext` 随 `Each` 有了生产者，剩余无生产者项见 [vm-testing.md](./vm-testing.md) §3.1 |
 | 服务端：`POST /run` | [vm-migration.md](./vm-migration.md) P8.12 | ✅ 最小形态（无输入、返回字符串）；**将改名到 `/_ho/api/call`**（[serve.md](./serve.md) §3） |
 | 服务：`/_ho/` 保留前缀、端点、SPA fallback | [serve.md](./serve.md) | 📝 前缀、硬性规则、端点已定义；服务端仍用旧路径 |
 | `Serve` / `Service` / WebSocket | [service.md](./service.md) | 📝 交付方式、端点契约（method/path/auth/args/result）、WS 的 call 与 topic 已定义；未实现 |
@@ -86,9 +88,8 @@
 
 按"卡住实现的程度"排序：
 
-1. **流控能不能落地**（📝）：`when` / `Branch` / `Each` 只是 `JumpIf*` 与 `IterNext`，
-   是唯一"定义完整、成本最低、卡住所有真实逻辑"的一层 —— 任何 `Action`/`Page` 都先要它
-   （[flow.md](./flow.md)）。
+1. ~~**流控能不能落地**~~ ✅：`when` / `Branch` / `Each` / `Function` / `Routine` /
+   `Match` / `Action` 已落地；下一步是 P2 失败处理（[roadmap.md](./roadmap.md)）。
 2. **`Page` 的服务端执行**（📝，定义已齐）：定义在 [page.md](./page.md)，缺的只是实现 ——
    服务端把 `elements` 求值成一棵渲染树、`name`/`meta` 的事件路由、`effects`。它仍是唯一
    让 `Page`/UI/事件整条链路悬空的一层。
@@ -96,13 +97,18 @@
    但"所有会话共享的一份可变状态"还没有——`Store` 大概够用，先不做。
 4. **`Schema` 的引用完整性**（📝 缺一条）：影响 store 的实现形状。模式演进已定，见
    [migration.md](./migration.md) 与 [data-model.md](./data-model.md) §4.4。
-5. **值层函数**（📝）：字符串与集合的纯函数不需要新类型、新指令，是唯一"当天能
-   落地、且立刻让表达式写得出来"的一批（[values.md](./values.md) §10）。
+5. **值层函数**（✅ 字符串/集合/数字显示 + `bigint`/`decimal`）：已落地；下一步是
+   正则（P3c），见 [roadmap.md](./roadmap.md)。
 
 ## 6. 维护规则
 
-- 新增一个对象时，先在本清单里定它的状态，再去写对象文档 —— 顺序反了就会出现
+- 新增一个对象时，先在 `crates/hola_bytecode/src/registry.rs` 里加一行（名字、类别、
+  状态、规范位置），再写对象文档，最后写实现与用例 —— 顺序反了就会出现
   "100 个对象、4 个实现"这种局面；
 - 一个 `❓` 变成 `📝` 的条件是：**参数、语义、失败方式、可见性**四件都写了；
-- 一个 `📝` 变成 `✅` 的条件是：有可执行用例（`hola_parser/tests/syntax/`、
-  `highorder_core/tests/semantics/`，或对象自己的集成测试）。
+- 一个 `📝` 变成 `✅` 的条件是：有可执行用例，并且用例带 `// spec:` 指向本文档
+  对应的章节（`hola_parser/tests/syntax/`、`highorder_core/tests/semantics/`、
+  `compile_errors/`、`runtime_errors/`，或对象自己的集成测试）；
+- 先做哪一层、每层要补多少语料，见 [roadmap.md](./roadmap.md)；
+- `scripts/spec-coverage.sh` 会拒绝没有 `// spec:` 的语料。本清单与注册表不一致时，
+  以注册表为准并同时修正两处。
