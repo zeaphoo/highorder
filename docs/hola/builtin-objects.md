@@ -454,6 +454,7 @@ Validate {
 | 错误码 | 封闭清单：`required`、`min_length`、`max_length`、`min`、`max`、`email_format`、`pattern`、`<Function 名>`（[values.md](./values.md) §8） |
 | 文案 | **不在服务端**。客户端按错误码查 i18n（`packages/webclient-core/src/locales/`） |
 | 副作用 | 没有：只读 `locals`，不写任何东西 |
+| 失败 | **不失败**：返回错误码。要分支用 `Branch`，不要用 `on_error`（[failure.md](./failure.md) §11） |
 | 谁能跑 | 服务端全部规则；客户端只能跑 `required` / 长度 / `min` / `max` / `format`（正则引擎不跨端，[values.md](./values.md) §7.6） |
 | 顺序 | 按声明顺序逐字段检查；`shape:` 的规则先于本对象写的规则 |
 
@@ -463,6 +464,7 @@ Validate {
 | 对象 | 常用属性 | 说明 |
 |---|---|---|
 | `Validate` | `into`、`shape`、字段名 → 规则 | 校验 `locals`，返回错误码清单 |
+| `Assert` | `condition`、`message`、`code`、`details` | 不变量检查；为假即中止，**不可捕获**（[failure.md](./failure.md) §5） |
 | `ConditionCheck` | `condition`、`on_false` | **兼容写法**：现在是命令上的 `when`（[flow.md](./flow.md) §2.2） |
 
 ### 5.4 导航与界面命令
@@ -522,7 +524,7 @@ Button {
 | 谁触发 | 渲染器/客户端，不是语言层 |
 | 在哪执行 | 服务端一次执行（与 `Program` 同一条执行路径，见 [design.md](./design.md) §4） |
 | 顺序 | 列表按书写顺序，逐个 `await` 完毕再下一个 |
-| 失败 | 一条命令失败 → 该事件剩余的命令不执行，整个执行失败（本版没有错误处理语句） |
+| 失败 | 一条命令失败 → 该事件剩余的命令不执行，整个执行失败；该元素上写了 `on_error` 则就地处理（[failure.md](./failure.md)） |
 | 能读什么 | 该元素的 `locals`（`{{ locals.x }}`）；`it`/`value` **本版不提供**（[expressions.md](./expressions.md) §6.2） |
 | 能写什么 | `into:` 写该元素的 `locals`；数据命令写存储 |
 | 返回值 | 事件没有返回值；最后一条命令的返回值被丢弃 |

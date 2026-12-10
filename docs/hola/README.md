@@ -20,6 +20,7 @@ Hola（HighOrder Language）是 HighOrder 平台的声明式应用描述语言�
 | [serve.md](./serve.md) | 服务：`/_ho/` 保留前缀、端点（`/_ho/api/call`）、SPA fallback、路由冲突规则 | 规范草案，未实现 |
 | [modules.md](./modules.md) | 模块与应用：一次编译的输入集合（文件或目录）、全局名字、为什么没有 `Import` | 规范草案，未实现 |
 | [values.md](./values.md) | 值层：字符串/集合/数字显示/日期/正则（含正则引擎约束）、错误码 | 规范草案，未实现 |
+| [failure.md](./failure.md) | 失败：默认中止、`on_error`/`OnError`、`error` 根变量、`Assert`、错误码与失败报告、兜底层级 | 规范草案，未实现 |
 | [flow.md](./flow.md) | 流控：`when`/`Branch`（分支）、`Each`/`Foreach`（循环）、`Function`/`Action`/`Routine`（函数与复用）、不进入语言的清单 | 规范草案，未实现 |
 | [data-objects.md](./data-objects.md) | 数据对象：读（`Query`/`Fetch`）、写（`Create`/`Update`/`Delete` + `patch`）、原子（`Transaction`） | 规范草案，实现按 §5 顺序推进 |
 | [spec-status.md](./spec-status.md) | **哪些东西已经定义**：✅/📝/❓ 三档，以及"动手前先补哪个定义" | 随文档更新 |

@@ -334,16 +334,18 @@ arguments       = expression { "," expression } ;
 | `route` | 当前路由 | `Page` 路由（还没有） |
 | `platform` | 平台信息 | 宿主注入 |
 | `it` | 当前遍历元素 | `Each.steps` / `Foreach` 体（[flow.md](./flow.md) §3.3，未实现） |
+| `error` | 当前失败的描述 | `on_error` 体（[failure.md](./failure.md) §6，未实现） |
 | `meta` | 当前数据对象 | `filter`/`formula` 槽位（兼容路径，未接入） |
 | `field` | 当前表格单元格 | `TableColumn` 渲染（还没有） |
 | `value` | 当前输入值 | 输入事件（还没有） |
 | `player` | 应用用户档案（已删除的类型） | —— 不要再用 |
 
 **规则**：一个根变量只有在**它出现的位置真的会绑定它**时才存在。`it` 只在
-`Each.steps` 和 `Foreach` 体里（[flow.md](./flow.md) §3.3）、`value` 只在输入事件里；
-在这些位置之外使用它们，仍是 `unknown variable`。不做"全局命名空间里塞一堆 null"。
+`Each.steps` 和 `Foreach` 体里（[flow.md](./flow.md) §3.3）、`error` 只在 `on_error` 体里
+（[failure.md](./failure.md) §6）、`value` 只在输入事件里；在这些位置之外使用它们，仍是
+`unknown variable`。不做"全局命名空间里塞一堆 null"。
 
-`it` 是表里唯一已经有语义的：它属于**流控**，不属于上下文（[flow.md](./flow.md)）。
+表里只有 `it` 与 `error` 已经有语义，它们属于**流控与失败**，不属于上下文。
 
 ### 6.3 兼容槽位
 

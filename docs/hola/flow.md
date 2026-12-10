@@ -56,6 +56,7 @@ CreateObject {
 且行为不一致。
 
 `when` 可以出现在 `Program` / `Action` 的子对象、`steps` 列表、`click` 列表里。
+（分支决定"走不走"；"失败了怎么办"是另一件事，见 [failure.md](./failure.md)。）
 **不能**出现在 `Transaction.steps` 里：那里的 body 是**数据**，在调用前就求值完了
 （[data-objects.md](./data-objects.md) §4.2），没有"运行期分支"可言 —— 写进去是
 编译期错误。
@@ -89,7 +90,7 @@ Branch {
   （[builtin-objects.md](./builtin-objects.md) §6.2）不被破坏。`Branch` 是容器，不是命令；
 - `Branch` 自身**不产生值**，不接受 `into:`（要值就在叶子命令上 `into:`）；
 - 某一侧执行失败 → 后面不再执行，`Branch` 失败，调用者的剩余命令也不执行
-  （与普通命令序列一致，本版没有错误处理语句）；
+  （与普通命令序列一致；要就地处理失败，见 [failure.md](./failure.md) 的 `on_error`）；
 - `Branch` 可以出现在任何命令位置，包括另一个 `Branch` 的列表里。
 
 `otherwise` **必须存在**，不是语法糖。理由：条件**不保证是纯的** ——
@@ -329,6 +330,9 @@ ConsoleOut { text: {{ "bye " + locals.who }} }                      // ✅ 复�
 - 想"共享写"就只能 `Routine`；想"隔离开、靠参数进出"就用 `Action`；想在表达式里算就用
   `Function`。三者的边界是作用域，不是功能。
 
+失败怎么处理（`on_error` / `OnError` / `error`）不在这三个里：它是**对象级的属性**，
+见 [failure.md](./failure.md)。
+
 ### 4.4 命名
 
 `Function.name` 必须是一个**能出现在表达式里**的名字：一个 `ident`
@@ -447,7 +451,7 @@ Program {
 | `while` / `loop` | 无可变绑定 → 无法推进终止条件 |
 | `break` / `continue` | 需要控制流跳转节点，语言只有文档顺序 |
 | `return` | 返回值由命令的 `into:` / `Function.result` 表达 |
-| `try` / `catch` / 错误处理 | 失败语义已经定死：命令失败 → 剩余命令不执行（[builtin-objects.md](./builtin-objects.md) §6.3） |
+| `try` / `catch` | 失败默认中止；就地处理用 `on_error`，故意失败用 `Assert`，都不是块（[failure.md](./failure.md)） |
 | 赋值 `x = …` | [design.md](./design.md) §2 |
 | `Cmd { … Cmd { … } }` 嵌套 | 顺序用列表或兄弟；容器只出现在命令位置且体是列表 |
 | 匿名函数 / 闭包 | §4.5 |
