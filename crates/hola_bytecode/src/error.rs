@@ -68,6 +68,7 @@ pub struct SourceLocation {
 pub struct VmError {
     kind: Box<VmErrorKind>,
     code: Option<String>,
+    details: Option<Value>,
     ip: Option<usize>,
     span: Option<Span>,
     source: Option<SourceLocation>,
@@ -81,6 +82,7 @@ impl VmError {
         Self {
             kind: Box::new(kind),
             code: None,
+            details: None,
             ip: None,
             span: None,
             source: None,
@@ -138,6 +140,13 @@ impl VmError {
         self
     }
 
+    /// Attach structured details (`failure.md` §6).
+    #[must_use]
+    pub fn with_details(mut self, details: Value) -> Self {
+        self.details = Some(details);
+        self
+    }
+
     /// The stable error code (`failure.md` §9).
     pub fn code(&self) -> &str {
         self.code.as_deref().unwrap_or(match self.kind.as_ref() {
@@ -177,7 +186,9 @@ impl VmError {
 
         object.insert("command", Value::string(command));
 
-        if let VmErrorKind::Assert {
+        if let Some(details) = &self.details {
+            object.insert("details", details.clone());
+        } else if let VmErrorKind::Assert {
             details: Some(details),
             ..
         } = self.kind.as_ref()

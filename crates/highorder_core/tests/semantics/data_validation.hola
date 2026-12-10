@@ -1,0 +1,44 @@
+// spec: data-model.md §2
+// tags: data validation required default type enum
+// output:
+// false
+// validation:title:required
+// validation:title:type
+// validation:done:type
+// validation:extra:unknown
+Memory {
+    Schema {
+        name: "todo"
+        Property { name: "title" data_type: "string" required: true }
+        Property { name: "done" data_type: "bool" default: false }
+    }
+}
+
+Program {
+    CreateObject { name: "memory.todo" value: { title: "a" } into: "a" }
+    ConsoleOut { text: {{ str(locals.a.done) }} }
+
+    CreateObject {
+        name: "memory.todo"
+        value: { done: true }
+        on_error: ConsoleOut { text: {{ error.code + ":" + error.details.field + ":" + error.details.code }} }
+    }
+
+    CreateObject {
+        name: "memory.todo"
+        value: { title: 1 }
+        on_error: ConsoleOut { text: {{ error.code + ":" + error.details.field + ":" + error.details.code }} }
+    }
+
+    CreateObject {
+        name: "memory.todo"
+        value: { title: "b" done: "yes" }
+        on_error: ConsoleOut { text: {{ error.code + ":" + error.details.field + ":" + error.details.code }} }
+    }
+
+    CreateObject {
+        name: "memory.todo"
+        value: { title: "c" extra: 1 }
+        on_error: ConsoleOut { text: {{ error.code + ":" + error.details.field + ":" + error.details.code }} }
+    }
+}

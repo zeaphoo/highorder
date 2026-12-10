@@ -53,6 +53,16 @@ struct ActionDef {
 struct MemoryDef {
     name: String,
     initial: ConstValue,
+    fields: Vec<FieldDef>,
+}
+
+#[derive(Debug, Clone)]
+struct FieldDef {
+    name: String,
+    data_type: Option<String>,
+    required: bool,
+    default: Option<ConstValue>,
+    values: Option<Vec<String>>,
 }
 
 /// The keys a command hands to its handler. `when` and `on_error` are
@@ -216,8 +226,15 @@ fn collect_memory(root: &AstRoot) -> Result<Vec<MemoryDef>, CompileError> {
                 );
             }
 
+            let fields = memory_fields(child)?;
             let initial = if child.name == "Shape" {
-                shape_initial(child)?
+                let mut object = std::collections::BTreeMap::new();
+                for field in &fields {
+                    if let Some(default) = &field.default {
+                        object.insert(field.name.clone(), default.clone());
+                    }
+                }
+                ConstValue::Object(object)
             } else {
                 ConstValue::Vec(Vec::new())
             };
@@ -225,6 +242,7 @@ fn collect_memory(root: &AstRoot) -> Result<Vec<MemoryDef>, CompileError> {
             defs.push(MemoryDef {
                 name: address,
                 initial,
+                fields,
             });
         }
     }
@@ -232,22 +250,69 @@ fn collect_memory(root: &AstRoot) -> Result<Vec<MemoryDef>, CompileError> {
     Ok(defs)
 }
 
-fn shape_initial(shape: &ObjectNode) -> Result<ConstValue, CompileError> {
-    let mut fields = std::collections::BTreeMap::new();
+fn memory_fields(shape: &ObjectNode) -> Result<Vec<FieldDef>, CompileError> {
+    let mut fields = Vec::new();
 
     for child in &shape.children {
         if child.name != "Property" {
             continue;
         }
 
-        let name = string_property(child, "name", "Property")?;
+        let name = string_property(child, "name", "Property")?.to_owned();
 
-        if let Some(default) = child.properties.get("default") {
-            fields.insert(name.to_owned(), const_value(default));
-        }
+        let data_type = child
+            .properties
+            .get("data_type")
+            .and_then(|value| match &value.kind {
+                PropertyValueKind::Literal(LiteralKind::String(value)) => Some(value.clone()),
+                _ => None,
+            });
+
+        let values = child
+            .properties
+            .get("data_type")
+            .and_then(|value| match &value.kind {
+                PropertyValueKind::Object(object) if object.name == "Enum" => {
+                    let values = object.properties.get("values")?;
+
+                    let PropertyValueKind::List(items) = &values.kind else {
+                        return None;
+                    };
+
+                    let mut values = Vec::new();
+                    for item in items {
+                        let PropertyValueKind::Literal(LiteralKind::String(value)) = &item.kind
+                        else {
+                            return None;
+                        };
+                        values.push(value.clone());
+                    }
+                    Some(values)
+                }
+                _ => None,
+            });
+
+        let required = child
+            .properties
+            .get("required")
+            .and_then(|value| match &value.kind {
+                PropertyValueKind::Literal(LiteralKind::Bool(value)) => Some(*value),
+                _ => None,
+            })
+            .unwrap_or(false);
+
+        let default = child.properties.get("default").map(const_value);
+
+        fields.push(FieldDef {
+            name,
+            data_type,
+            required,
+            default,
+            values,
+        });
     }
 
-    Ok(ConstValue::Object(fields))
+    Ok(fields)
 }
 
 fn const_value(value: &PropertyValue) -> ConstValue {
@@ -1168,6 +1233,11 @@ impl<'r> Compiler<'r> {
                     out: Output::keep(Address::new(warm)),
                 });
             }
+
+            if let Some(def) = self.data_def_for(node) {
+                let def = def.clone();
+                self.add_hidden_fields(args_slot, &def);
+            }
         }
 
         let result = self.alloc();
@@ -1676,6 +1746,92 @@ impl<'r> Compiler<'r> {
         self.place_label(end);
 
         Ok(Some(result))
+    }
+
+    fn data_address<'a>(&self, node: &'a ObjectNode) -> Option<&'a str> {
+        let key = match node.name.as_str() {
+            "Load" => "from",
+            "Save" | "Update" => "to",
+            "CreateObject" | "UpdateObject" | "DeleteObject" => "name",
+            "Query" => "from",
+            _ => return None,
+        };
+
+        let value = node.properties.get(key)?;
+        let PropertyValueKind::Literal(LiteralKind::String(address)) = &value.kind else {
+            return None;
+        };
+
+        Some(address.as_str())
+    }
+
+    fn data_def_for(&self, node: &ObjectNode) -> Option<&MemoryDef> {
+        let address = self.data_address(node)?;
+        self.memory.iter().find(|def| def.name == address)
+    }
+
+    fn add_hidden_value(&mut self, args_slot: usize, key: &str, value_slot: usize) {
+        let key_slot = self.alloc();
+        let key_string = self.unit.insert_string(key);
+
+        self.emit(Kind::String {
+            slot: key_string,
+            out: Output::keep(Address::new(key_slot)),
+        });
+
+        self.emit(Kind::IndexSet {
+            target: Address::new(args_slot),
+            index: Address::new(key_slot),
+            value: Address::new(value_slot),
+        });
+    }
+
+    fn add_hidden_fields(&mut self, args_slot: usize, def: &MemoryDef) {
+        if def.fields.is_empty() {
+            return;
+        }
+
+        let fields = def
+            .fields
+            .iter()
+            .map(|field| {
+                let mut object = std::collections::BTreeMap::new();
+                object.insert("name".to_owned(), ConstValue::String(field.name.clone()));
+                object.insert(
+                    "type".to_owned(),
+                    field
+                        .data_type
+                        .clone()
+                        .map(ConstValue::String)
+                        .unwrap_or(ConstValue::Null),
+                );
+                object.insert("required".to_owned(), ConstValue::Bool(field.required));
+                object.insert(
+                    "default".to_owned(),
+                    field.default.clone().unwrap_or(ConstValue::Null),
+                );
+                object.insert(
+                    "values".to_owned(),
+                    field
+                        .values
+                        .clone()
+                        .map(|values| {
+                            ConstValue::Vec(values.into_iter().map(ConstValue::String).collect())
+                        })
+                        .unwrap_or_else(|| ConstValue::Vec(Vec::new())),
+                );
+                ConstValue::Object(object)
+            })
+            .collect::<Vec<_>>();
+
+        let hash = self.unit.insert_constant(ConstValue::Vec(fields));
+        let value = self.alloc();
+        self.emit(Kind::Constant {
+            hash,
+            out: Output::keep(Address::new(value)),
+        });
+
+        self.add_hidden_value(args_slot, "__fields", value);
     }
 
     fn data_slot_for(&self, node: &ObjectNode) -> Option<usize> {

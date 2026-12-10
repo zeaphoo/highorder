@@ -70,6 +70,181 @@ fn id_slot(argument: &Object) -> Result<usize, VmError> {
         .ok_or_else(|| VmError::host_code("host", "data command has no id slot"))
 }
 
+#[derive(Clone)]
+struct Field {
+    name: String,
+    data_type: Option<String>,
+    required: bool,
+    default: Option<Value>,
+    values: Vec<String>,
+}
+
+fn schema(argument: &Object) -> Result<Vec<Field>, VmError> {
+    let Some(fields) = argument.get("__fields") else {
+        return Ok(Vec::new());
+    };
+
+    let Some(fields) = fields.as_vec() else {
+        return Err(VmError::host_code("host", "__fields must be a list"));
+    };
+
+    let mut result = Vec::new();
+
+    for field in fields.iter() {
+        let Some(field) = field.as_object() else {
+            return Err(VmError::host_code(
+                "host",
+                "__fields entries must be objects",
+            ));
+        };
+
+        let name = field
+            .get("name")
+            .and_then(|value| value.as_string().map(|value| value.as_str().to_owned()))
+            .ok_or_else(|| VmError::host_code("host", "__fields.name must be a string"))?;
+
+        let data_type = field.get("type").and_then(|value| {
+            if value.is_null() {
+                None
+            } else {
+                value.as_string().map(|value| value.as_str().to_owned())
+            }
+        });
+
+        let required = field
+            .get("required")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+
+        let default = field
+            .get("default")
+            .filter(|value| !value.is_null())
+            .cloned();
+
+        let values = field
+            .get("values")
+            .and_then(Value::as_vec)
+            .map(|values| {
+                values
+                    .iter()
+                    .filter_map(|value| value.as_string().map(|value| value.as_str().to_owned()))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+
+        result.push(Field {
+            name,
+            data_type,
+            required,
+            default,
+            values,
+        });
+    }
+
+    Ok(result)
+}
+
+fn validation(field: &str, code: &'static str) -> VmError {
+    let mut details = Object::new();
+    details.insert("field", Value::string(field));
+    details.insert("code", Value::string(code));
+
+    VmError::host_code("validation", "validation failed").with_details(Value::object(details))
+}
+
+fn check_field(value: &Value, field: &Field) -> Result<(), VmError> {
+    if value.is_null() {
+        return Ok(());
+    }
+
+    if !field.values.is_empty() {
+        let Some(text) = value.as_string() else {
+            return Err(validation(&field.name, "type"));
+        };
+
+        if !field
+            .values
+            .iter()
+            .any(|candidate| candidate == text.as_str())
+        {
+            return Err(validation(&field.name, "enum"));
+        }
+
+        return Ok(());
+    }
+
+    let Some(data_type) = &field.data_type else {
+        return Ok(());
+    };
+
+    let matches = match data_type.as_str() {
+        "string" => value.is_string(),
+        "int" | "integer" => value.is_integer(),
+        "float" => value.is_float(),
+        "bigint" => value.is_bigint(),
+        "decimal" => value.is_decimal(),
+        "number" => value.is_number(),
+        "bool" | "boolean" => value.is_bool(),
+        "list" | "array" => value.is_vec(),
+        "object" => value.is_object(),
+        _ => true,
+    };
+
+    if matches {
+        Ok(())
+    } else {
+        Err(validation(&field.name, "type"))
+    }
+}
+
+fn validate_create(value: Value, fields: &[Field]) -> Result<Value, VmError> {
+    let Some(object) = value.as_object() else {
+        return Err(validation("", "type"));
+    };
+
+    let mut result = Object::new();
+    for (key, value) in object.iter() {
+        result.insert(key.to_string(), value.clone());
+    }
+
+    for key in object.keys() {
+        if !fields.iter().any(|field| field.name == key.as_ref()) {
+            return Err(validation(key, "unknown"));
+        }
+    }
+
+    for field in fields {
+        let current = result.get(&field.name).cloned();
+
+        match current {
+            Some(value) if !value.is_null() => check_field(&value, field)?,
+            _ => {
+                if let Some(default) = &field.default {
+                    result.insert(field.name.clone(), default.clone());
+                } else if field.required {
+                    return Err(validation(&field.name, "required"));
+                }
+            }
+        }
+    }
+
+    Ok(Value::object(result))
+}
+
+fn validate_update(value: &Value, fields: &[Field]) -> Result<(), VmError> {
+    let Some(object) = value.as_object() else {
+        return Err(validation("", "type"));
+    };
+
+    for (key, value) in object.iter() {
+        if let Some(field) = fields.iter().find(|field| field.name == key.as_ref()) {
+            check_field(value, field)?;
+        }
+    }
+
+    Ok(())
+}
+
 fn paths(argument: &Object) -> Result<Vec<String>, VmError> {
     let Some(value) = argument.get("unset") else {
         return Ok(Vec::new());
@@ -133,7 +308,8 @@ fn save(
         let argument = object_argument(stack, addr)?;
         let slot = slot(&argument)?;
         let value = argument.get("value").cloned().unwrap_or_else(Value::null);
-        (slot, value)
+        let fields = schema(&argument)?;
+        (slot, validate_create(value, &fields)?)
     };
 
     set_global(host, slot, value.clone())?;
@@ -151,6 +327,8 @@ fn update(
         let argument = object_argument(stack, addr)?;
         let slot = slot(&argument)?;
         let value = argument.get("value").cloned().unwrap_or_else(Value::null);
+        let fields = schema(&argument)?;
+        validate_update(&value, &fields)?;
         (slot, value, paths(&argument)?)
     };
 
@@ -175,7 +353,8 @@ fn create_object(
         let slot = slot(&argument)?;
         let seq_slot = id_slot(&argument)?;
         let value = argument.get("value").cloned().unwrap_or_else(Value::null);
-        (slot, seq_slot, value)
+        let fields = schema(&argument)?;
+        (slot, seq_slot, validate_create(value, &fields)?)
     };
 
     let seq = global(host, seq_slot).as_signed().unwrap_or(0);
@@ -210,6 +389,8 @@ fn update_object(
         let argument = object_argument(stack, addr)?;
         let slot = slot(&argument)?;
         let value = argument.get("value").cloned().unwrap_or_else(Value::null);
+        let fields = schema(&argument)?;
+        validate_update(&value, &fields)?;
         let unset_paths = paths(&argument)?;
         let id = argument
             .get("object_id")
