@@ -72,6 +72,15 @@
 | `TextOption` | `label`、`name`、`value` | 下拉选项 |
 | `ElementOption` | `name`、`element` | 自定义选项 |
 
+两条跨对象的规则（[page.md](./page.md) §4）：
+
+- **能触发 `events` 的对象可以带 `meta`**：值在渲染时求值（能用 `it`/`it_index`），
+  事件时原样回传。显式写，**不继承**；
+- **有 `events` 的对象必须有 `name`**，它在页面内唯一，客户端只回这个名字。
+
+输入对象的 `name` 同时是它在 `values` 里的键；渲染时服务端还会写入 `props.error`
+（错误码，文案在客户端，[page.md](./page.md) §3.3）。
+
 ## 4. Style 对象
 
 `style` 是自由属性对象，常用键：

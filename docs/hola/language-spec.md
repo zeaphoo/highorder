@@ -173,8 +173,6 @@ Page {
 | `Page` | `page` |
 | `PlainText` | `plain-text` |
 | `Schema` | `schema` |
-| `DataFormat` | `data-format` |
-| `RouteConfig` | `route-config` |
 
 带命名空间的类型名（如 `System.String`）需要先拆分再逐段转换，当前 JS
 编译器尚未完整处理，见 [namespace.md](./namespace.md)。
@@ -235,7 +233,7 @@ PlainText {
 当前 Rust 解析器支持：
 
 - 字面量：字符串、数字、布尔、`null`、颜色、列表；
-- 变量：`user`、`it`、`meta`、`locals`、`field` 等（由上下文提供）；
+- 变量：`locals`、`user`、`it`、`it_index`、`error`、`values`、`meta`（各自只在绑定位存在，[expressions.md](./expressions.md) §6）；
 - 成员访问：`user.name`；
 - 函数调用：`fn.today()`、`len(items)`（能调用，但函数本身由运行时提供，
   已实现的只有 `builtins` 里那几个纯函数）；

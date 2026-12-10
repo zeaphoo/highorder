@@ -6,8 +6,14 @@
  * renderer all consume the same tree, which is what keeps the UI layer
  * replaceable.
  *
- *   { kind: 'element', type: 'card', props: {...}, children: [...] }
+ *   { kind: 'element', type: 'Card', props: {...}, children: [...] }
  *   { kind: 'text', text: 'Hello' }
+ *
+ * `type` is the Hola object name as written (`Card`, `PlainText`), not the
+ * document layer's kebab-case (`plain-text`): the renderer's component registry
+ * is keyed by the former, and unknown names fall back to "draw the children".
+ * The wire format and the rest of the contract are specified in
+ * `docs/hola/page.md` §3.
  */
 
 export const RENDER_PROTOCOL_VERSION = 1

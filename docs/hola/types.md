@@ -411,7 +411,7 @@ iterator
 3. **不提供当前时区**：`fn.today()` 按宿主配置的时区把"现在"换算成日历日期，
    其余一律 UTC；值本身不带时区，所以同一份数据在任何机器上都算出同一个结果。
 
-`Resource`（`mutex` 需要区间）、`DatetimeFormat`、`Calendar`、`Clock`、`fn.age` 都卡在
+`DatetimeFormat`、`Calendar`、`Clock`、`fn.age` 都卡在
 这两个类型上，所以它们排在 `values.md` 落地顺序的第 5 位。
 
 ## 10. 怎么改这份文档

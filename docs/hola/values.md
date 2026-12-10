@@ -276,7 +276,7 @@ Program {
 3. **`format` 命名格式**（封闭清单 + 跨端语料）——这才让"不要写正则"成立；
 4. **正则**（§7）——先落引擎约束与子集测试，再开放 `pattern`；
 5. **日期 / 时间类型**（§6 + `types.md` §9.5）——要动类型、比较、算术、`data_type`，
-   一次解锁 `DatetimeFormat` / `Calendar` / `Clock` / `Resource` / `fn.age`；
+   一次解锁 `DatetimeFormat` / `Calendar` / `Clock` / `fn.age`；
 6. **高阶函数**（§4）——依赖 `Function` 已实现。
 
 ## 11. 相关文档

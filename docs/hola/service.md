@@ -16,7 +16,7 @@
 | `Service` | **一个对外端点**：方法 + 路径 + 输入形状 + 认证 + 返回值 | 有 |
 | WebSocket | **`Service` 的第二种传输** + topic 订阅推送 | 不引入新模型 |
 
-`Page`（[待定义](spec-status.md)）是第三种对外形态：它产出界面，不产出 `result`。
+`Page`（[page.md](./page.md)）是第三种对外形态：它产出界面，不产出 `result`。
 
 ## 2. `Serve`
 

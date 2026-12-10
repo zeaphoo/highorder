@@ -148,7 +148,7 @@ Branch {
 | `Load` / `Save` / `Update` / `Query` / `CreateObject` / … | 同一套动词，只是地址前缀是 `session.` |
 | `locals` | 对象作用域；要跨对象共享用 `Memory`，要跨请求用 `Session` |
 | `Validate` / `on_error` | 与其它命令一致：校验失败是值，写入失败是命令失败 |
-| `Page` 的 `locals` | 页面局部值，来自 `session` 或 `Store` 时要显式 `Load` |
+| `Page` 的 `locals` | 本次渲染的局部值，**每次请求重算**；要跨请求就从 `session` 显式 `Load`，要存回去就显式 `Save`（[page.md](./page.md) §2） |
 
 ## 7. 未定
 
@@ -156,7 +156,7 @@ Branch {
   两条语义不变；
 - **`session.` 与 `memory.` / `object.` 的重名检查**：现在规定"跨容器唯一"（三个前缀一起），
   是否过严要看实际使用；
-- **`user` 的完整契约**：`roles` 的语义、属性（`Attribute`）、头像这类扩展字段；
+- **`user` 的完整契约**：`roles` 的语义、头像这类扩展字段；
 - **多设备同一用户**：两个会话同时登录同一用户时，`user` 级数据只能靠 `Store`；
 - **闪存消息（flash）**：读一次就消失的语义要不要做成 `Session` 的一个特性（现在只能手动
   `DeleteObject`）。

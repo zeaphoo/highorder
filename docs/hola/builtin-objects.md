@@ -15,7 +15,6 @@
 | `Page` | `page` |
 | `PlainText` | `plain-text` |
 | `Schema` | `schema` |
-| `RouteConfig` | `route-config` |
 
 顶层对象按类别分组：
 
@@ -23,29 +22,33 @@
 |---|---|
 | `interfaces` | `Page`、`Modal`、`Component` |
 | `actions` | `Action` |
-| `objects` | `Schema`、`Shape`、`Memory`、`Session`、`Store`、`Serve`、`Service`、`Attribute`、`Resource`、`Config` |
+| `objects` | `Schema`、`Shape`、`Memory`、`Session`、`Store`、`Serve`、`Service` |
 
 未在映射表中的对象默认归入 `objects`。
 
 ## 2. 上下文变量
 
-根变量有四个，各自只在绑定位存在（[expressions.md](./expressions.md) §6）：
+根变量各自只在绑定位存在（[expressions.md](./expressions.md) §6）：
 
 | 变量 | 是什么 | 状态 |
 |---|---|---|
 | `locals` | 当前对象作用域的局部值，`into:` 写回 | ✅ |
 | `user` | 当前请求的身份，只读（[session.md](./session.md) §3） | 📝 |
 | `it` | 当前遍历元素（`Each` / `Foreach` 体） | 📝 |
+| `it_index` | `Foreach` 当前行序号（从 0 开始），只在渲染位置（[page.md](./page.md) §2.2） | 📝 |
 | `error` | 当前失败的描述（`on_error` 体） | 📝 |
+| `values` | 整页表单的当前值，只在事件处理器里（[page.md](./page.md) §4.3） | 📝 |
+| `meta` | 触发节点的参数快照，只在事件处理器里（[page.md](./page.md) §4.2） | 📝 |
 
-其余名字（`meta`、`app`、`route`、`platform`、`field`、`value`）**还没有定义**，写出来是
+其余名字（`app`、`route`、`platform`、`field`、`value`）**还没有定义**，写出来是
 编译期错误。
 
 ## 3. 核心文档对象
 
 ### 3.1 Page
 
-页面，按 `route` 匹配。
+页面，按 `route` 匹配。**`route` 就是 URL**：它既是页面地址，也是这个页面所有 `events`
+的提交地址（[page.md](./page.md) §1）。
 
 ```hola
 Page {
@@ -65,10 +68,14 @@ Page {
 | `valid` | 生效条件，如 `page_size`、`platform` |
 | `refresh` | 定时刷新，如 `{ interval: 6 }` |
 | `permissions` | 权限检查对象列表（`ConditionCheck`） |
-| `locals` | 页面局部值 |
+| `locals` | 本次渲染的局部值；**不跨请求**（跨请求用 `Session` / `Store`，[page.md](./page.md) §2） |
 | `events` | 页面事件 |
 | `hooks` | 页面级钩子 |
 | `elements` | 子元素；源码中通常直接写子对象 |
+
+**`elements` 不是描述，是输入**：服务端执行它、求值属性、把结果变成一棵渲染树交给
+客户端。执行步骤、树的形状、`name`/`meta` 的分工、`events` 怎么回到服务端，定在
+[page.md](./page.md)。
 
 `hooks` 是匿名对象列表：
 
@@ -107,7 +114,6 @@ Modal {
 | `title` | 标题 |
 | `style` | 样式 |
 | `locals` | 局部值 |
-| `locals_format` | 用 `DataFormat` 从当前数据生成 locals |
 | `confirm` | 确认按钮配置 |
 | `cancel` | 取消按钮配置 |
 | `events` | 事件 |
@@ -268,7 +274,7 @@ Schema {
 
 ### 4.2 Property
 
-`Schema` 的字段定义（`Resource` 也用它，但 `Resource` 本身还没有语义）。
+`Schema` 的字段定义。
 
 ```hola
 Property {
@@ -321,25 +327,7 @@ lookup: {
 }
 ```
 
-### 4.3 Attribute
-
-用户/应用属性。
-
-```hola
-Attribute {
-    name: "display_name"
-    data_type: "string"
-    default: Expr { expr: "user.name" }
-}
-```
-
-| 属性 | 说明 |
-|---|---|
-| `name` | 属性名 |
-| `data_type` | 类型：类型名（`"string"`、`"int"`…）或类型表达式（`Enum { … }`），见 [data-model.md](./data-model.md) §2.1 |
-| `default` | 默认值；每个字段在 `CreateObject` 时填补 |
-
-### 4.4 Enum
+### 4.3 Enum
 
 字段的**值域约束**：值必须是清单里的一个字符串。用作 `Property.data_type` 的类型
 表达式。
@@ -361,44 +349,6 @@ Property {
 
 存的是字符串本身，不是下标；写入清单外的值是错误；`null` 与字符串的其余规则照旧。
 完整语义（存储形态、比较、`patch`、演进）见 [data-model.md](./data-model.md) §2.3。
-
-### 4.5 Resource
-
-资源/占用模型。
-
-```hola
-Resource {
-    name: "room_reservation"
-    res_key: "room_id"
-    mutex: { start: "start" reserve: "duration" }
-    Property { name: "staff" data_type: "user_id" }
-}
-```
-
-| 属性 | 说明 |
-|---|---|
-| `name` | 资源名 |
-| `res_key` | 资源键字段 |
-| `mutex` | 互斥区间配置 |
-| `elements` / 子对象 | `Property` 列表 |
-
-### 4.6 Config / RouteConfig
-
-应用配置。
-
-```hola
-Config {
-    RouteConfig {
-        device_type: "meetingroom"
-        home_url: "/meetingroom"
-    }
-}
-```
-
-| 对象 | 属性 |
-|---|---|
-| `Config` | 子对象列表 |
-| `RouteConfig` | `device_type`、`home_url` |
 
 ## 5. 行为与命令对象
 
@@ -479,13 +429,15 @@ Validate {
 
 ### 5.4 导航与界面命令
 
+这些命令在**服务端**执行，结果不是属性，而是响应里的 `effects` 清单（[page.md](./page.md) §6）：
+
 | 对象 | 常用属性 | 说明 |
 |---|---|---|
-| `RouteTo` | `route` | 跳转路由 |
-| `ShowModal` | `name`、`args` | 打开模态框 |
-| `ShowAlert` | `text`、`title`、`tags`、`duration` | 提示 |
-| `Refresh` | `args` | 刷新当前页/组件 |
-| `CloseModal` | — | 关闭模态框 |
+| `RouteTo` | `route` | 跳转路由 → `navigate` |
+| `ShowModal` | `name`、`args` | 打开模态框 → `open_modal`（树随本次响应下发） |
+| `ShowAlert` | `text`、`title`、`tags`、`duration`、`elements` | 提示 → `alert`；`elements` 里可以有按钮（带 `name`/`meta`，见 [page.md](./page.md) §6） |
+| `Refresh` | `args` | 重新渲染当前页 → 客户端重新取树 |
+| `CloseModal` | — | 关闭模态框 → `close_modal` |
 | `Logout` | — | 结束会话：清 `session` 并让身份失效（[session.md](./session.md) §4） |
 | `ClearSession` | — | 只清 `session` 的数据，保留身份 |
 | `SetSession` | `session`、`user` | **兼容写法**：`session` 用 `Save { to: "session.<name>" }` 表达；`user` 不在语言层设置（认证归宿主） |
@@ -533,10 +485,11 @@ Button {
 | 问题 | 规定 |
 |---|---|
 | 谁触发 | 渲染器/客户端，不是语言层 |
+| 怎么路由回来 | 客户端只回对象的 `name`（**有 `events` 的对象必须有 `name`，页面内唯一**）；参数靠 `meta` 原样回传（[page.md](./page.md) §4） |
 | 在哪执行 | 服务端一次执行（与 `Program` 同一条执行路径，见 [design.md](./design.md) §4） |
 | 顺序 | 列表按书写顺序，逐个 `await` 完毕再下一个 |
 | 失败 | 一条命令失败 → 该事件剩余的命令不执行，整个执行失败；该元素上写了 `on_error` 则就地处理（[failure.md](./failure.md)） |
-| 能读什么 | 该元素的 `locals`（`{{ locals.x }}`）；`it`/`value` **本版不提供**（[expressions.md](./expressions.md) §6.2） |
+| 能读什么 | `locals`、`values`（整页表单快照）、`meta`（该节点的参数快照）（[page.md](./page.md) §4）；`it` **不存在** —— 它在渲染时就结束了，要跨过来就把值写进 `meta` |
 | 能写什么 | `into:` 写该元素的 `locals`；数据命令写存储 |
 | 返回值 | 事件没有返回值；最后一条命令的返回值被丢弃 |
 | 幂等 | 由命令自己保证（数据写入用 `if_version`/`idempotency_key`） |
@@ -547,6 +500,9 @@ Button {
 名字由渲染器定义：语言层不校验，未知事件名不报错（渲染器不认识就不触发）。
 
 兼容写法：`handlers: { click: … }` 与 `events` 等价。
+
+`refresh` / `unload` 不是节点事件（它们没有 `name`，由客户端定时器与离页触发），
+见 [page.md](./page.md) §4.4。
 
 ### 6.5 钩子 `hooks`
 
@@ -566,7 +522,7 @@ Page {
 
 | 属性 | 说明 |
 |---|---|
-| 键名 | 钩子名（`load`、`unload`、`refresh`…），由渲染器定义 |
+| 键名 | 钩子名；`load` / `refresh` / `unload` 的时机定在 [page.md](./page.md) §2.3（其他名字由渲染器定义） |
 | `condition` | 可省略；为 `false` 时不执行（本版未接入，见下） |
 | `handlers` | 一条命令或命令列表 |
 

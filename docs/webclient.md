@@ -122,8 +122,9 @@ URL 空间（保留前缀 `/_ho/`、端点清单、fallback 规则）定在
 `v` 字段里，路径不带版本号。
 
 `DEFAULT_CALL_PATH` 目前还是占位常量（`/api/v1/call`），要改成 `/_ho/api/call`。
-operation 集合（`hello` / `page` / `event` …）作为**整体交互协议**的一部分统一设计，
-不在这里零散决定。
+operation 集合（`hello` / `service` …）的语义定在 [hola/page.md](./hola/page.md)；
+**页面不走这个端点** —— `Page.route` 就是 URL，`GET` 取树、`POST` 交事件
+（[hola/page.md](./hola/page.md) §1）。
 
 ## 8. 目录与职责
 
@@ -155,7 +156,8 @@ SVG 手绘、无第三方依赖——**刻意**：把它做成 echarts 会把约
 
 没覆盖的对象（`Navbar`、`SideBar`、图表族、`Modal` 系…）落到 `Unknown`：**仍然渲染
 它的子节点**，所以部分支持的树丢的是容器，不是内容。`events`/`handlers` 指向 VM，
-在 VM 桥接之前，对象只能通过 `highorder:action` 报告自己被用了。
+在 VM 桥接之前，对象只能通过 `highorder:action` 报告自己被用了；事件怎么回服务端、
+服务端怎么重渲染，见 [hola/page.md](./hola/page.md) §5。
 
 ## 10. 不做的事
 

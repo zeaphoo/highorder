@@ -660,8 +660,4 @@ JSON 数字装不下任意精度，写成 `12.50` 会被某个解析器变成 `1
 - **引用完整性**：`data_type: "user_id"`、`lookup` 要不要在删除时检查；
 - **多 store**：一个 `Transaction` 只碰一个 store（[data-objects.md](./data-objects.md) §4.8）；
 - ~~`Enum` 的演进~~：已定，见 §2.3 末行——加值不动数据，删值靠迁移清理，
-  语言层不强制"表里必须先没有该值"；
-- **`Resource` / `Attribute`**：它们在 [builtin-objects.md](./builtin-objects.md) §4 里各有
-  参数表，但语义没有定义。`Attribute` 的前提（`user` 上下文）已经有了
-  （[session.md](./session.md) §3），`Resource` 还卡在日期/时间类型上（[types.md](./types.md) §9.5）；
-  本版不把它们当作数据模型的一部分。
+  语言层不强制“表里必须先没有该值”；

@@ -1,6 +1,6 @@
 # 默认 Hola 查询、表达式与模板对象
 
-> 本文列出 `Query`、`Foreach`、`Match`、`Expr`、`Format`、`DataFormat` 等
+> 本文列出 `Query`、`Foreach`、`Match`、`Expr`、`Format` 等
 > 查询与模板对象。核心对象、命令对象和内置函数见
 > [builtin-objects.md](./builtin-objects.md)。
 >
@@ -114,24 +114,7 @@ Match {
 新代码一律用 `{{ }}`：它是语言的一部分（有语法、有类型、有编译期检查），
 `Format` 只是字符串。`Format` 保留的唯一理由是旧文件与旧渲染器。
 
-### 1.6 DataFormat / DataFilter / DataExtract
-
-用于从当前数据生成 `locals`。
-
-```hola
-DataFormat {
-    DataFilter { keys: ["title", "_id", "tags"] }
-    DataExtract { key: "tags" expr: "it.name" }
-}
-```
-
-| 对象 | 属性 |
-|---|---|
-| `DataFormat` | 子对象列表 |
-| `DataFilter` | `keys` |
-| `DataExtract` | `key`、`expr` |
-
-### 1.7 Locals
+### 1.6 Locals
 
 传递局部值的对象，属性自由定义。
 

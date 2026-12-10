@@ -484,8 +484,7 @@ Program {
 
 - **`Each` 的 `as`**：给元素换个名字（`as: "row"`）只能靠 `it` → `locals` 中转一次。
   值不值得加，取决于嵌套两层的实际频率；
-- **`Foreach` 的序号**：`index:` 在渲染位置怎么暴露给模板（`it_index`？`Foreach.index`？），
-  要和 UI 的 `TableColumn` / `Row` 一起定；
+- ~~`Foreach` 的序号~~：已定 —— 渲染位置叫 `it_index`（从 0 开始）；事件位置拿不到它，要跨请求就把 `{{ it_index }}` 写进节点的 `meta`（[page.md](./page.md) §2.2、§4.2）；
 - **`Match` 进命令位置**：现在只能取值。若真需要"按值选一段命令"，是复用 `Match`
   还是 `Branch` 加 `is:` 比较，未定；
 - **高阶函数**：`map` / `filter` / `reduce` 需要"把函数当值"，与 §4.5 冲突；

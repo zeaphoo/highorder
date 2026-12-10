@@ -23,6 +23,7 @@ currently written in Chinese; this README is the English entry point.
 | [builtin-objects.md](./builtin-objects.md) | Core objects, data model, commands, events, built-in functions | Runtime reference |
 | [query-objects.md](./query-objects.md) | `Query`, `Foreach`, `Match`, `Expr`, `Format`, etc. | Runtime reference |
 | [ui-objects.md](./ui-objects.md) | UI containers, content, inputs, and styles | Runtime reference |
+| [page.md](./page.md) | Page: the URL is the entry; render-tree JSON to the client, events back to the same URL; `name`/`meta`/`values`, `effects`, whole tree + diff | Draft spec; render tree and renderer implemented |
 | [examples/](./examples/) | Small, directly readable Hola examples | Implemented syntax |
 
 ## Reading order

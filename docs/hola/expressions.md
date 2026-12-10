@@ -307,24 +307,35 @@ arguments       = expression { "," expression } ;
 
 ## 6. 上下文与作用域
 
-### 6.1 四个根变量，三个绑定位
+### 6.1 根变量，以及它们存在的位置
 
 | 变量 | 是什么 | 在哪存在 | 可写吗 | 状态 |
 |---|---|---|---|---|
 | `locals` | 当前对象作用域的局部值 | 全程序 | `into:` 写 | ✅ 已实现（`Program.locals`，[design.md](./design.md) §2.1） |
 | `user` | 当前请求的身份 | 全程序 | ❌ 只读 | 📝 [session.md](./session.md) §3 |
 | `it` | 当前行 / 元素 | `Query.filter`、`Aggregate.filter`、`Each` 体、`Foreach` 体 | ❌ | 📝 [flow.md](./flow.md) §3.3、[query.md](./query.md) §3 |
+| `it_index` | `Foreach` 当前行序号（从 0 开始） | `Foreach` 体（渲染位置） | ❌ | 📝 [page.md](./page.md) §2.2 |
 | `error` | 当前失败的描述 | `on_error` 体 | ❌ | 📝 [failure.md](./failure.md) §6 |
+| `values` | 整页表单的当前值（输入对象的 `name` → 值） | **事件处理器** | ❌ 只读 | 📝 [page.md](./page.md) §4.3 |
+| `meta` | 触发节点的参数快照（客户端原样回传） | **事件处理器** | ❌ 只读 | 📝 [page.md](./page.md) §4.2 |
 
-**一个根变量只有在它出现的位置真的会绑定它时才存在**；在这四个之外写任何一个名字都是
+**一个根变量只有在它出现的位置真的会绑定它时才存在**；在这七个之外写任何一个名字都是
 编译期错误（`unknown variable`），不是 `null`。
 
-其它曾经出现过的名字（`route` / `params` / `meta` / `field` / `value` / `app` /
-`platform`）见 §6.2。
+两个容易混的地方：
+
+- `meta` 既是**根变量**（事件处理器里读）又是**属性**（动作节点上写，值在渲染时求值，
+  能用 `it`/`it_index`）。属性侧写的是“什么进快照”，变量侧读的是“快照里有什么”；
+- `values` 是整页表单快照，与 `locals` **不合并**：要用输入值就显式读 `values.x`，
+  要落到页面状态就用命令 `into:`。
+
+其它曾经出现过的名字（`route` / `params` / `field` / `value` / `app` /
+`platform` / `page_size`）见 §6.2。
 
 `locals` 的形状与生命周期：
 
-- 每次执行一份（一个请求/一次 `run`），不跨执行保留；
+- 每次执行一份（一个请求/一次 `run`），不跨执行保留；`Page` 的一次渲染也是一次执行
+  （[page.md](./page.md) §2）；
 - 由 `Program.locals`（或 `Action.locals`）声明，没有声明就是 `{}`；
 - 表达式**读**它；命令用 `into:` 写它；这是唯一的写入口。
 
@@ -337,17 +348,18 @@ arguments       = expression { "," expression } ;
 | 名字 | 将来会是什么 | 需要先有什么 |
 |---|---|---|
 | `app` | 当前应用信息 | 宿主注入（还没有） |
-| `route` | 当前路由 | `Page` 路由（还没有） |
-| `platform` | 平台信息 | 宿主注入 |
-| `meta` | 当前数据对象 | `filter`/`formula` 槽位（兼容路径，未接入） |
+| `route` | 当前路由 | **不做**：URL 的路径参数与 query 直接绑进 `locals`，没有单独的 `route`/`params` 根变量（[page.md](./page.md) §2） |
+| `platform` | 平台信息（`Page.valid` 用） | 客户端上报的事实，由服务端判断（[page.md](./page.md) §5.5） |
+| `page_size` | 屏幕尺寸分档（`Page.valid` 用） | 同上 |
 | `field` | 当前表格单元格 | `TableColumn` 渲染（还没有） |
-| `value` | 当前输入值 | 输入事件（还没有） |
+| `value` | 当前输入值（单数） | **已改名**：用 `values`（§6.1），旧的 `value` 不再引入 |
 | `player` | 应用用户档案（已删除的类型） | —— 不要再用 |
+
+已经定下来的（不在本表）：`it_index`、`values`、`meta` 见 §6.1。
 
 **规则**（同 §6.1）：一个根变量只有在**它出现的位置真的会绑定它**时才存在。`value` 将来
 只在输入事件里，`route` / `params` 将来只在 `Page` 里；在这些位置之外使用它们，仍是
 `unknown variable`。不做"全局命名空间里塞一堆 null"。
-
 ### 6.3 兼容槽位
 
 `filter`、`formula`、`condition` 这些属性在旧文件里是**字符串表达式**

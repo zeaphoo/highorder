@@ -19,7 +19,7 @@
 | 值类型（7 种、相等、真值、显示、转换、`null` 传播） | [types.md](./types.md) | ✅ 语义用例（`highorder_core/tests/semantics/`） |
 | `bigint` / `decimal` | [types.md](./types.md) §9.1–9.4 | 📝 **定义完成，未实现**：名字、隐式转换规则、小数面量、任意精度、除法精度（34 位、half-even）都定了 |
 | 声明而非语句、`into:` 绑定 | [design.md](./design.md) §2、§2.1 | ✅ 语义用例 |
-| 作用域与上下文变量 | [expressions.md](./expressions.md) §6 | ✅ 只定义 `locals`；其余明确"本版不提供" |
+| 作用域与上下文变量 | [expressions.md](./expressions.md) §6 | ✅ `locals`；📝 `user`/`it`/`error`；📝 `values`/`meta`/`it_index`（[page.md](./page.md) §4） |
 | 纯函数（`len`/`str`/…/`coalesce`） | [builtin-objects.md](./builtin-objects.md) §7 | ✅（11 个）+ 📝 需要能力的那批 |
 | 值层：字符串 / 集合 / 数字显示 / 日期 / 正则 | [values.md](./values.md) | 📝 函数语义、边界、正则引擎约束已定义；未实现（`date`/`datetime` 见 [types.md](./types.md) §9.5） |
 | 命令 = `Call`、一次 `Await` | [design.md](./design.md) §4、[vm-async.md](./vm-async.md) | ✅ |
@@ -43,17 +43,20 @@
 | 失败（`on_error` / `OnError` / `error` / `Assert` / 失败报告） | [failure.md](./failure.md) | 📝 分类、同形形式、冒泡、错误码、兜底层级、`Assert` 与报告形状已定义；未实现 |
 | 模块与应用（编译输入、全局名字、无 `Import`） | [modules.md](./modules.md) | 📝 编译单位、名字唯一性、目录不参与命名已定义；未实现 |
 | 流控（`when` / `Branch` / `Each` / `Function` / `InvokeFunction` / `Routine` / `InvokeRoutine`） | [flow.md](./flow.md) | 📝 参数、语义、失败、可见性已定义；未实现 |
-| `Page` / `Modal` / `Component` / `ComponentUse` | [builtin-objects.md](./builtin-objects.md) §3 | ❓ 有属性表，**没有"Page 应用如何被服务端执行"的语义** |
-| UI 对象（44 个） | [ui-objects.md](./ui-objects.md) | ❓ 属性表 + 渲染约定；没有渲染器 |
+| `Page` 应用：URL → 渲染树 → 客户端渲染 → 事件回传 | [page.md](./page.md) | 📝 页面即 URL、`name`/`meta`/`values`、`effects`、`revision`、全量树 + diff 已定义；服务端未实现（渲染树协议与渲染器 ✅） |
+| `Page` / `Modal` / `Component` / `ComponentUse` | [builtin-objects.md](./builtin-objects.md) §3 | 📝 属性表 + [page.md](./page.md) §2.1 的展开规则；`Modal` 只能随 `ShowModal` 的 `effects` 下发（§6.1） |
+| UI 对象（54 行 / 55 个名字） | [ui-objects.md](./ui-objects.md) | 📝 属性→组件映射、`style` 映射、`Unknown` 兜底已定；一半对象已接入（`webclient-react`） |
 | `Foreach` / `Match` | [query-objects.md](./query-objects.md) §1 | 📝 `it` 绑定、空集合（`alt`）、值/命令位置的区别定义在 [flow.md](./flow.md) §2.4、§3.2 |
-| `DataFilter` / `DataExtract` / `DataFormat` | [query-objects.md](./query-objects.md) §1.6 | ❓ 有例子和属性，语义细节未逐条定义 |
 | `Validate` | [builtin-objects.md](./builtin-objects.md) §5.3 | 📝 规则词表、错误码、顺序、跨端分工已定义；`ValidateLocals` 是兼容写法 |
 | `ConditionCheck` | §5.3 | 📝 定义为 `when` 的兼容写法（[flow.md](./flow.md) §2.2），未实现 |
-| 导航/界面命令（`RouteTo`/`ShowModal`/…） | §5.4 | ❓ 参数表；"谁执行、在哪执行"未定义 |
+| 导航/界面命令（`RouteTo`/`ShowModal`/…） | §5.4 | 📝 服务端执行、结果变响应的 `effects`（[page.md](./page.md) §6）；未实现 |
 | 会话与身份（`Session` / `user` / `Logout` / `ClearSession`） | [session.md](./session.md) | 📝 容器、动词、重签会话、容量上限、`user` 字段已定义；`SetSession` 为兼容写法 |
 | `Enum`（字段值域） | [data-model.md](./data-model.md) §2.3 | 📝 存储形态、校验、`default`、比较、演进已定义 |
-| `Config` / `RouteConfig` | §4 | ❓ 参数表，无数据模型语义 |
-| `Resource` / `Attribute` | §4 | ❓ 各自卡在不存在的前提上（`Resource` 要日期类型，`Attribute` 要 `user`），[data-model.md](./data-model.md) §13 |
+
+**已从默认对象里删除**：`DataFormat` / `DataFilter` / `DataExtract`、`Config` / `RouteConfig`、
+`Resource` / `Attribute`。它们只有属性表、没有语义，保留就是给读者一个假前提（`Modal.locals_format`
+随之删除）。需要“从当前数据生成 locals”就写 `locals` + `{{ }}`；应用级配置归宿主，
+不进入语言层。
 
 ## 3. 运行时能力
 
@@ -86,8 +89,9 @@
 1. **流控能不能落地**（📝）：`when` / `Branch` / `Each` 只是 `JumpIf*` 与 `IterNext`，
    是唯一"定义完整、成本最低、卡住所有真实逻辑"的一层 —— 任何 `Action`/`Page` 都先要它
    （[flow.md](./flow.md)）。
-2. **`Page` 如何被执行**（❓）：没有它，"HOLA 应用"只能是一个 `Program`；`Page`/UI
-   对象/事件全是悬空的。
+2. **`Page` 的服务端执行**（📝，定义已齐）：定义在 [page.md](./page.md)，缺的只是实现 ——
+   服务端把 `elements` 求值成一棵渲染树、`name`/`meta` 的事件路由、`effects`。它仍是唯一
+   让 `Page`/UI/事件整条链路悬空的一层。
 3. **进程级全局**（❓）：跨请求的两档已经定义（`Session` 按会话、`Store` 永久），
    但"所有会话共享的一份可变状态"还没有——`Store` 大概够用，先不做。
 4. **`Schema` 的引用完整性**（📝 缺一条）：影响 store 的实现形状。模式演进已定，见

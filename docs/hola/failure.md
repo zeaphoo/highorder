@@ -224,6 +224,12 @@ Each {
 | `permission_denied` | 宿主拒绝 | 提示无权限 / 跳登录 |
 | `network` | 外部系统失败 | 可重试提示 |
 | `host` | 其它宿主错误 | 通用提示 |
+| `no_route` | 没有匹配的 `Page`（或 `valid` 不满足） | 404 空状态 |
+| `stale_page` | 请求带的 `revision` 比服务端旧 | 重发一次 `GET`，**不重试那次事件** |
+| `no_handler` | 对象上没有该事件 | 静默（dev 模式报诊断） |
+| `protocol_mismatch` | 信封/树版本或形状不合法 | 拒收，不画半棵树 |
+
+后四个是页面层的（[page.md](./page.md) §8），属于同一套码：语形一样，都走 `error.code`。
 
 宿主 / 命令可以用**点分码**（`shop.quota_exceeded`），与 `Function` 的点分命名一致
 （[modules.md](./modules.md) §4）。语言不解释自定义码，客户端自行映射。

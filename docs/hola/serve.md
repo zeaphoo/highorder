@@ -49,7 +49,7 @@
 
 | 端点 | 方法 | 说明 |
 |---|---|---|
-| `/_ho/api/call` | POST | **信封入口**：`{ v: 1, operation, payload }` → `{ v: 1, ok, data }` 或 `{ v: 1, ok: false, error: { code, message } }`（`packages/webclient-core/src/protocol.js`）。UI 的 `page` / `event` 走这里 |
+| `/_ho/api/call` | POST | **信封入口**：`{ v: 1, operation, payload }` → `{ v: 1, ok, data }` 或 `{ v: 1, ok: false, error: { code, message } }`（`packages/webclient-core/src/protocol.js`）。`Service` 与协议操作（`hello`）走这里；**`Page` 不走** —— 页面就是自己的 URL（[page.md](./page.md) §1） |
 | `/_ho/api/ws` | GET | WebSocket 升级；连接上是"call + reply"与"topic 推送"（[service.md](./service.md) §5） |
 | `/_ho/api/health` | GET | `{ status: "ok" }`；负载均衡与探活用 |
 
@@ -64,8 +64,9 @@
 一次执行的三道限制不变：**permits**（同时跑几个）、**budget**（指令数，确定性）、
 **deadline**（墙钟）（`router.rs` 文件头已经写清这三者为什么是三件事）。
 
-客户端要跟着改的常量：`DEFAULT_CALL_PATH` 从 `/api/v1/call` 变成 `/_ho/api/call`；
-客户端构建的 `base` 从 `/assets/` 变成 `/_ho/assets/`。
+客户端要跟着改的常量：`DEFAULT_CALL_PATH` 从 `/api/v1/call` 变成 `/_ho/api/call`（只有
+`Service`/协议操作用它，**页面不用**，[page.md](./page.md) §1）；客户端构建的 `base` 从
+`/assets/` 变成 `/_ho/assets/`。
 
 服务端要跟着改的：`POST /run` 改名到 `/_ho/api/call`（同一件事，路径对齐），
 `/health` 移到 `/_ho/api/health`。
@@ -73,16 +74,21 @@
 ## 3.1 现状与缺口
 
 今天服务端只做三件事：健康检查、执行一个 `Program`、把客户端产物当静态文件发出去。
-`Page` 的服务端执行（`spec-status.md` §5 第 2 条）**还没有定义**，所以：
+`Page` 的服务端执行现在有定义（[page.md](./page.md)），只是还没有实现，所以：
 
 **`Serve` 与 `Service` 都还没有实现**：静态目录与站点入口现在由 `--assets` 与默认行为提供，
 应用端点只有 `POST /run`（[spec-status.md](./spec-status.md) §3）。
 
 | 请求 | 今天 | 将来（Page 可执行之后） |
 |---|---|---|
-| `/inbox` | 入口 HTML（客户端路由） | 若存在 `Page { route: "/inbox" }`：服务端执行后返回 |
+| `GET /inbox`（`Accept: text/html`） | 入口 HTML（客户端路由） | 若存在 `Page { route: "/inbox" }`：入口 HTML（页面由客户端按 §1 再取） |
+| `GET /inbox`（`Accept: application/json`） | 入口 HTML | 执行那个 `Page`，返回渲染树（[page.md](./page.md) §1） |
+| `POST /inbox` | —— | 执行那个 `Page` 的 `events`，返回新树 + `effects` |
 | `/anything/missed` | 入口 HTML | 一样，或者由 `Page` 的通配路由接管 |
 | `/_ho/*` | 现在是 `/health`、`/run`、`/api/*` | 全套搬到前缀下 |
+
+注意 SPA fallback 的边界因此变小了：**它只负责“不是 `Page` 的路径”**（静态资源以外的深链接），
+页面的 URL 由路由表接管。
 
 这条不影响本文的结论：**先定前缀，再定谁执行路由**。前缀定错，路由实现出来也要返工；
 前缀定对，服务端执行只是把 `/inbox` 从"返回 HTML"换成"执行后返回"。
@@ -103,7 +109,7 @@
 
 | 位置 | 影响 |
 |---|---|
-| `Page.route` | 不能以 `/_ho/` 或 `/.well-known/` 开头（编译期检查） |
+| `Page.route` | 不能以 `/_ho/` 或 `/.well-known/` 开头（编译期检查）；**它就是 HTTP 路径**（[page.md](./page.md)） |
 | `Link.target_url` / `MenuItem.route` / `RouteTo.route` | 同样不能指向保留区（编译期检查，能静态判定的部分） |
 
 其余全部在服务端与客户端：路由表、fallback、资源投递。**语言不出现 URL 前缀常量**——
