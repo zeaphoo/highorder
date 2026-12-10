@@ -38,6 +38,7 @@
 | `Transaction` | [data-objects.md](./data-objects.md) §4 | 📝 原子/隔离/取消/幂等已定义；**步骤间传值未定** |
 | 数据模型（`Schema`/`Property`/`data_type`/`_id`/版本/权限） | [data-model.md](./data-model.md) | 📝 已定义表面，**模式演进、引用完整性未定** |
 | `Format` / `Expr` | [query-objects.md](./query-objects.md) §1.5 | 📝 模板语法已定义；`DatetimeFormat` ❓（没有日期类型） |
+| 模块与应用（编译输入、全局名字、无 `Import`） | [modules.md](./modules.md) | 📝 编译单位、名字唯一性、目录不参与命名已定义；未实现 |
 | 流控（`when` / `Branch` / `Each` / `Function` / `InvokeFunction` / `Routine` / `InvokeRoutine`） | [flow.md](./flow.md) | 📝 参数、语义、失败、可见性已定义；未实现 |
 | `Page` / `Modal` / `Component` / `ComponentUse` | [builtin-objects.md](./builtin-objects.md) §3 | ❓ 有属性表，**没有"Page 应用如何被服务端执行"的语义** |
 | UI 对象（44 个） | [ui-objects.md](./ui-objects.md) | ❓ 属性表 + 渲染约定；没有渲染器 |
@@ -58,7 +59,8 @@
 | VM 可进 tokio 任务、取消、预算 | [vm-migration.md](./vm-migration.md) P8 | ✅ |
 | 异步：命令返回一个 `Future`，一次 `await` | [vm-async.md](./vm-async.md) | ✅ |
 | 指令集（59 条） | [vm-architecture.md](./vm-architecture.md) | ✅ 实现；**37 条没有生产者**，分类见 [vm-testing.md](./vm-testing.md) §3.1 |
-| 服务端：`POST /run` | [vm-migration.md](./vm-migration.md) P8.12 | ✅ 最小形态（无输入、返回字符串） |
+| 服务端：`POST /run` | [vm-migration.md](./vm-migration.md) P8.12 | ✅ 最小形态（无输入、返回字符串）；**将改名到 `/_ho/api/call`**（[serve.md](./serve.md) §3） |
+| 服务：`/_ho/` 保留前缀、端点、SPA fallback | [serve.md](./serve.md) | 📝 前缀、硬性规则、端点已定义；服务端仍用旧路径 |
 | 全局（跨请求状态） | —— | ❓ 指令存在（`GlobalGet`/`GlobalSet`），**语言入口与语义都未定义** |
 | 会话 | —— | ❓（`SetSession` 只是一个参数表） |
 | 权限 | [data-model.md](./data-model.md) §11 | 📝 明确"不在语言层表达，由宿主判断" |

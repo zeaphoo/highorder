@@ -331,11 +331,13 @@ ConsoleOut { text: {{ "bye " + locals.who }} }                      // ✅ 复�
 
 ### 4.4 命名
 
-`Function.name` 必须是一个**能出现在表达式里**的标识符：`ident = letter { letter | digit }`，
-`letter` 含下划线（[grammar.ebnf](./grammar.ebnf)）。所以：
+`Function.name` 必须是一个**能出现在表达式里**的名字：一个 `ident`
+（`ident = letter { letter | digit }`，`letter` 含下划线，[grammar.ebnf](./grammar.ebnf)），
+或**点分名**（每段都是 `ident`，因为调用点本来就允许 `{{ a.b(x) }}`）。所以：
 
-- ✅ `full_name`、`formatMoney`；
-- ❌ `full-name`（横线不是标识符的一部分，`{{ full-name(...) }}` 会被读成减法）。
+- ✅ `full_name`、`formatMoney`、`shop.total`；
+- ❌ `full-name`（横线不是标识符的一部分，`{{ full-name(...) }}` 会被读成减法）；
+- 点号用来**分组**，与目录无关（[modules.md](./modules.md) §4）。
 
 这条与其它对象的 `name` 不同（`Page.name: "home"`、`Action.name: "make-todo-done"`
 是**字符串**，不参与表达式解析）。两者形态不同是有意的：一个要参与语法，一个只被引用。

@@ -108,18 +108,22 @@ cargo run -p highorder -- --assets apps/webapp/dist      # 或 pnpm serve:webapp
 
 | 配置 | `GET /` | 其它 |
 |---|---|---|
-| 无 `--assets` | `"highorder server ok"`（纯 API 模式） | `/health`、`/run` |
-| 有 `--assets` | 构建产物里的 `index.html` | 静态资源按真实 content-type；**未知路径回落 `index.html`**（app 在客户端路由，深链接是页面不是 404）；`/api/*` 例外，返回 JSON 404 |
+| 无 `--assets` | `"highorder server ok"`（纯 API 模式） | 全部在 `/_ho/` 下 |
+| 有 `--assets` | 构建产物里的 `index.html` | 静态资源按真实 content-type；**未知路径回落 `index.html`**（app 在客户端路由，深链接是页面不是 404）；`/_ho/*` 例外，返回 JSON 404 |
 
 于是页面与协议端点**同源**：没有代理、没有 CORS、浏览器和运行时永远同一个
 build。启动时会检查 `index.html` 是否存在，缺了直接报错而不是起一个空页面。
 开发期仍然用 Vite dev server + 代理（`apps/webapp/vite.config.js`）。
 
-## 7. 协议端点待定
+## 7. 协议端点
 
-`POST /api/v1/call` 目前只是客户端的一个占位常量（`DEFAULT_CALL_PATH`），服务端
-也只有 `/health` 和 `POST /run`。端点与 operation 集合（`hello` / `page` /
-`event` …）作为**整体交互协议**的一部分统一设计，不在这里零散决定。
+URL 空间（保留前缀 `/_ho/`、端点清单、fallback 规则）定在
+[hola/serve.md](./hola/serve.md)：执行入口是 `POST /_ho/api/call`，版本在信封的
+`v` 字段里，路径不带版本号。
+
+`DEFAULT_CALL_PATH` 目前还是占位常量（`/api/v1/call`），要改成 `/_ho/api/call`。
+operation 集合（`hello` / `page` / `event` …）作为**整体交互协议**的一部分统一设计，
+不在这里零散决定。
 
 ## 8. 目录与职责
 
