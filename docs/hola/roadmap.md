@@ -214,7 +214,8 @@ file id；CLI 位置参数接受文件或目录。
 `CreateObject`/`UpdateObject`/`DeleteObject`（`_id`/`_version`）、`patch`/`unset`、
 `LocalValue`、`Query.from`+`filter`+`into`（Memory）。
 `Transaction` 已有 Memory 快照/提交/回滚（步骤预求值仍待做）。
-未做：`Store`/`Session`、字段校验/默认合成、`Aggregate`、排序分页。
+`Query` 已支持 filter、单/多键稳定排序、limit/offset、total_into。
+未做：`Store`/`Session`、字段校验/默认合成、`Aggregate`、`Schema.index`。
 
 ### P5 Store + Session + Migration
 

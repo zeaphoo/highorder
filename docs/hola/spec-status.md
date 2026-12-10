@@ -35,7 +35,7 @@
 | 事件 / 钩子 | [builtin-objects.md](./builtin-objects.md) §6 | 📝 形状已定义，未实现（无渲染器） |
 | `Action` / `InvokeAction` | §3.5、§5.2 | ✅ 已实现（`InvokeAction`、`ExecuteAction` 兼容写法仍 📝） |
 | `Function`（纯函数） | §3.6 | ✅ 参数即 `locals`、元数编译期检查，见 [flow.md](./flow.md) §4.1 |
-| `Query` / `Aggregate` | [query.md](./query.md) | `Query.from`+`filter`+`into` ✅（Memory）；`order_by`/`limit`/`offset`/`total_into`、`Aggregate` 📝 |
+| `Query` / `Aggregate` | [query.md](./query.md) | `Query`（from/filter/order_by/limit/offset/total_into/into）✅（Memory）；`Aggregate`/`Schema.index` 📝 |
 | `LocalValue` | [query-objects.md](./query-objects.md) §1.2 | ✅ `field` 读取 `locals`（支持点分路径） |
 | `CreateObject` / `UpdateObject` / `DeleteObject` | [data-objects.md](./data-objects.md) §3 | ✅ Memory 上实现；Store/Session 与字段校验 📝 |
 | `Load` / `Save` / `Update` | [data-model.md](./data-model.md) §6.1 | ✅ Memory 上实现 |

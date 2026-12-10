@@ -1268,6 +1268,18 @@ impl<'r> Compiler<'r> {
         Ok(Some(name.clone()))
     }
 
+    fn emit_builtin(&mut self, name: &str, args: &[usize], out_slot: usize) {
+        let hash = Hash::type_hash([name]);
+        self.unit.set_name(hash, name.to_owned());
+
+        self.emit(Kind::Call {
+            hash,
+            addr: Address::new(args[0]),
+            args: args.len(),
+            out: Output::keep(Address::new(out_slot)),
+        });
+    }
+
     fn emit_into(&mut self, name: &str, value: usize) -> Result<(), CompileError> {
         let key = self.alloc();
         let slot = self.unit.insert_string(name);
@@ -1470,18 +1482,28 @@ impl<'r> Compiler<'r> {
     }
 
     fn compile_query(&mut self, node: &ObjectNode) -> Result<Option<usize>, CompileError> {
-        for unsupported in ["order_by", "limit", "offset", "total_into"] {
-            if node.properties.get(unsupported).is_some() {
-                return Err(CompileError::new(format!(
-                    "Query.{unsupported} is not implemented yet; filter + into is available"
-                ))
-                .at(node.name_span_or_whole(), node.span));
-            }
-        }
-
         let into = self.compile_into_name(node)?.ok_or_else(|| {
             CompileError::new("Query.into is required").at(node.name_span_or_whole(), node.span)
         })?;
+
+        let total_into = match node.properties.get("total_into") {
+            None => None,
+            Some(value) => {
+                let PropertyValueKind::Literal(LiteralKind::String(name)) = &value.kind else {
+                    return Err(
+                        CompileError::new("Query.total_into must be a string literal")
+                            .at(value.span, value.span),
+                    );
+                };
+                if !is_identifier(name) {
+                    return Err(CompileError::new(format!(
+                        "Query.total_into must be a single identifier, found `{name}`"
+                    ))
+                    .at(value.span, value.span));
+                }
+                Some(name.clone())
+            }
+        };
 
         let Some(from) = node.properties.get("from") else {
             return Err(CompileError::new("Query.from is required")
@@ -1572,6 +1594,83 @@ impl<'r> Compiler<'r> {
         self.place_label(next);
         self.jump_to(loop_start);
         self.place_label(done);
+
+        if let Some(name) = total_into {
+            let args = self.alloc();
+            self.emit(Kind::Copy {
+                addr: Address::new(result),
+                out: Output::keep(Address::new(args)),
+            });
+            let total = self.alloc();
+            self.emit_builtin("len", &[args], total);
+            self.emit_into(&name, total)?;
+        }
+
+        if let Some(order_by) = node.properties.get("order_by") {
+            let keys = match &order_by.kind {
+                PropertyValueKind::Literal(LiteralKind::String(_)) => vec![order_by.clone()],
+                PropertyValueKind::List(items) => items.clone(),
+                _ => {
+                    return Err(CompileError::new(
+                        "Query.order_by must be a string or a list of strings",
+                    )
+                    .at(order_by.span, order_by.span))
+                }
+            };
+
+            // The builtin sort is stable, so applying the keys in reverse
+            // gives the documented multi-key ordering.
+            for key in keys.into_iter().rev() {
+                let first = self.alloc_n(2);
+                self.emit(Kind::Copy {
+                    addr: Address::new(result),
+                    out: Output::keep(Address::new(first)),
+                });
+                self.compile_property(&key, first + 1)?;
+
+                let sorted = self.alloc();
+                self.emit_builtin("sort", &[first, first + 1], sorted);
+                self.emit(Kind::Copy {
+                    addr: Address::new(sorted),
+                    out: Output::keep(Address::new(result)),
+                });
+            }
+        }
+
+        if let Some(offset) = node.properties.get("offset") {
+            if node.properties.get("order_by").is_none() {
+                return Err(CompileError::new("Query.offset requires Query.order_by")
+                    .at(offset.span, offset.span));
+            }
+
+            let first = self.alloc_n(2);
+            self.emit(Kind::Copy {
+                addr: Address::new(result),
+                out: Output::keep(Address::new(first)),
+            });
+            self.compile_property(offset, first + 1)?;
+            let skipped = self.alloc();
+            self.emit_builtin("skip", &[first, first + 1], skipped);
+            self.emit(Kind::Copy {
+                addr: Address::new(skipped),
+                out: Output::keep(Address::new(result)),
+            });
+        }
+
+        if let Some(limit) = node.properties.get("limit") {
+            let first = self.alloc_n(2);
+            self.emit(Kind::Copy {
+                addr: Address::new(result),
+                out: Output::keep(Address::new(first)),
+            });
+            self.compile_property(limit, first + 1)?;
+            let taken = self.alloc();
+            self.emit_builtin("take", &[first, first + 1], taken);
+            self.emit(Kind::Copy {
+                addr: Address::new(taken),
+                out: Output::keep(Address::new(result)),
+            });
+        }
 
         self.emit_into(&into, result)?;
         self.place_label(end);

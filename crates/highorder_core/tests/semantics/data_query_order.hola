@@ -1,0 +1,36 @@
+// spec: query.md §6
+// tags: data query order-by limit offset total
+// output:
+// 3:c:a
+// a:c
+Memory {
+    Schema {
+        name: "todo"
+        Property { name: "title" data_type: "string" }
+        Property { name: "n" data_type: "int" }
+    }
+}
+
+Program {
+    CreateObject { name: "memory.todo" value: { title: "a" n: 2 } }
+    CreateObject { name: "memory.todo" value: { title: "b" n: 1 } }
+    CreateObject { name: "memory.todo" value: { title: "c" n: 3 } }
+
+    Query {
+        from: "memory.todo"
+        order_by: "-n"
+        limit: 2
+        total_into: "total"
+        into: "top"
+    }
+    ConsoleOut { text: {{ str(locals.total) + ":" + locals.top[0].title + ":" + locals.top[1].title }} }
+
+    Query {
+        from: "memory.todo"
+        order_by: "n"
+        offset: 1
+        limit: 2
+        into: "page"
+    }
+    ConsoleOut { text: {{ locals.page[0].title + ":" + locals.page[1].title }} }
+}

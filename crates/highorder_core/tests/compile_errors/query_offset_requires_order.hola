@@ -1,0 +1,6 @@
+// spec: query.md §6
+// tags: compile data query offset
+// error: Query.offset requires Query.order_by
+// at: 2:47
+Memory { Schema { name: "todo" Property { name: "title" data_type: "string" } } }
+Program { Query { from: "memory.todo" offset: 1 into: "rows" } }

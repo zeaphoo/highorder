@@ -23,7 +23,7 @@ Hola（HighOrder Language）是 HighOrder 平台的声明式应用描述语言�
 | [modules.md](./modules.md) | 模块与应用：一次编译的输入集合（文件或目录）、全局名字、为什么没有 `Import` | 已实现（`Shape`/`Schema` 合并随 P4） |
 | [values.md](./values.md) | 值层：字符串/集合/数字显示/日期/正则（含正则引擎约束）、错误码 | 字符串/集合/数字显示/正则已实现；高阶函数/日期未实现 |
 | [service.md](./service.md) | 服务：`Serve`（静态/站点/WS）、`Service`（method/path/auth/result）、WebSocket 的 call 与 topic | 规范草案，未实现 |
-| [query.md](./query.md) | 查询：`filter` 是表达式、可下推子集、编译器/实现层的分工、排序分页、`Aggregate`、`Schema.index` | Memory 上 `from`+`filter`+`into` 已实现；排序/分页/Aggregate 待做 |
+| [query.md](./query.md) | 查询：`filter` 是表达式、可下推子集、编译器/实现层的分工、排序分页、`Aggregate`、`Schema.index` | Memory 上 Query 已实现（含排序/分页/总数）；Aggregate 待做 |
 | [session.md](./session.md) | 会话与身份：`Session` 容器、`user` 只读上下文、登录重签会话、`Logout` | 规范草案，未实现 |
 | [failure.md](./failure.md) | 失败：默认中止、`on_error`/`OnError`、`error` 根变量、`Assert`、错误码与失败报告、兜底层级 | 已实现（顶层报告 JSON 待接） |
 | [flow.md](./flow.md) | 流控：`when`/`Branch`（分支）、`Each`/`Foreach`（循环）、`Function`/`Action`/`Routine`（函数与复用）、不进入语言的清单 | 已实现（`Foreach` 随 P6） |
