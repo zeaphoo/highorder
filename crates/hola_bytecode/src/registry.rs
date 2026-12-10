@@ -249,16 +249,16 @@ pub static OBJECTS: &[ObjectSpec] = &[
     row("Store", Declaration, Specified, "data-model.md", "§5.3"),
     row("Migration", Declaration, Specified, "migration.md", "§3"),
     // -- data commands ---------------------------------------------------
-    row("Load", Data, Specified, "data-model.md", "§6.1"),
-    row("Save", Data, Specified, "data-model.md", "§6.1"),
-    row("Update", Data, Specified, "data-model.md", "§6.1"),
-    row("CreateObject", Data, Specified, "data-objects.md", "§3"),
-    row("UpdateObject", Data, Specified, "data-objects.md", "§3"),
-    row("DeleteObject", Data, Specified, "data-objects.md", "§3"),
+    row("Load", Data, Implemented, "data-model.md", "§6.1"),
+    row("Save", Data, Implemented, "data-model.md", "§6.1"),
+    row("Update", Data, Implemented, "data-model.md", "§6.1"),
+    row("CreateObject", Data, Implemented, "data-objects.md", "§3"),
+    row("UpdateObject", Data, Implemented, "data-objects.md", "§3"),
+    row("DeleteObject", Data, Implemented, "data-objects.md", "§3"),
     row("Query", Data, Specified, "query.md", "§2"),
     row("Aggregate", Data, Specified, "query.md", "§7"),
     row("Transaction", Data, Specified, "data-objects.md", "§4"),
-    row("LocalValue", Data, Specified, "query-objects.md", "§1.2"),
+    row("LocalValue", Data, Implemented, "query-objects.md", "§1.2"),
     // -- flow and calls --------------------------------------------------
     row("Branch", Container, Implemented, "flow.md", "§2.3"),
     row("Each", Container, Implemented, "flow.md", "§3.1"),
@@ -426,13 +426,21 @@ pub fn implemented_callables() -> impl Iterator<Item = &'static str> {
     // Commands the compiler lowers itself (`InvokeFunction`, `InvokeAction`,
     // `InvokeRoutine`) are `Command` rows for readability but are not installed
     // by a host; the call-site check never asks whether they are.
-    const COMPILER_LOWERED: &[&str] = &["InvokeFunction", "InvokeAction", "InvokeRoutine"];
+    const COMPILER_LOWERED: &[&str] = &[
+        "InvokeFunction",
+        "InvokeAction",
+        "InvokeRoutine",
+        "LocalValue",
+    ];
 
     OBJECTS
         .iter()
         .filter(|object| {
             object.status == Status::Implemented
-                && matches!(object.category, Category::Command | Category::Function)
+                && matches!(
+                    object.category,
+                    Category::Command | Category::Function | Category::Data
+                )
                 && !COMPILER_LOWERED.contains(&object.name)
         })
         .map(|object| object.name)

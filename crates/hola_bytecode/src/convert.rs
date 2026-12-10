@@ -12,7 +12,7 @@ use hola_core::Hash;
 use crate::any_obj::TypeInfo;
 use crate::value::bigint::BigIntValue;
 use crate::value::decimal::DecimalValue;
-use crate::value::Value;
+use crate::value::{Object, Value};
 
 /// Whether a value is true in a condition (`docs/hola/expressions.md` §5.1).
 pub fn is_truthy(value: &Value) -> bool {
@@ -549,5 +549,128 @@ mod tests {
                 ..
             })
         ));
+    }
+}
+
+/// Merge `update` into `target` (`docs/hola/data-objects.md` §3.2).
+///
+/// Objects merge recursively; every other value replaces the old one. The
+/// result is a new value, so a caller never sees a half-written object.
+pub fn patch(target: &Value, update: &Value) -> Value {
+    let Some(update) = update.as_object() else {
+        return update.clone();
+    };
+
+    let mut result = Object::new();
+
+    if let Some(target) = target.as_object() {
+        for (key, value) in target.iter() {
+            result.insert(key.to_string(), value.clone());
+        }
+    }
+
+    for (key, value) in update.iter() {
+        let merged = match result.get(key) {
+            Some(old) => patch(old, value),
+            None => value.clone(),
+        };
+
+        result.insert(key.to_string(), merged);
+    }
+
+    Value::object(result)
+}
+
+/// Remove the dotted `paths` from an object (`docs/hola/data-objects.md` §3.2).
+pub fn unset(target: &Value, paths: &[String]) -> Value {
+    let Some(object) = target.as_object() else {
+        return target.clone();
+    };
+
+    let mut result = Object::new();
+
+    for (key, value) in object.iter() {
+        result.insert(key.to_string(), value.clone());
+    }
+
+    for path in paths {
+        remove_path(&mut result, path);
+    }
+
+    Value::object(result)
+}
+
+fn remove_path(object: &mut Object, path: &str) {
+    let (head, tail) = match path.split_once('.') {
+        Some((head, tail)) => (head, Some(tail)),
+        None => (path, None),
+    };
+
+    match tail {
+        None => {
+            object.remove(head);
+        }
+        Some(tail) => {
+            let Some(value) = object.get(head).cloned() else {
+                return;
+            };
+
+            let nested = unset(&value, &[tail.to_owned()]);
+            object.insert(head, nested);
+        }
+    }
+}
+
+#[cfg(test)]
+mod patch_tests {
+    use super::*;
+    use crate::value::Object;
+
+    fn object(fields: &[(&str, Value)]) -> Value {
+        let mut object = Object::new();
+        for (key, value) in fields {
+            object.insert(*key, value.clone());
+        }
+        Value::object(object)
+    }
+
+    #[test]
+    fn patch_merges_objects_and_replaces_scalars() {
+        let target = object(&[
+            ("a", Value::integer(1)),
+            ("nested", object(&[("x", Value::integer(1))])),
+        ]);
+        let update = object(&[
+            ("nested", object(&[("y", Value::integer(2))])),
+            ("b", Value::integer(2)),
+        ]);
+
+        let result = patch(&target, &update);
+        let result = result.as_object().unwrap();
+        assert_eq!(result.get("a"), Some(&Value::integer(1)));
+        assert_eq!(result.get("b"), Some(&Value::integer(2)));
+
+        let nested = result.get("nested").unwrap().as_object().unwrap();
+        assert_eq!(nested.get("x"), Some(&Value::integer(1)));
+        assert_eq!(nested.get("y"), Some(&Value::integer(2)));
+    }
+
+    #[test]
+    fn unset_removes_dotted_paths() {
+        let target = object(&[
+            ("a", Value::integer(1)),
+            (
+                "nested",
+                object(&[("x", Value::integer(1)), ("y", Value::integer(2))]),
+            ),
+        ]);
+
+        let result = unset(&target, &["nested.x".to_owned(), "a".to_owned()]);
+        let result = result.as_object().unwrap();
+        assert!(result.get("a").is_none());
+
+        let nested = result.get("nested").unwrap().as_object().unwrap();
+        assert!(nested.get("x").is_none());
+        assert_eq!(nested.get("y"), Some(&Value::integer(2)));
     }
 }

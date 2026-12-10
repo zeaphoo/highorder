@@ -10,7 +10,7 @@
 | 层 | rune | HOLA 现状 | 跑法 |
 |---|---|---|---|
 | 契约/数据单测 | `runtime/tests.rs` | `hola_bytecode` 77 个（`Inst`/`Unit`/`Stack`/`Value`/`Shared`/`AnyObj`/`Dismantle`/`ConstValue`/`protocol_impl`） | `cargo test` |
-| 指令级（独立于编译器） | `src/tests/*.rs` 的 `rune!` 片段 | **`crates/hola_vm/tests/`**：`common/` + `vm_instructions.rs`(28) + `vm_p1..p5.rs`(58) + `vm_values.rs`(12) | `cargo test -p hola_vm` |
+| 指令级（独立于编译器） | `src/tests/*.rs` 的 `rune!` 片段 | **`crates/hola_vm/tests/`**：`common/` + `vm_instructions.rs`(30) + `vm_p1..p5.rs`(58) + `vm_values.rs`(12) | `cargo test -p hola_vm` |
 | 编译器单测 | `src/tests/compiler_*.rs` | `hola_compiler/tests/compile.rs` 10 个 | `cargo test` |
 | 端到端（编译→VM→宿主） | `rune test` + `.rn` 语料 | `highorder_core` 的 `run` 测试 12 个（`MemoryConsole`） | `cargo test` |
 | 语言语料（golden） | `crates/rune/tests/*.rn` | **待建**（语言还在设计，见 §5） | — |
@@ -138,7 +138,7 @@ context/预算/异步时用 `run_in`/`run_budgeted`/`run_as_future`。
 | `hola_vm` lib | 20 | `Waker::from_raw`、`Pin::get_unchecked_mut`、`VmResume` |
 | `hola_vm` `vm_p1..p5` | 21 + 6 + 12 + 8 + 11 | 帧/栈/闭包/async 机器 |
 | `hola_vm` `vm_values` | 12 | 相等/格式化/成员判定的值与深度边界 |
-| `hola_vm` `vm_instructions` | 26 | 全部 63 条指令（跳过 1 个大用例） |
+| `hola_vm` `vm_instructions` | 26 | 全部 64 条指令（跳过 1 个大用例） |
 | `hola_vm` `vm_properties` | 8 | 属性测试也过一遍 Miri（约 3 分钟） |
 | **合计** | **213** | 全绿，零 UB |
 

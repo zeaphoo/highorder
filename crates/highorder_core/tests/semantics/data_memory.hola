@@ -1,0 +1,24 @@
+// spec: data-model.md §5.1
+// tags: data memory shape load save update
+// output:
+// light
+// dark
+// blue
+Memory {
+    Shape {
+        name: "prefs"
+        Property { name: "theme" data_type: "string" default: "light" }
+    }
+}
+
+Program {
+    Load { from: "memory.prefs" into: "p" }
+    ConsoleOut { text: {{ locals.p.theme }} }
+
+    Save { to: "memory.prefs" value: { theme: "dark" } }
+    Load { from: "memory.prefs" into: "p" }
+    ConsoleOut { text: {{ locals.p.theme }} }
+
+    Update { to: "memory.prefs" value: { theme: "blue" } into: "p" }
+    ConsoleOut { text: {{ locals.p.theme }} }
+}

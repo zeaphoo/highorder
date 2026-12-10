@@ -35,11 +35,12 @@
 | 事件 / 钩子 | [builtin-objects.md](./builtin-objects.md) §6 | 📝 形状已定义，未实现（无渲染器） |
 | `Action` / `InvokeAction` | §3.5、§5.2 | ✅ 已实现（`InvokeAction`、`ExecuteAction` 兼容写法仍 📝） |
 | `Function`（纯函数） | §3.6 | ✅ 参数即 `locals`、元数编译期检查，见 [flow.md](./flow.md) §4.1 |
-| `Query` / `Aggregate` | [query.md](./query.md) | 📝 `filter` 是表达式、可下推子集、编译产物、store 契约、排序分页、聚合空集语义已定义；未实现 |
-| `LocalValue` | [query-objects.md](./query-objects.md) §1.2 | 📝 参数已定义，未实现 |
-| `CreateObject` / `UpdateObject` / `DeleteObject` | [data-objects.md](./data-objects.md) §3 | 📝 写语义（`patch` + `unset`）、寻址、失败、返回已定义 |
-| `Transaction` | [data-objects.md](./data-objects.md) §4 | 📝 原子/隔离/取消/幂等已定义；child 与 `steps:` 等价，**步骤间不传值**（已定） |
-| 数据模型（`Shape`/`Schema`/`Property`/`data_type`/`_id`/版本/权限）与三个容器（`Memory`/`Session`/`Store`） | [data-model.md](./data-model.md) | 📝 已定义表面与演进规则（读侧合成、未声明键写入三条）；**引用完整性未定** |
+| `Query` / `Aggregate` | [query.md](./query.md) | `Query.from`+`filter`+`into` ✅（Memory）；`order_by`/`limit`/`offset`/`total_into`、`Aggregate` 📝 |
+| `LocalValue` | [query-objects.md](./query-objects.md) §1.2 | ✅ `field` 读取 `locals`（支持点分路径） |
+| `CreateObject` / `UpdateObject` / `DeleteObject` | [data-objects.md](./data-objects.md) §3 | ✅ Memory 上实现；Store/Session 与字段校验 📝 |
+| `Load` / `Save` / `Update` | [data-model.md](./data-model.md) §6.1 | ✅ Memory 上实现 |
+| `Transaction` | [data-objects.md](./data-objects.md) §4 | 📝 原子/隔离/取消/幂等已定义；未实现 |
+| 数据模型（`Shape`/`Schema`/`Property`/`data_type`/`_id`/版本/权限）与三个容器（`Memory`/`Session`/`Store`） | [data-model.md](./data-model.md) | `Memory` + Shape/Schema + `_id`/`_version` ✅；`Store`/`Session`/字段校验 📝；引用完整性未定 |
 | 迁移（`Migration`、`pending`、分批/幂等/记账、空库基线） | [migration.md](./migration.md) | 📝 形状、执行语义、失败与限制已定义；未实现 |
 | `Format` / `Expr` | [query-objects.md](./query-objects.md) §1.5 | 📝 模板语法已定义；`DatetimeFormat` ❓（没有日期类型） |
 | 失败（`on_error` / `OnError` / `error` / `Assert`） | [failure.md](./failure.md) | ✅ 已实现：分类、同形形式、冒泡、`when`/`rethrow`、`Assert` 不可捕获；顶层失败报告 JSON 📝 |
@@ -66,7 +67,7 @@
 |---|---|---|
 | VM 可进 tokio 任务、取消、预算 | [vm-migration.md](./vm-migration.md) P8 | ✅ |
 | 异步：命令返回一个 `Future`，一次 `await` | [vm-async.md](./vm-async.md) | ✅ |
-| 指令集（63 条） | [vm-architecture.md](./vm-architecture.md) | ✅ 实现；`IterNew`/`IterNext` 随 `Each` 有了生产者，剩余无生产者项见 [vm-testing.md](./vm-testing.md) §3.1 |
+| 指令集（64 条） | [vm-architecture.md](./vm-architecture.md) | ✅ 实现；`IterNew`/`IterNext` 随 `Each` 有了生产者，剩余无生产者项见 [vm-testing.md](./vm-testing.md) §3.1 |
 | 服务端：`POST /run` | [vm-migration.md](./vm-migration.md) P8.12 | ✅ 最小形态（无输入、返回字符串）；**将改名到 `/_ho/api/call`**（[serve.md](./serve.md) §3） |
 | 服务：`/_ho/` 保留前缀、端点、SPA fallback | [serve.md](./serve.md) | 📝 前缀、硬性规则、端点已定义；服务端仍用旧路径 |
 | `Serve` / `Service` / WebSocket | [service.md](./service.md) | 📝 交付方式、端点契约（method/path/auth/args/result）、WS 的 call 与 topic 已定义；未实现 |

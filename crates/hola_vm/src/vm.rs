@@ -673,6 +673,7 @@ impl Vm {
                 self.store(out, function)?;
                 Ok(None)
             }
+            Kind::VecPush { target, value } => self.op_vec_push(target, value),
             Kind::Vec { addr, count, out } => {
                 let values = self.take_range(addr, count)?;
                 self.store(out, Value::vec(values))?;
@@ -1576,6 +1577,18 @@ impl Vm {
     /// The value is the `Opt` produced by `Protocol::NEXT`: `Some(value)` stores
     /// the element and continues, `None` jumps past the loop. This is rune's
     /// contract; the compiler emits it from `Foreach`-like constructs.
+    fn op_vec_push(&mut self, target: Address, value: Address) -> Result<Option<VmHalt>, VmError> {
+        let target_value = self.stack.at(target).clone();
+        let value = self.stack.at(value).clone();
+
+        let mut list = target_value
+            .as_vec_mut()
+            .ok_or_else(|| VmError::new(VmErrorKind::expected("list", &target_value)))?;
+
+        list.push(value);
+        Ok(None)
+    }
+
     fn op_iter_new(&mut self, source: Address, out: Output) -> Result<Option<VmHalt>, VmError> {
         let value = self.stack.at(source).clone();
 

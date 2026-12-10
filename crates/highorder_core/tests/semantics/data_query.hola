@@ -1,0 +1,21 @@
+// spec: query.md §2
+// tags: data schema query filter it
+// output:
+// 1
+// a
+Memory {
+    Schema {
+        name: "todo"
+        Property { name: "title" data_type: "string" }
+        Property { name: "done" data_type: "bool" default: false }
+    }
+}
+
+Program {
+    CreateObject { name: "memory.todo" value: { title: "a" done: false } }
+    CreateObject { name: "memory.todo" value: { title: "b" done: true } }
+
+    Query { from: "memory.todo" filter: {{ it.done == false }} into: "open" }
+    ConsoleOut { text: {{ str(len(locals.open)) }} }
+    ConsoleOut { text: {{ locals.open[0].title }} }
+}

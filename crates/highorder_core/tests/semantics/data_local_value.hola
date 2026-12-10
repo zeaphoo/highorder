@@ -1,0 +1,8 @@
+// spec: query-objects.md §1.2
+// tags: data local-value field
+// output:
+// x
+Program {
+    locals: { todo: { title: "x" } }
+    ConsoleOut { text: LocalValue { field: "todo.title" } }
+}

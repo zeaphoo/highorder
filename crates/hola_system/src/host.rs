@@ -29,7 +29,17 @@ use crate::console::Console;
 /// compiler checks call sites against this list *before* a program runs: a
 /// command nobody implements is a compile error, not a surprise at runtime.
 /// `hola_system/tests/system.rs` asserts that `install` registers exactly these.
-pub const NAMES: &[&str] = &["ConsoleOut", "ConsoleInput", "Assert"];
+pub const NAMES: &[&str] = &[
+    "ConsoleOut",
+    "ConsoleInput",
+    "Assert",
+    "Load",
+    "Save",
+    "Update",
+    "CreateObject",
+    "UpdateObject",
+    "DeleteObject",
+];
 
 /// Installs the `ConsoleOut` / `ConsoleInput` handlers.
 pub struct ConsoleHost<C> {
@@ -187,6 +197,8 @@ where
                 }
             }),
         );
+
+        crate::data::install(context);
     }
 }
 

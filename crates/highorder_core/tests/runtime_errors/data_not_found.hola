@@ -1,0 +1,6 @@
+// spec: data-objects.md §3.4
+// tags: data not-found
+// error: does not exist
+// at: 2:11
+Memory { Schema { name: "todo" Property { name: "title" data_type: "string" } } }
+Program { UpdateObject { name: "memory.todo" object_id: 99 value: { title: "x" } } }

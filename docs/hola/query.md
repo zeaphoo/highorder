@@ -2,7 +2,8 @@
 
 本文定义**从表里读一批行**这件事：`Query` 与 `Aggregate`。
 
-> 状态：**规范草案，未实现**。
+> 状态：**部分实现**：`Query.from` + `filter` + `into` 已在 `Memory` 上落地；
+> `order_by`/`limit`/`offset`/`total_into`/`Aggregate` 未实现。
 >
 > 相关：[data-objects.md](./data-objects.md)（读写的动词）、[data-model.md](./data-model.md)
 > （地址与三个容器）、[expressions.md](./expressions.md)（表达式与根变量）、

@@ -3,9 +3,8 @@
 本文定义**数据怎么进来、怎么改、怎么一起成功或一起失败**。语言没有语句层
 （[design.md](./design.md) §2），所以这三件事都必须由**对象**表达。
 
-> 状态：**全部是规范草案**。已实现的只有 `Fetch`（网络读）和 `into:`（绑定）。
-> `Query` 作为命令、`CreateObject`/`UpdateObject`/`DeleteObject`、`Transaction`
-> 都没有实现。本文先把语义定死，实现逐条跟上。
+> 状态：**部分实现**：`Load`/`Save`/`Update`、`CreateObject`/`UpdateObject`/
+> `DeleteObject` 已在 `Memory` 上落地；`Transaction` 未实现。
 >
 > 这些命令操作的东西（表、行、`_id`、版本、权限）定义在
 > [data-model.md](./data-model.md)。

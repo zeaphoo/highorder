@@ -47,7 +47,7 @@ P0 基建 ✅ ──▶ P3a 值层纯函数 ✅ ──▶ P3b bigint/decimal ✅
                                                       P2 失败处理 ✅
                                                               │
                                                               ▼
-                                              P3.5 多文件 ✅ ──▶ P4 数据模型/查询/事务
+                                              P3.5 多文件 ✅ ──▶ P4 数据模型/查询/事务（进行中）
                                                               │
                                                               ▼
                                                    P5 Store/Session/迁移
@@ -193,7 +193,7 @@ file id；CLI 位置参数接受文件或目录。
 （跳过点文件/符号链接、空目录报错）、`run`/`serve` 接受目录；语料在
 `highorder_core/tests/multi_file.rs`。`Shape`/`Schema` 的声明合并随 P4。
 
-### P4 数据模型 + 查询 + 事务（Memory 先行）
+### P4 数据模型 + 查询 + 事务（Memory 先行，进行中）
 
 **顺序**：
 
@@ -210,7 +210,10 @@ file id；CLI 位置参数接受文件或目录。
 **验收**：读侧合成、未声明键、缺失 vs `null`；排序末尾追加 `_id`；聚合空集语义；
 事务步骤禁止 `when`/`on_error`；预算/取消只在进入前生效。
 
-**新增语料**：数据/查询 ≥ 120、`patch`/`unset` 属性 ≥ 20、10k 行确定性数据集。
+已落地：`Memory` + `Shape`/`Schema` 声明、`Load`/`Save`/`Update`、
+`CreateObject`/`UpdateObject`/`DeleteObject`（`_id`/`_version`）、`patch`/`unset`、
+`LocalValue`、`Query.from`+`filter`+`into`（Memory）。
+未做：`Store`/`Session`、字段校验/默认合成、`Transaction`、`Aggregate`、排序分页。
 
 ### P5 Store + Session + Migration
 

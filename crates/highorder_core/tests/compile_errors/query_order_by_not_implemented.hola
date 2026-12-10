@@ -1,0 +1,6 @@
+// spec: query.md §6
+// tags: compile data query order-by
+// error: Query.order_by is not implemented yet; filter + into is available
+// at: 2:11
+Memory { Schema { name: "todo" Property { name: "title" data_type: "string" } } }
+Program { Query { from: "memory.todo" order_by: "title" into: "rows" } }

@@ -48,6 +48,13 @@ struct ActionDef {
     span: ParserSpan,
 }
 
+/// One `Memory` declaration: a global slot and its initial value.
+#[derive(Debug, Clone)]
+struct MemoryDef {
+    name: String,
+    initial: ConstValue,
+}
+
 /// The keys a command hands to its handler. `when` and `on_error` are
 /// language-level and are stripped (`docs/hola/flow.md` §2.2); `into` stays in
 /// the argument object because a handler such as `ConsoleInput` reads it, and
@@ -138,6 +145,7 @@ pub fn compile_with_sources(
     }
 
     let (functions, actions) = collect_callables(root, &sources)?;
+    let memory = collect_memory(root)?;
     let mut compiled = Vec::with_capacity(programs.len());
 
     for program in programs {
@@ -148,6 +156,7 @@ pub fn compile_with_sources(
             sources.clone(),
             functions.clone(),
             actions.clone(),
+            memory.clone(),
         )
         .compile_program(program)?;
         compiled.push(CompiledProgram { name, unit });
@@ -182,6 +191,93 @@ pub fn line_starts(source: &str) -> Vec<usize> {
 /// callable table (`docs/hola/modules.md` §2): a `Program` which calls a
 /// `Function` and a second `Program` which calls the same one must see the
 /// same body.
+fn collect_memory(root: &AstRoot) -> Result<Vec<MemoryDef>, CompileError> {
+    let mut defs = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    for object in &root.objects {
+        if object.name != "Memory" {
+            continue;
+        }
+
+        for child in &object.children {
+            if child.name != "Shape" && child.name != "Schema" {
+                continue;
+            }
+
+            let name = string_property(child, "name", &child.name)?;
+            let address = format!("memory.{name}");
+
+            if !seen.insert(address.clone()) {
+                return Err(
+                    CompileError::new(format!("duplicate Memory declaration `{address}`"))
+                        .at(child.name_span_or_whole(), child.span)
+                        .with_file(child.file),
+                );
+            }
+
+            let initial = if child.name == "Shape" {
+                shape_initial(child)?
+            } else {
+                ConstValue::Vec(Vec::new())
+            };
+
+            defs.push(MemoryDef {
+                name: address,
+                initial,
+            });
+        }
+    }
+
+    Ok(defs)
+}
+
+fn shape_initial(shape: &ObjectNode) -> Result<ConstValue, CompileError> {
+    let mut fields = std::collections::BTreeMap::new();
+
+    for child in &shape.children {
+        if child.name != "Property" {
+            continue;
+        }
+
+        let name = string_property(child, "name", "Property")?;
+
+        if let Some(default) = child.properties.get("default") {
+            fields.insert(name.to_owned(), const_value(default));
+        }
+    }
+
+    Ok(ConstValue::Object(fields))
+}
+
+fn const_value(value: &PropertyValue) -> ConstValue {
+    match &value.kind {
+        PropertyValueKind::Literal(literal) => match literal {
+            LiteralKind::String(value) | LiteralKind::Color(value) => {
+                ConstValue::String(value.clone())
+            }
+            LiteralKind::Bool(value) => ConstValue::Bool(*value),
+            LiteralKind::Null => ConstValue::Null,
+            LiteralKind::Number(NumberValue::Int(value)) => ConstValue::Signed(*value),
+            LiteralKind::Number(NumberValue::BigInt(value)) => ConstValue::BigInt(value.clone()),
+            LiteralKind::Number(NumberValue::Decimal(value)) => ConstValue::Decimal(value.clone()),
+            LiteralKind::Number(NumberValue::Float(value)) => ConstValue::Float(*value),
+        },
+        PropertyValueKind::List(items) => ConstValue::Vec(items.iter().map(const_value).collect()),
+        PropertyValueKind::Object(object) => ConstValue::Object(
+            object
+                .properties
+                .iter()
+                .map(|property| (property.key.clone(), const_value(&property.value)))
+                .collect(),
+        ),
+        // A default which needs the VM cannot be part of the static slot
+        // initializer; it becomes null and `Load` applies the declaration's
+        // default later.
+        PropertyValueKind::Expression(_) => ConstValue::Null,
+    }
+}
+
 fn collect_callables(
     root: &AstRoot,
     sources: &[(String, Vec<usize>)],
@@ -556,6 +652,12 @@ struct Compiler<'r> {
     routines: Vec<(String, ObjectNode)>,
     /// Guards `InvokeRoutine` against indirect recursion.
     routine_stack: Vec<String>,
+    /// `Memory` declarations, compiled into globals before any body.
+    memory: Vec<MemoryDef>,
+    /// Address (`memory.name`) to global slot.
+    globals: std::collections::HashMap<String, usize>,
+    /// `_id` counter for `CreateObject`.
+    id_slot: usize,
 }
 
 impl<'r> Compiler<'r> {
@@ -565,6 +667,7 @@ impl<'r> Compiler<'r> {
         sources: Vec<(String, Vec<usize>)>,
         functions: Vec<FunctionDef>,
         actions: Vec<ActionDef>,
+        memory: Vec<MemoryDef>,
     ) -> Self {
         let mut path = vec!["Program".to_owned()];
 
@@ -598,6 +701,9 @@ impl<'r> Compiler<'r> {
             actions,
             routines: Vec::new(),
             routine_stack: Vec::new(),
+            memory,
+            globals: std::collections::HashMap::new(),
+            id_slot: 0,
         }
     }
 
@@ -618,6 +724,8 @@ impl<'r> Compiler<'r> {
 
     fn compile_program_inner(mut self, program: &ObjectNode) -> Result<Unit, CompileError> {
         let program_file = program.file;
+
+        self.install_memory();
 
         // Functions and actions are compiled first, into the same unit: a call
         // is a hash, and the callee's offset does not depend on where the
@@ -708,6 +816,20 @@ impl<'r> Compiler<'r> {
         self.patch_jumps();
 
         Ok(self.unit)
+    }
+
+    fn install_memory(&mut self) {
+        for def in &self.memory {
+            let slot = self.unit.declare_global(
+                Hash::type_hash([def.name.as_str()]),
+                Some(def.initial.clone()),
+            );
+            self.globals.insert(def.name.clone(), slot);
+        }
+
+        self.id_slot = self
+            .unit
+            .declare_global(Hash::type_hash(["_ho_id_seq"]), Some(ConstValue::Signed(0)));
     }
 
     fn compile_function(&mut self, function: &FunctionDef) -> Result<(), CompileError> {
@@ -927,6 +1049,7 @@ impl<'r> Compiler<'r> {
         match node.name.as_str() {
             "Branch" => return self.compile_branch(node),
             "Each" => return self.compile_each(node),
+            "Query" => return self.compile_query(node),
             "InvokeFunction" => return self.compile_invoke_function(node),
             "InvokeAction" => return self.compile_invoke_action(node),
             "InvokeRoutine" => return self.compile_invoke_routine(node),
@@ -973,6 +1096,34 @@ impl<'r> Compiler<'r> {
             .at(child.name_span_or_whole(), child.span));
         }
 
+        if matches!(
+            node.name.as_str(),
+            "Load" | "Save" | "Update" | "CreateObject" | "UpdateObject" | "DeleteObject"
+        ) && self.data_slot_for(node).is_none()
+        {
+            let key = match node.name.as_str() {
+                "Load" => "from",
+                "Save" | "Update" => "to",
+                _ => "name",
+            };
+
+            let address = node
+                .properties
+                .get(key)
+                .and_then(|value| match &value.kind {
+                    PropertyValueKind::Literal(LiteralKind::String(address)) => {
+                        Some(address.as_str())
+                    }
+                    _ => None,
+                })
+                .unwrap_or("<missing>");
+
+            return Err(CompileError::new(format!(
+                "`{address}` is not a declared Memory slot; Store/Session are not implemented yet"
+            ))
+            .at(node.name_span_or_whole(), node.span));
+        }
+
         let when = self.compile_condition(node)?;
         let skip = when.map(|condition| {
             let label = self.fresh_label();
@@ -992,6 +1143,31 @@ impl<'r> Compiler<'r> {
             COMMAND_RESERVED_KEYS,
             args_slot,
         )?;
+
+        if let Some(slot) = self.data_slot_for(node) {
+            self.add_hidden_slot(args_slot, "__slot", slot);
+
+            // `HostCtx::global_get` sees the machine's slot, not the unit's
+            // initializer; a `GlobalGet` installs the initial value first.
+            let warm = self.alloc();
+            self.emit(Kind::GlobalGet {
+                slot,
+                out: Output::keep(Address::new(warm)),
+            });
+
+            if matches!(
+                node.name.as_str(),
+                "CreateObject" | "UpdateObject" | "DeleteObject"
+            ) {
+                self.add_hidden_slot(args_slot, "__id_slot", self.id_slot);
+
+                let warm = self.alloc();
+                self.emit(Kind::GlobalGet {
+                    slot: self.id_slot,
+                    out: Output::keep(Address::new(warm)),
+                });
+            }
+        }
 
         let result = self.alloc();
         self.resolve(&node.name, node.name_span_or_whole())?;
@@ -1221,6 +1397,151 @@ impl<'r> Compiler<'r> {
         self.jump_to(exit);
 
         Ok(())
+    }
+
+    fn compile_query(&mut self, node: &ObjectNode) -> Result<Option<usize>, CompileError> {
+        for unsupported in ["order_by", "limit", "offset", "total_into"] {
+            if node.properties.get(unsupported).is_some() {
+                return Err(CompileError::new(format!(
+                    "Query.{unsupported} is not implemented yet; filter + into is available"
+                ))
+                .at(node.name_span_or_whole(), node.span));
+            }
+        }
+
+        let into = self.compile_into_name(node)?.ok_or_else(|| {
+            CompileError::new("Query.into is required").at(node.name_span_or_whole(), node.span)
+        })?;
+
+        let Some(from) = node.properties.get("from") else {
+            return Err(CompileError::new("Query.from is required")
+                .at(node.name_span_or_whole(), node.span));
+        };
+        let PropertyValueKind::Literal(LiteralKind::String(address)) = &from.kind else {
+            return Err(
+                CompileError::new("Query.from must be a string literal").at(from.span, from.span)
+            );
+        };
+
+        let Some(slot) = self.globals.get(address).copied() else {
+            return Err(CompileError::new(format!(
+                "Query.from `{address}` is not a declared Memory Schema"
+            ))
+            .at(from.span, from.span));
+        };
+
+        let filter = match node.properties.get("filter") {
+            None => None,
+            Some(value) => match &value.kind {
+                PropertyValueKind::Expression(expression) => Some(expression.clone()),
+                _ => {
+                    return Err(
+                        CompileError::new("Query.filter must be a `{{ }}` expression")
+                            .at(value.span, value.span),
+                    )
+                }
+            },
+        };
+
+        let when = self.compile_condition(node)?;
+        let end = self.fresh_label();
+        let result = self.alloc();
+
+        if let Some(condition) = when {
+            self.jump_if_not_to(condition, end);
+        }
+
+        let source = self.alloc();
+        self.emit(Kind::GlobalGet {
+            slot,
+            out: Output::keep(Address::new(source)),
+        });
+
+        self.emit(Kind::Vec {
+            addr: Address::ZERO,
+            count: 0,
+            out: Output::keep(Address::new(result)),
+        });
+
+        let iter = self.alloc();
+        self.emit(Kind::IterNew {
+            source: Address::new(source),
+            out: Output::keep(Address::new(iter)),
+        });
+
+        let it_slot = self.alloc();
+        let loop_start = self.fresh_label();
+        let next = self.fresh_label();
+        let done = self.fresh_label();
+
+        self.place_label(loop_start);
+
+        let iter_next = self.emit(Kind::IterNext {
+            addr: Address::new(iter),
+            jump: usize::MAX,
+            out: Output::keep(Address::new(it_slot)),
+        });
+        self.pending_jumps.push((iter_next, done));
+
+        let saved_it = self.it_slot;
+        self.it_slot = Some(it_slot);
+
+        if let Some(filter) = filter {
+            let condition = self.alloc();
+            self.compile_expr(&filter, condition)?;
+            self.jump_if_not_to(condition, next);
+        }
+
+        self.emit(Kind::VecPush {
+            target: Address::new(result),
+            value: Address::new(it_slot),
+        });
+
+        self.it_slot = saved_it;
+
+        self.place_label(next);
+        self.jump_to(loop_start);
+        self.place_label(done);
+
+        self.emit_into(&into, result)?;
+        self.place_label(end);
+
+        Ok(Some(result))
+    }
+
+    fn data_slot_for(&self, node: &ObjectNode) -> Option<usize> {
+        let key = match node.name.as_str() {
+            "Load" => "from",
+            "Save" | "Update" => "to",
+            "CreateObject" | "UpdateObject" | "DeleteObject" => "name",
+            _ => return None,
+        };
+
+        let value = node.properties.get(key)?;
+        let PropertyValueKind::Literal(LiteralKind::String(address)) = &value.kind else {
+            return None;
+        };
+
+        self.globals.get(address).copied()
+    }
+
+    fn add_hidden_slot(&mut self, args_slot: usize, key: &str, slot: usize) {
+        let key_slot = self.alloc();
+        let key_string = self.unit.insert_string(key);
+
+        self.emit(Kind::String {
+            slot: key_string,
+            out: Output::keep(Address::new(key_slot)),
+        });
+
+        let value_slot = self.alloc();
+        self.store_int(slot as i64, value_slot);
+
+        self.emit(Kind::IndexSet {
+            target: Address::new(args_slot),
+            index: Address::new(key_slot),
+            value: Address::new(value_slot),
+        });
     }
 
     fn compile_branch(&mut self, node: &ObjectNode) -> Result<Option<usize>, CompileError> {
@@ -1754,6 +2075,10 @@ impl<'r> Compiler<'r> {
                     return self.compile_match(object, out_slot);
                 }
 
+                if object.name == "LocalValue" {
+                    return self.compile_local_value(object, out_slot);
+                }
+
                 // A value is built from properties only, so children here are
                 // not data the compiler can produce — they used to be dropped,
                 // which made a nested block disappear without a word.
@@ -1769,6 +2094,49 @@ impl<'r> Compiler<'r> {
             }
             PropertyValueKind::Expression(expr) => self.compile_expr(expr, out_slot),
         }
+    }
+
+    fn compile_local_value(
+        &mut self,
+        object: &ObjectNode,
+        out_slot: usize,
+    ) -> Result<(), CompileError> {
+        let Some(field) = object.properties.get("field") else {
+            return Err(CompileError::new("LocalValue.field is required")
+                .at(object.name_span_or_whole(), object.span));
+        };
+
+        let PropertyValueKind::Literal(LiteralKind::String(path)) = &field.kind else {
+            return Err(
+                CompileError::new("LocalValue.field must be a string literal")
+                    .at(field.span, field.span),
+            );
+        };
+
+        let mut current = self.alloc();
+        self.emit(Kind::Copy {
+            addr: Address::new(self.locals_slot),
+            out: Output::keep(Address::new(current)),
+        });
+
+        for segment in path.split('.') {
+            let next = self.alloc();
+            let keys = self.unit.insert_object_keys(vec![segment.to_owned()]);
+            self.emit(Kind::ObjectIndexGetAt {
+                addr: Address::new(current),
+                slot: keys,
+                index: 0,
+                out: Output::keep(Address::new(next)),
+            });
+            current = next;
+        }
+
+        self.emit(Kind::Copy {
+            addr: Address::new(current),
+            out: Output::keep(Address::new(out_slot)),
+        });
+
+        Ok(())
     }
 
     fn compile_match(&mut self, object: &ObjectNode, out_slot: usize) -> Result<(), CompileError> {

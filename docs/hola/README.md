@@ -16,18 +16,18 @@ Hola（HighOrder Language）是 HighOrder 平台的声明式应用描述语言�
 | [expressions.md](./expressions.md) | 表达式入口、语法、优先级、语义、兼容规则 | 规范草案 |
 | [grammar.ebnf](./grammar.ebnf) | 语法形式化描述 | 可执行用例在 `crates/hola_parser/tests/syntax/`；两者必须同改 |
 | [types.md](./types.md) | 值类型：有哪些类型、相等/真值/显示/转换/null 传播 | 可执行用例在 `crates/highorder_core/tests/semantics/` 与 `numerics.rs`；改语义就同改 |
-| [data-model.md](./data-model.md) | 数据模型：`Shape`/`Schema`、`Memory`/`Session`/`Store` 三个容器、`_id` 与版本、行的演进（读侧合成 + `unset`） | 规范草案，未实现 |
+| [data-model.md](./data-model.md) | 数据模型：`Shape`/`Schema`、`Memory`/`Session`/`Store` 三个容器、`_id` 与版本、行的演进（读侧合成 + `unset`） | Memory + Shape/Schema 已实现；Store/Session/校验待做 |
 | [migration.md](./migration.md) | 迁移：零迁移的边界、`Migration`、`pending` 驱动的分批/幂等/记账、空库基线、禁 `Fetch`/`Publish` | 规范草案，未实现 |
 | [serve.md](./serve.md) | 服务：`/_ho/` 保留前缀、端点（`/_ho/api/call`）、SPA fallback、路由冲突规则 | 规范草案，未实现 |
 | [page.md](./page.md) | Page：URL → 渲染树 JSON → 客户端渲染 → 事件回传；`name`/`meta`/`values`、`effects`、全量树 + diff | 规范草案；渲染树与渲染器已实现 |
 | [modules.md](./modules.md) | 模块与应用：一次编译的输入集合（文件或目录）、全局名字、为什么没有 `Import` | 已实现（`Shape`/`Schema` 合并随 P4） |
 | [values.md](./values.md) | 值层：字符串/集合/数字显示/日期/正则（含正则引擎约束）、错误码 | 字符串/集合/数字显示/正则已实现；高阶函数/日期未实现 |
 | [service.md](./service.md) | 服务：`Serve`（静态/站点/WS）、`Service`（method/path/auth/result）、WebSocket 的 call 与 topic | 规范草案，未实现 |
-| [query.md](./query.md) | 查询：`filter` 是表达式、可下推子集、编译器/实现层的分工、排序分页、`Aggregate`、`Schema.index` | 规范草案，未实现 |
+| [query.md](./query.md) | 查询：`filter` 是表达式、可下推子集、编译器/实现层的分工、排序分页、`Aggregate`、`Schema.index` | Memory 上 `from`+`filter`+`into` 已实现；排序/分页/Aggregate 待做 |
 | [session.md](./session.md) | 会话与身份：`Session` 容器、`user` 只读上下文、登录重签会话、`Logout` | 规范草案，未实现 |
 | [failure.md](./failure.md) | 失败：默认中止、`on_error`/`OnError`、`error` 根变量、`Assert`、错误码与失败报告、兜底层级 | 已实现（顶层报告 JSON 待接） |
 | [flow.md](./flow.md) | 流控：`when`/`Branch`（分支）、`Each`/`Foreach`（循环）、`Function`/`Action`/`Routine`（函数与复用）、不进入语言的清单 | 已实现（`Foreach` 随 P6） |
-| [data-objects.md](./data-objects.md) | 数据对象：读（`Query`/`Fetch`）、写（`Create`/`Update`/`Delete` + `patch` + `unset`）、原子（`Transaction`） | 规范草案，实现按 §5 顺序推进 |
+| [data-objects.md](./data-objects.md) | 数据对象：读（`Query`/`Fetch`）、写（`Create`/`Update`/`Delete` + `patch` + `unset`）、原子（`Transaction`） | Memory CRUD 已实现；Transaction 待做 |
 | [spec-status.md](./spec-status.md) | **哪些东西已经定义**：✅/📝/❓ 三档，以及"动手前先补哪个定义" | 随文档更新 |
 | [roadmap.md](./roadmap.md) | **按什么顺序实现**：P0–P8 阶段、每阶段验收标准与要新增的语料 | 随实现推进更新 |
 | [namespace.md](./namespace.md) | 类型名中的命名空间（`System.String`） | 语法已实现，编译转换待完善 |

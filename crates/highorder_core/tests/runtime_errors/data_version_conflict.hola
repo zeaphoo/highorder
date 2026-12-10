@@ -1,0 +1,9 @@
+// spec: data-objects.md §3.3
+// tags: data version-conflict
+// error: changed by someone else
+// at: 4:5
+Memory { Schema { name: "todo" Property { name: "title" data_type: "string" } } }
+Program {
+    CreateObject { name: "memory.todo" value: { title: "a" } into: "a" }
+    UpdateObject { name: "memory.todo" object_id: {{ locals.a._id }} if_version: 99 value: { title: "b" } }
+}

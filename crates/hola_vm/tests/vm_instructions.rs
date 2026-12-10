@@ -976,3 +976,23 @@ fn iter_new_walks_a_list_and_rejects_a_string() {
     let error = run(asm.finish(), vec![]).unwrap_err();
     assert!(error.to_string().contains("list"), "{error}");
 }
+
+#[test]
+fn vec_push_appends_to_a_shared_list() {
+    let mut asm = Asm::new();
+    let main = asm.function("main", 0, Call::Immediate);
+
+    asm.allocate(4);
+    asm.vec(0, 0, 0);
+    asm.store_int(7, 1);
+    asm.emit(Kind::VecPush {
+        target: Address::ZERO,
+        value: Address::new(1),
+    });
+    asm.store_int(0, 2);
+    asm.index_get(0, 2, 3);
+    asm.ret(3);
+    asm.entry_named("main", main);
+
+    assert_eq!(run(asm.finish(), vec![]).unwrap(), Value::integer(7));
+}

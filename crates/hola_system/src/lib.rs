@@ -7,6 +7,7 @@
 //! Console abstractions are provided for the host process.
 
 pub mod console;
+pub mod data;
 pub mod host;
 
 pub use console::{Console, MemoryConsole, StdConsole};

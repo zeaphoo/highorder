@@ -301,7 +301,7 @@ Return ReturnUnit
 Jump JumpIf JumpIfNot JumpIfNull*
 Call CallOffset CallFn LoadFn CallAssociated LoadInstanceFn
 Closure Environment
-Vec Tuple1 Tuple2 Tuple3 Tuple4 Tuple
+Vec VecPush Tuple1 Tuple2 Tuple3 Tuple4 Tuple
 Object ObjectIndexGetAt ObjectIndexSet IndexGet IndexSet TupleIndexGetAt TupleIndexSet
 RangeFrom RangeFull RangeInclusive RangeToInclusive RangeTo Range
 GlobalGet GlobalSet
@@ -316,7 +316,7 @@ Await Yield YieldUnit
 
 `*` = HOLA 新增（null 传播 / `??` / `?.`），见 §6。
 
-### 4.1 旧 `OpCode` → 新 `Kind` 映射（95 → 63）
+### 4.1 旧 `OpCode` → 新 `Kind` 映射（95 → 64）
 
 | 旧 | 新 | 备注 |
 |---|---|---|
@@ -345,7 +345,8 @@ Await Yield YieldUnit
 | `CallOffset` | `CallOffset{offset,call,addr,args,out}` | |
 | `CallAssociated` / `LoadInstanceFn` | 同名 | 协议方法派发 |
 | `Return` | `Return{addr}` / `ReturnUnit` | |
-| `MakeArray` | `Vec{addr,count}` | |
+| `MakeArray` | `Vec{addr,count}` |
+| —（HOLA 新增） | `VecPush{target,value}` | `Query` 过滤结果与动态列表追加 | |
 | `IndexGet` / `IndexSet` | 同名 | 协议 `INDEX_GET`/`INDEX_SET` |
 | `Tuple` `Tuple1` `Tuple2` `Tuple3` | `Tuple` `Tuple1..4` | |
 | `TupleIndexGetAt` / `TupleIndexSet` | 同名 | |

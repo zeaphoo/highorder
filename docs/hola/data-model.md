@@ -4,8 +4,9 @@
 （`Query` / `CreateObject` / `UpdateObject` / `DeleteObject` / `Transaction`，
 [data-objects.md](./data-objects.md)）只描述参数；没有这一层，它们无法描述行为。
 
-> 状态：**规范草案**。已实现的只有 `locals`（且只有 `Program` 一份，见
-> [design.md](./design.md) §2.1）和 `Program` / `ConsoleOut` / `ConsoleInput` / `Fetch`。
+> 状态：**部分实现**：`Memory`、`Shape`/`Schema` 声明与 `Load`/`Save`/`Update`、
+> `_id`/`_version` 已落地；`Store`/`Session`、字段校验、`Transaction`、`Migration`
+> 尚未实现。
 > `Shape`、`Schema`、`Memory`、`Store`、`Load`、`Save`、`Update` 以及
 > [data-objects.md](./data-objects.md) 里的写命令**都还没有实现**。
 > 本文先把语义定死，实现逐条跟上。

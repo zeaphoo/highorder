@@ -481,6 +481,8 @@ pub enum Kind {
         count: usize,
         out: Output,
     },
+    /// Push `value` onto the list at `target`.
+    VecPush { target: Address, value: Address },
     /// Construct a list from the `count` values at `addr`.
     Vec {
         addr: Address,
@@ -707,6 +709,7 @@ impl Kind {
             Kind::LoadInstanceFn { .. } => "load-instance-fn",
             Kind::Closure { .. } => "closure",
             Kind::Environment { .. } => "environment",
+            Kind::VecPush { .. } => "vec-push",
             Kind::Vec { .. } => "vec",
             Kind::Tuple1 { .. } => "tuple-1",
             Kind::Tuple2 { .. } => "tuple-2",
@@ -804,6 +807,7 @@ impl fmt::Display for Kind {
                 out,
             } => write!(f, " {hash:?} {addr} {count} {out}"),
             Kind::Environment { addr, count, out } => write!(f, " {addr} {count} {out}"),
+            Kind::VecPush { target, value } => write!(f, " {target} {value}"),
             Kind::Vec { addr, count, out } => write!(f, " {addr} {count} {out}"),
             Kind::Tuple1 { addr, out } => write!(f, " {addr:?} {out}"),
             Kind::Tuple2 { addr, out } => write!(f, " {addr:?} {out}"),

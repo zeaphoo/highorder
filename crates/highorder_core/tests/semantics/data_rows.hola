@@ -1,0 +1,31 @@
+// spec: data-objects.md §3
+// tags: data schema create update delete
+// output:
+// 0:a:1
+// true:2
+// b
+Memory {
+    Schema {
+        name: "todo"
+        Property { name: "title" data_type: "string" }
+        Property { name: "done" data_type: "bool" default: false }
+    }
+}
+
+Program {
+    CreateObject { name: "memory.todo" value: { title: "a" } into: "a" }
+    CreateObject { name: "memory.todo" value: { title: "b" } into: "b" }
+
+    ConsoleOut { text: {{ str(locals.a._id) + ":" + locals.a.title + ":" + str(locals.a._version) }} }
+
+    UpdateObject {
+        name: "memory.todo"
+        object_id: {{ locals.a._id }}
+        value: { done: true }
+        into: "a"
+    }
+    ConsoleOut { text: {{ str(locals.a.done) + ":" + str(locals.a._version) }} }
+
+    DeleteObject { name: "memory.todo" object_id: {{ locals.b._id }} into: "b" }
+    ConsoleOut { text: {{ locals.b.title }} }
+}
