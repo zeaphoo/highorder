@@ -29,10 +29,17 @@
 
 ## 2. 上下文变量
 
-本版只有一个根变量：**`locals`**（声明 + `into:` 写回）。其余名字（`it`、`meta`、
-`user`、`app`、`route`、`platform`、`field`、`value`）**不在这一版**，写出来是
-编译期错误；它们将来各自需要什么前提，见
-[expressions.md](./expressions.md) §6。
+根变量有四个，各自只在绑定位存在（[expressions.md](./expressions.md) §6）：
+
+| 变量 | 是什么 | 状态 |
+|---|---|---|
+| `locals` | 当前对象作用域的局部值，`into:` 写回 | ✅ |
+| `user` | 当前请求的身份，只读（[session.md](./session.md) §3） | 📝 |
+| `it` | 当前遍历元素（`Each` / `Foreach` 体） | 📝 |
+| `error` | 当前失败的描述（`on_error` 体） | 📝 |
+
+其余名字（`meta`、`app`、`route`、`platform`、`field`、`value`）**还没有定义**，写出来是
+编译期错误。
 
 ## 3. 核心文档对象
 
@@ -269,7 +276,7 @@ Property {
     data_type: "string"
     lookup: {
         from: "user"
-        filter: "it.user_id == meta.owner"
+        filter: {{ it.user_id == meta.owner }}
     }
 }
 ```
@@ -283,7 +290,7 @@ Property {
 | `max_length` | 字符串最大长度 |
 | `unique` | 是否唯一 |
 | `formula` | 派生字段表达式（兼容槽位，本版不求值） |
-| `lookup` | 关联查询（参数见下，本版未实现） |
+| `lookup` | 关联查询（参数见下，本版未实现）。`filter` 是 `{{ }}`；它里面的上下文变量（`it` 是关联行、外层行叫什么）**未定**，见 [query.md](./query.md) §10 |
 
 `data_type` 只接受两种形式（完整规则见 [data-model.md](./data-model.md) §2.1）：
 
@@ -308,8 +315,8 @@ Property {
 ```hola
 lookup: {
     from: "object.todo"
-    filter: "it.todo_list_id == meta._id"
-    order_by: "created"
+    filter: {{ it.todo_list_id == meta._id }}
+    order_by: "_created"
     limit: 30
 }
 ```
@@ -407,7 +414,8 @@ Config {
 | `UpdateObject` | `name`、`object_id`、`value`、`if_version` | 改一行（`value` 是增量，按 `patch` 合并） |
 | `CreateObject` | `name`、`value` | 新建一行 |
 | `DeleteObject` | `name`、`object_id`、`confirm`、`if_version` | 删除一行 |
-| `Query` | `from`、`filter`、`order_by`、`limit`、`into` | 读；命令位置必须给 `into` |
+| `Query` | `from`、`filter`、`order_by`、`limit`、`offset`、`total_into`、`into` | 读表；`filter` 是 `{{ }}` 表达式（[query.md](./query.md)） |
+| `Aggregate` | `from`、`filter`、`group_by`、`count`、`sum`、`min`、`max`、`avg`、`into` | 分组与聚合（[query.md](./query.md) §7） |
 | `Transaction` | `steps`、`idempotency_key`、`into` | 原子：全成功或全不生效 |
 
 ### 5.2 调用命令
@@ -476,8 +484,9 @@ Validate {
 | `ShowAlert` | `text`、`title`、`tags`、`duration` | 提示 |
 | `Refresh` | `args` | 刷新当前页/组件 |
 | `CloseModal` | — | 关闭模态框 |
-| `SetSession` | `session`、`user` | 设置会话 |
-| `ClearSession` | — | 清除会话 |
+| `Logout` | — | 结束会话：清 `session` 并让身份失效（[session.md](./session.md) §4） |
+| `ClearSession` | — | 只清 `session` 的数据，保留身份 |
+| `SetSession` | `session`、`user` | **兼容写法**：`session` 用 `Save { to: "session.<name>" }` 表达；`user` 不在语言层设置（认证归宿主） |
 
 ### 5.5 流控容器
 

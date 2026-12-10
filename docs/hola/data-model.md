@@ -1,4 +1,4 @@
-# 数据模型：值、表、内存与存储
+# 数据模型：值、表与三个容器
 
 本文定义**数据长什么形状、放在哪、怎么读写**。上层的读写命令
 （`Query` / `CreateObject` / `UpdateObject` / `DeleteObject` / `Transaction`，
@@ -12,35 +12,39 @@
 
 ## 1. 一张表看完
 
-数据模型由四个对象组成，两个维度正交：
+数据模型由两个定义对象和三个容器组成，两个维度正交：
 
 |  | 装**一个值** | 装**多行** |
 |---|---|---|
 | **定义** | `Shape` | `Schema`（= `Shape` + 身份 + 唯一性） |
-| **放在 `Memory`** | 本次执行内有效 | 本次执行内有效，每行有 `_id` |
-| **放在 `Store`** | 持久，带 `_version` / 时间戳 | 持久，每行有 `_id`、`_version` / 时间戳 |
+| **放在 `Memory`**（一次执行） | 本次执行内有效 | 每行有 `_id` |
+| **放在 `Session`**（一个会话，跨请求） | 会话内有效，带 `_version` | 每行有 `_id`、`_version` |
+| **放在 `Store`**（持久） | 带 `_version` / 时间戳 | 每行有 `_id`、`_version` / 时间戳 |
 | **动词** | `Load` / `Save` / `Update` | `Query` / `CreateObject` / `UpdateObject` / `DeleteObject` |
 
 两条判断线，互相独立：
 
 - **粒度**决定用 `Shape` 还是 `Schema`，也决定动词：*"我要的是这个名字下的一个值，
   还是一堆能按 id 找的行？"*
-- **容器**决定元数据和寿命：`Memory` 是 VM 执行级，`Store` 是持久。
+- **容器**决定寿命与可见范围：`Memory` 是这次执行，`Session` 是这次会话，
+  `Store` 是所有人（[session.md](./session.md) §1）。
 
-所以四种组合都合法：`Memory { Shape }`、`Memory { Schema }`、
-`Store { Shape }`、`Store { Schema }`。
+所以六种组合都合法：`{ Memory | Session | Store } { Shape | Schema }`。
 
-地址靠前缀区分，`object.` 是 `Store`，`memory.` 是 `Memory`：
+地址靠前缀区分，三个前缀对三个容器：
 
 | 地址 | 指向 |
 |---|---|
 | `object.todo` | `Store` 里的 `Schema`（表），也用于 `Query.from` |
 | `object.config` | `Store` 里的 `Shape`（单值） |
+| `session.wizard` | `Session` 里的 `Shape`（单值） |
+| `session.draft_line` | `Session` 里的 `Schema`（表） |
 | `memory.prefs` | `Memory` 里的 `Shape`（单值） |
 | `memory.draft` | `Memory` 里的 `Schema`（表） |
 
 `locals` 不在这张表里：它是**对象作用域**的局部值，不是数据模型的一部分，
-见 §5.2。
+见 §5.2。`user` 也不在：它是**宿主注入的只读上下文**，不是容器
+（[session.md](./session.md) §3）。
 
 ## 2. 共用词汇：`Property`、`data_type`、`Enum`
 
@@ -244,7 +248,7 @@ Schema {
 - `required: true` 的字段在创建时必须有值（或由 `default` 填）；
 - `default` 只在创建时用，更新时不动没提到的字段（`patch` 语义本来如此）。
 
-## 5. 两个容器：`Memory` 与 `Store`
+## 5. 三个容器：`Memory`、`Session`、`Store`
 
 ### 5.1 `Memory`：VM 执行级
 
@@ -267,12 +271,14 @@ Memory {
 |---|---|
 | 无 | `Memory` 是**命名空间**，没有 `name`、没有 `lifetime`；子对象是 `Shape` / `Schema` |
 
-**只有一个档：本次执行。** 没有 `session`、没有 `app`、没有"进程级"。理由：
+**`Memory` 只有一个档：本次执行。** 跨请求的两档不在它身上：同一会话的状态是
+`Session`、永久数据是 `Store`（[session.md](./session.md)）——它们是**另一个容器**，
+不是 `Memory` 的一个 `lifetime`。没有"进程级全局"这种档位。理由：
 
 - 一次执行内单线程、按文档顺序，**没有并发写者**；
 - 所以不需要 `_version` / CAS、不需要可见性规则、不需要淘汰、不需要重启语义；
-- 代价必须明说：**任何需要留到下一次执行的东西，只能放 `Store`**。`Memory` 是
-  执行内的作用域，不是缓存。
+- 代价必须明说：**任何需要留到下一次执行的东西，不能放 `Memory`**——按"只给这个会话看"
+  还是"给所有人看"选 `Session` 或 `Store`。`Memory` 是执行内的作用域，不是缓存。
 
 `Memory` 的值实现上就是 VM 的静态槽位（`GlobalGet` / `GlobalSet`，
 `hola_vm/src/globals.rs`），每次执行一份、结束即销毁。
@@ -314,19 +320,44 @@ Store {
 | 无 | `Store` 也是命名空间；子对象是 `Shape` / `Schema`。两者都由 store 维护 `_version`
 （`Shape` 槽是整值的版本，`Schema` 表是每一行的版本） |
 
-同一个 `Schema` / `Shape` 写进 `Memory` 和写进 `Store`，**形状、身份、动词完全一样**，
-差别只有一张表：
+同一个 `Schema` / `Shape` 写进任何一个容器，**形状、身份、动词完全一样**，差别只有
+一张表：
 
-| 方面 | `Memory` | `Store` |
-|---|---|---|
-| `_version` / `_created` / `_updated` | 没有 | 有 |
-| 寿命 | 执行结束消失 | 一直 |
-| 谁分配 `_id`（表） | VM 执行内计数器 | store |
-| 失败回滚 | 没有（执行失败即整个值消失） | `Transaction` |
-| 跨执行可见 | 不 | 是 |
+| 方面 | `Memory` | `Session` | `Store` |
+|---|---|---|---|
+| `_version` / `_created` / `_updated` | 没有 | 有 | 有 |
+| 寿命 | 执行结束消失 | 会话结束 / 过期 | 一直 |
+| 谁分配 `_id`（表） | VM 执行内计数器 | 会话内 | store |
+| 失败回滚 | 没有（执行失败即整个值消失） | 没有（写就是写） | `Transaction` |
+| 谁看得见 | 本次执行 | 同一会话 | 所有人 |
+| 并发写 | 不存在 | last-write-wins（可用 `if_version`） | `if_version` / `Transaction` |
 
 **历史写法兼容**：顶层裸写的 `Schema { … }` 等价于 `Store { Schema { … } }`。
 `Store { }` 是显式形式，也是同一个文件既有 `Memory` 又有持久数据时的写法。
+
+### 5.4 `Session`：一个会话，跨请求
+
+```hola
+Session {
+    Shape {
+        name: "wizard"
+        Property { name: "step" data_type: "int" default: 1 }
+    }
+}
+```
+
+| 属性 | 说明 |
+|---|---|
+| 无 | `Session` 也是命名空间；子对象是 `Shape` / `Schema` |
+
+三条与语言有关的规定（细节见 [session.md](./session.md)）：
+
+1. **会话由宿主分配**（cookie / token），匿名请求也有会话，所以 `session.` 从第一屏就可用；
+2. **登录会重签会话**，所以登录前写进 `session` 的值不保证保留——这是安全要求，不是实现细节；
+3. **容量上限由实现定，超限是命令失败**（`session_too_large`），不静默截断。
+
+`Session` 与 `user` 的分工：`user` 是**身份**（谁，宿主注入、只读），`session` 是
+**状态**（这次会话知道什么，应用写）。
 
 ## 6. 动词
 
@@ -361,19 +392,20 @@ Save   { to:   "memory.prefs"  value: { theme: "light" addr: { city: "SH" zip: "
 `Query` / `CreateObject` / `UpdateObject` / `DeleteObject`，语义见
 [data-objects.md](./data-objects.md)。对本层而言只有一条新规定：
 
-**`name` / `from` 接受 `memory.<name>` 和 `object.<name>` 两种地址。** 其余（`patch`
-合并规则、`into:`、失败语义）两边一样，只是内存表不认 `if_version`（没有 `_version`）。
+**`name` / `from` 接受 `object.<name>` / `session.<name>` / `memory.<name>` 三种地址。** 其余
+（`patch` 合并规则、`into:`、失败语义）一样，只是 `Memory` 不认 `if_version`（没有 `_version`）。
 
 ```hola
-Query        { from: "memory.draft"  filter: "it.done == false"  into: "drafts" }
+Query        { from: "memory.draft"  filter: {{ it.done == false }}  into: "drafts" }
 CreateObject { name: "memory.draft"  value: { title: {{ locals.title }} }  into: "draft" }
 UpdateObject { name: "memory.draft"  object_id: {{ locals.draft._id }}  value: { done: true } }
 ```
 
-### 6.3 表达式里看不见 `Memory`
+### 6.3 表达式里看不见容器
 
-`{{ }}` 里只有 `locals`（[expressions.md](./expressions.md) §6）。`{{ memory.prefs.theme }}`
-是**编译期错误**，要先 `Load` 落到 `locals`。
+`{{ }}` 里只有 `locals`（以及宿主注入的 `user`）。`{{ memory.prefs.theme }}`、
+`{{ session.wizard.step }}`、`{{ object.todo.title }}` 都是**编译期错误**：容器里的东西要先
+`Load` 落到 `locals`（或 `Query` 落到 `locals`）。
 
 这不是限制，是设计：语言没有赋值（[design.md](./design.md) §2），如果内存能直接出现在
 表达式里，"这个值什么时候被谁改的"就只能靠通读全文才知道。`Load` 让跨作用域的读取
@@ -420,10 +452,11 @@ Memory {                                                // 另一处，或另一
 
 ### 7.2 一个名字只能有一个家
 
-同一个 `name` 同时出现在 `Memory` 和 `Store` 里是**编译期错误**，即使地址前缀不同。
+同一个 `name` 同时出现在 `Memory` / `Session` / `Store` 里是**编译期错误**，即使地址
+前缀不同。
 
-理由：`memory.prefs` 和 `object.prefs` 在字符串上只差两个字符，而"这条数据重启后还在吗"
-是个必须一眼看出的事。禁止重名，就没有看漏的机会。
+理由：`memory.prefs`、`session.prefs`、`object.prefs` 在字符串上只差几个字符，而"这条
+数据谁能看见、重启后还在吗"必须一眼看得出。禁止重名，就没有看漏的机会。
 
 ## 8. 值的合法形状
 
@@ -441,23 +474,24 @@ JSON 数字装不下任意精度，写成 `12.50` 会被某个解析器变成 `1
 
 ## 9. 生命周期与可见性
 
-| 操作 | `Memory` | `Store` |
-|---|---|---|
-| `Load` | 从没写过 → 按 `default` 合成 | 同左 |
-| `Save` | 整体替换 | 整体替换，`_version += 1` |
-| `Update` | `patch` 合并 | `patch` 合并，`_version += 1` |
-| `CreateObject` | 分配 `_id` | 分配 `_id`，`_version = 1` |
-| `UpdateObject` | `patch` 合并 | `patch` 合并，`_version += 1` |
-| `DeleteObject` | 行消失，返回 `null` | 行消失，返回 `null` |
-| `Query` | 读，不改任何东西 | 同左 |
+| 操作 | `Memory` | `Session` | `Store` |
+|---|---|---|---|
+| `Load` | 从没写过 → 按 `default` 合成 | 同左（会话过期也视为没写过） | 同左 |
+| `Save` | 整体替换 | 整体替换，`_version += 1` | 整体替换，`_version += 1` |
+| `Update` | `patch` 合并 | `patch` 合并，`_version += 1` | `patch` 合并，`_version += 1` |
+| `CreateObject` | 分配 `_id` | 分配 `_id`，`_version = 1` | 分配 `_id`，`_version = 1` |
+| `UpdateObject` | `patch` 合并 | `patch` 合并，`_version += 1` | `patch` 合并，`_version += 1` |
+| `DeleteObject` | 行消失，返回 `null` | 行消失，返回 `null` | 行消失，返回 `null` |
+| `Query` | 读，不改任何东西 | 同左 | 同左 |
 
 - `DeleteObject` 不级联：引用它的字段保持原值；
 - `object_id` 不存在 → **错误**（不是 `null`）：写错目标不该被静默当成功；
-- `Store` 上版本不符（`if_version`）→ 冲突错误；`Memory` 没有 `if_version`。
+- 版本不符（`if_version`）→ 冲突错误；只有 `Memory` 没有 `_version`，也就不认 `if_version`；
+- `Session` 写入超过上限 → 命令失败（`session_too_large`，[session.md](./session.md) §5）。
 
-可见性：同一 `Program` 的后续命令和表达式**立刻**看得见（内存值、存储值都是），
-`into:` 的绑定在命令结束（`Await` 之后）立刻生效。`Query` 每次都真的去读，
-不存在"值被缓存住"的情况。
+可见性：同一 `Program` 的后续命令和表达式**立刻**看得见（三个容器都是），`into:` 的绑定在
+命令结束（`Await` 之后）立刻生效。`Query` 每次都真的去读，不存在"值被缓存住"的情况；
+`Session` 的写入对**同一会话的下一个请求**可见，对其他会话不可见。
 
 ## 10. 隔离与并发
 
@@ -472,8 +506,16 @@ JSON 数字装不下任意精度，写成 `12.50` 会被某个解析器变成 `1
 | 多进程 | 不在本版范围（假定一个 store 由一个宿主进程拥有） |
 
 `Memory` 不需要任何一条：一次执行内单线程、按文档顺序、写完立刻可见，执行结束整个
-命名空间消失。**"内存里的并发"在本版不是被忽略，是不存在**——要并发就得跨执行，
-那就只能用 `Store`。
+命名空间消失。**"内存里的并发"在本版不是被忽略，是不存在**。
+
+`Session` 在两者之间——它跨请求，所以会有并发，但没有事务：
+
+| 方面 | `Session` |
+|---|---|
+| 并发写 | last-write-wins；需要严格语义时用 `if_version` |
+| 读-改-写 | **不保证**可串行化（和 `Store` 不带 `if_version` 时一样） |
+| 原子 | 不提供 `Transaction`；要原子就改进 `Store` |
+| 可见性 | 同一会话的下一个请求看得见；别的会话看不见 |
 
 ## 11. 谁能看见、谁能改
 
@@ -481,10 +523,12 @@ JSON 数字装不下任意精度，写成 `12.50` 会被某个解析器变成 `1
 |---|---|
 | 一个容器归谁 | 应用（一台 `highorder` 进程 / 一个部署） |
 | 一个请求能碰哪些地址 | 由宿主决定（权限不在语言层表达） |
-| `user` 是谁 | 宿主注入的上下文变量（[expressions.md](./expressions.md) §6），语言不定义认证 |
+| 会话归谁 | 一个会话（[session.md](./session.md) §2）；别的会话看不见 |
+| `user` 是谁 | 宿主注入的**只读**上下文（[session.md](./session.md) §3），语言不定义认证 |
 
 语言**不表达权限**：没有 `allow` / `deny` 语法。权限是宿主在 handler 里判断的
-（拒绝即命令失败）。理由是权限模型随部署变化，写进语言会把两者绑死。
+（拒绝即命令失败），或者应用自己用 `Branch { when: {{ "admin" in user.roles }} }` 判断。
+理由是权限模型随部署变化，写进语言会把两者绑死。
 
 ## 12. 实现这一层要提供什么
 
@@ -500,7 +544,8 @@ JSON 数字装不下任意精度，写成 `12.50` 会被某个解析器变成 `1
 4. **`_id` 分配器**：执行内计数器（不持久、不保证可解析）；
 5. **`data_type` 校验**：类型名、`Enum` 成员、嵌套 `Shape`；
 6. **`Store`**：一个可以按键查找、按表遍历的持久化层（文件、SQLite、远端服务都行）；
-7. **`_version` 与冲突检测**（`Store` 才有）；
+   以及 **`Session` 的后端**（宿主内存 / `Store` / 外部），会话标识的分配与过期由宿主负责；
+7. **`_version` 与冲突检测**（`Session` 与 `Store`）；
 8. **原子边界**：`Transaction` 需要的 begin/commit/rollback；
 9. **`patch`**：与 `Update` 共用同一份实现（[data-objects.md](./data-objects.md) §3.2）——
    它是纯函数，不依赖其余任何一条，所以排在实现顺序第一位。

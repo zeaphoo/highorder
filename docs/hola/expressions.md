@@ -15,7 +15,8 @@
 - **`Expr { expr: "..." }` 是保留的内置对象**，用于少数需要显式表达式节点的
   API 或兼容场景；它不是第二种规范表达式语法。
 - **`Format { format: "..." }` 是保留的模板对象**，不是表达式。
-- `filter: "..."`、`formula: "..."`、`condition: "..."` 是历史兼容槽位，
+- `formula: "..."`、`condition: "..."` 是历史兼容槽位（`filter` 已经改用 `{{ }}`，
+  见 [query.md](./query.md)），
   最终应迁移到 `{{ ... }}`。
 - 当前 JS 编译器既不支持 `{{ ... }}`，也不支持这些字符串表达式的语义。
 
@@ -24,7 +25,7 @@
 | `"1 + 2"` | 字符串字面量 | Hola 解析器 | 已实现；不会自动求值 |
 | `{{ 1 + 2 }}` | **唯一规范表达式** | Hola 解析器 | Rust 部分实现；JS 未实现 |
 | `Expr { expr: "1 + 2" }` | 保留的内置表达式对象 | 运行时/统一 parser | 仅支持极小子集 |
-| `filter: "it.done == true"` | 查询兼容槽位 | 查询引擎 | 独立实现，待统一 |
+| `filter: {{ it.done == true }}` | 查询过滤（**已规范化**） | Hola 编译器 | 见 [query.md](./query.md) |
 | `formula: "..."` | 派生字段兼容槽位 | 运行时/平台 | 不完整 |
 | `condition: "..."` | 条件兼容槽位 | 运行时/平台 | 当前常为 TODO |
 | `Format { format: "{it.name}" }` | 保留的模板对象 | 渲染器 | 模板，不是表达式 |
@@ -38,7 +39,7 @@
 
 ```hola
 PlainText {
-    visible: {{ user.is_admin }}
+    visible: {{ "admin" in user.roles }}
     text: {{ user.profile?.display_name ?? user.name }}
 }
 ```
@@ -90,7 +91,7 @@ Format { format: "{it.name}" }
 
 | 对象/属性 | 上下文 | 说明 |
 |---|---|---|
-| `Query { filter: "..." }` | `it`、`meta`、`user` | 查询过滤 |
+| `Query { filter: {{ ... }} }` | `it`、`user`、`locals` | 查询过滤；**已规范化**，见 [query.md](./query.md) |
 | `Property { formula: "..." }` | `meta`、`this` | 派生字段 |
 | `hooks[].condition` | `route`、`user`、`page` | 页面钩子条件 |
 | `ConditionCheck { condition: "..." }` | 当前上下文 | 条件检查 |
@@ -305,14 +306,20 @@ arguments       = expression { "," expression } ;
 
 ## 6. 上下文与作用域
 
-### 6.1 这版只有一个作用域：`locals`
+### 6.1 四个根变量，三个绑定位
 
-| 变量 | 可用位置 | 状态 |
-|---|---|---|
-| `locals` | 全程序 | ✅ 已实现：`Program.locals` 声明，`into:` 写回（[design.md](./design.md) §2.1） |
+| 变量 | 是什么 | 在哪存在 | 可写吗 | 状态 |
+|---|---|---|---|---|
+| `locals` | 当前对象作用域的局部值 | 全程序 | `into:` 写 | ✅ 已实现（`Program.locals`，[design.md](./design.md) §2.1） |
+| `user` | 当前请求的身份 | 全程序 | ❌ 只读 | 📝 [session.md](./session.md) §3 |
+| `it` | 当前行 / 元素 | `Query.filter`、`Aggregate.filter`、`Each.steps`、`Foreach` 体 | ❌ | 📝 [flow.md](./flow.md) §3.3、[query.md](./query.md) §3 |
+| `error` | 当前失败的描述 | `on_error` 体 | ❌ | 📝 [failure.md](./failure.md) §6 |
 
-**没有别的根变量。** 写 `{{ user.name }}` 或 `{{ it.id }}` 是编译期错误
-（`unknown variable`），不是 `null`。
+**一个根变量只有在它出现的位置真的会绑定它时才存在**；在这四个之外写任何一个名字都是
+编译期错误（`unknown variable`），不是 `null`。
+
+其它曾经出现过的名字（`route` / `params` / `meta` / `field` / `value` / `app` /
+`platform`）见 §6.2。
 
 `locals` 的形状与生命周期：
 
@@ -320,32 +327,25 @@ arguments       = expression { "," expression } ;
 - 由 `Program.locals`（或 `Action.locals`）声明，没有声明就是 `{}`；
 - 表达式**读**它；命令用 `into:` 写它；这是唯一的写入口。
 
-### 6.2 其余上下文变量：**本版不提供**
+### 6.2 其余上下文变量：**还没有定义**
 
 下面这些名字在旧文档、旧表达式（`filter`/`formula`）和平台扩展里出现过。它们
-不在这版语言里 —— 既没有实现，也没有定义语义（`it` 除外：它已经有定义，只是属于
-流控而不属于上下文，见 [flow.md](./flow.md) §3.3）。列出来是为了让读到旧代码的人
+不在这版语言里 —— 既没有实现，也没有定义语义。列出来是为了让读到旧代码的人
 知道它们**不该被依赖**，以及将来它们各自要意味着什么：
 
 | 名字 | 将来会是什么 | 需要先有什么 |
 |---|---|---|
-| `user` | 当前请求的登录用户 | 宿主注入请求上下文（还没有） |
-| `app` | 当前应用信息 | 同上 |
+| `app` | 当前应用信息 | 宿主注入（还没有） |
 | `route` | 当前路由 | `Page` 路由（还没有） |
 | `platform` | 平台信息 | 宿主注入 |
-| `it` | 当前遍历元素 | `Each.steps` / `Foreach` 体（[flow.md](./flow.md) §3.3，未实现） |
-| `error` | 当前失败的描述 | `on_error` 体（[failure.md](./failure.md) §6，未实现） |
 | `meta` | 当前数据对象 | `filter`/`formula` 槽位（兼容路径，未接入） |
 | `field` | 当前表格单元格 | `TableColumn` 渲染（还没有） |
 | `value` | 当前输入值 | 输入事件（还没有） |
 | `player` | 应用用户档案（已删除的类型） | —— 不要再用 |
 
-**规则**：一个根变量只有在**它出现的位置真的会绑定它**时才存在。`it` 只在
-`Each.steps` 和 `Foreach` 体里（[flow.md](./flow.md) §3.3）、`error` 只在 `on_error` 体里
-（[failure.md](./failure.md) §6）、`value` 只在输入事件里；在这些位置之外使用它们，仍是
+**规则**（同 §6.1）：一个根变量只有在**它出现的位置真的会绑定它**时才存在。`value` 将来
+只在输入事件里，`route` / `params` 将来只在 `Page` 里；在这些位置之外使用它们，仍是
 `unknown variable`。不做"全局命名空间里塞一堆 null"。
-
-表里只有 `it` 与 `error` 已经有语义，它们属于**流控与失败**，不属于上下文。
 
 ### 6.3 兼容槽位
 
@@ -389,7 +389,7 @@ arguments       = expression { "," expression } ;
 | Rust `{{ ... }}` | 支持子集 | 编译为字节码、由 VM 求值 | 可用（子集） |
 | JS `{{ ... }}` | 不支持 | 不支持 | 缺失 |
 | `Expr.expr` | 字符串拆分 | 极简 ad-hoc | 保留对象，需接入统一 parser |
-| `Query.filter` | 独立实现 | 查询引擎 | 部分实现 |
+| `Query.filter` | Hola 编译器 | 编译器 → store 契约 | 见 [query.md](./query.md) |
 | `Property.formula` | 字符串 | 部分/TODO | 不完整 |
 | `hooks[].condition` | 字符串 | TODO（常返回 true） | 缺失 |
 | `Format.format` | 模板替换 | JS 字符串替换 | 可用，但非表达式 |
@@ -419,7 +419,7 @@ Rust 表达式 parser 当前支持：
 4. **替换 ad-hoc evaluator**：删除字符串拆分式求值。
 5. **`Format` 独立**：模板编译为字符串拼接 + 表达式。
 6. **一致性测试**：Rust 与 JS/WASM 跑同一批表达式用例。
-7. **迁移旧槽位**：`filter`/`formula`/`condition` 新代码使用 `{{ }}`；
+7. **迁移旧槽位**：`formula`/`condition` 新代码使用 `{{ }}`（`filter` 已迁移）；
    `Expr` 保留为内置对象，用于特殊情况。
 
 ## 11. 示例
@@ -427,7 +427,7 @@ Rust 表达式 parser 当前支持：
 ```hola
 // UI 绑定
 PlainText {
-    visible: {{ user.is_admin }}
+    visible: {{ "admin" in user.roles }}
     text: {{ user.profile?.display_name ?? user.name }}
 }
 

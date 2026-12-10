@@ -33,10 +33,11 @@
 | 事件 / 钩子 | [builtin-objects.md](./builtin-objects.md) §6 | 📝 形状已定义，未实现（无渲染器） |
 | `Action` / `InvokeAction` | §3.5、§5.2 | 📝 调用语义已定义，未实现 |
 | `Function`（纯函数） | §3.6 | 📝 参数即 `locals`、元数编译期检查，见 [flow.md](./flow.md) §4.1 |
-| `Query` / `LocalValue` | [query-objects.md](./query-objects.md) §1 | 📝 参数与位置已定义，未实现 |
+| `Query` / `Aggregate` | [query.md](./query.md) | 📝 `filter` 是表达式、可下推子集、编译产物、store 契约、排序分页、聚合空集语义已定义；未实现 |
+| `LocalValue` | [query-objects.md](./query-objects.md) §1.2 | 📝 参数已定义，未实现 |
 | `CreateObject` / `UpdateObject` / `DeleteObject` | [data-objects.md](./data-objects.md) §3 | 📝 写语义（`patch`）、寻址、失败、返回已定义 |
 | `Transaction` | [data-objects.md](./data-objects.md) §4 | 📝 原子/隔离/取消/幂等已定义；**步骤间传值未定** |
-| 数据模型（`Schema`/`Property`/`data_type`/`_id`/版本/权限） | [data-model.md](./data-model.md) | 📝 已定义表面，**模式演进、引用完整性未定** |
+| 数据模型（`Shape`/`Schema`/`Property`/`data_type`/`_id`/版本/权限）与三个容器（`Memory`/`Session`/`Store`） | [data-model.md](./data-model.md) | 📝 已定义表面，**模式演进、引用完整性未定** |
 | `Format` / `Expr` | [query-objects.md](./query-objects.md) §1.5 | 📝 模板语法已定义；`DatetimeFormat` ❓（没有日期类型） |
 | 失败（`on_error` / `OnError` / `error` / `Assert` / 失败报告） | [failure.md](./failure.md) | 📝 分类、同形形式、冒泡、错误码、兜底层级、`Assert` 与报告形状已定义；未实现 |
 | 模块与应用（编译输入、全局名字、无 `Import`） | [modules.md](./modules.md) | 📝 编译单位、名字唯一性、目录不参与命名已定义；未实现 |
@@ -48,7 +49,7 @@
 | `Validate` | [builtin-objects.md](./builtin-objects.md) §5.3 | 📝 规则词表、错误码、顺序、跨端分工已定义；`ValidateLocals` 是兼容写法 |
 | `ConditionCheck` | §5.3 | 📝 定义为 `when` 的兼容写法（[flow.md](./flow.md) §2.2），未实现 |
 | 导航/界面命令（`RouteTo`/`ShowModal`/…） | §5.4 | ❓ 参数表；"谁执行、在哪执行"未定义 |
-| `SetSession` / `ClearSession` | §5.4 | ❓ 只有参数名；会话是什么、存在哪、谁看得见都没定义 |
+| 会话与身份（`Session` / `user` / `Logout` / `ClearSession`） | [session.md](./session.md) | 📝 容器、动词、重签会话、容量上限、`user` 字段已定义；`SetSession` 为兼容写法 |
 | `Enum`（字段值域） | [data-model.md](./data-model.md) §2.3 | 📝 存储形态、校验、`default`、比较、演进已定义 |
 | `Config` / `RouteConfig` | §4 | ❓ 参数表，无数据模型语义 |
 | `Resource` / `Attribute` | §4 | ❓ 各自卡在不存在的前提上（`Resource` 要日期类型，`Attribute` 要 `user`），[data-model.md](./data-model.md) §13 |
@@ -62,8 +63,9 @@
 | 指令集（59 条） | [vm-architecture.md](./vm-architecture.md) | ✅ 实现；**37 条没有生产者**，分类见 [vm-testing.md](./vm-testing.md) §3.1 |
 | 服务端：`POST /run` | [vm-migration.md](./vm-migration.md) P8.12 | ✅ 最小形态（无输入、返回字符串）；**将改名到 `/_ho/api/call`**（[serve.md](./serve.md) §3） |
 | 服务：`/_ho/` 保留前缀、端点、SPA fallback | [serve.md](./serve.md) | 📝 前缀、硬性规则、端点已定义；服务端仍用旧路径 |
-| 全局（跨请求状态） | —— | ❓ 指令存在（`GlobalGet`/`GlobalSet`），**语言入口与语义都未定义** |
-| 会话 | —— | ❓（`SetSession` 只是一个参数表） |
+| 进程级全局（所有会话共享的可变状态） | —— | ❌ **不做**：`GlobalGet`/`GlobalSet` 是 `Memory` 的执行级槽位（[data-model.md](./data-model.md) §12），不是跨请求全局；要共享就进 `Store` |
+| 会话 | [session.md](./session.md) §2 | 📝 定义完成，未实现 |
+| 身份（`user`） | [session.md](./session.md) §3 | 📝 只读上下文，字段契约已定义，未实现 |
 | 权限 | [data-model.md](./data-model.md) §11 | 📝 明确"不在语言层表达，由宿主判断" |
 
 ## 4. 编辑器
@@ -84,8 +86,8 @@
    （[flow.md](./flow.md)）。
 2. **`Page` 如何被执行**（❓）：没有它，"HOLA 应用"只能是一个 `Program`；`Page`/UI
    对象/事件全是悬空的。
-3. **会话与全局状态**（❓）：`SetSession` 只有参数名；而 `locals` 每请求重来，
-   任何"记住"都需要它。
+3. **进程级全局**（❓）：跨请求的两档已经定义（`Session` 按会话、`Store` 永久），
+   但"所有会话共享的一份可变状态"还没有——`Store` 大概够用，先不做。
 4. **`Transaction` 步骤间传值**（📝 缺一条）：没有它，事务无法表达"建了单再改库存"。
 5. **`Schema` 的模式演进 / 引用完整性**（📝 缺两条）：影响 store 的实现形状。
 6. **值层函数**（📝）：字符串与集合的纯函数不需要新类型、新指令，是唯一"当天能

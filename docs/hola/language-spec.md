@@ -208,9 +208,9 @@ PlainText {
 | `Expr { expr: "1 + 2" }` | 保留的内置表达式对象，特殊场景使用 |
 | `Format { format: "{user.name}" }` | 保留的模板对象，不是表达式 |
 
-`Query.filter`、`Property.formula`、`hooks[].condition`、`ConditionCheck.condition`
-是历史兼容槽位，需要按兼容模式解析。`Expr` 是保留的内置对象，常规代码仍应
-直接使用 `{{ ... }}`。`filter` / `formula` / `condition` 的普通字符串属性本身
+`Property.formula`、`hooks[].condition`、`ConditionCheck.condition`
+是历史兼容槽位，需要按兼容模式解析；`Query.filter` 已经改用 `{{ }}`（[query.md](./query.md)）。`Expr` 是保留的内置对象，常规代码仍应
+直接使用 `{{ ... }}`。`formula` / `condition` 的普通字符串属性本身
 不会自动求值。
 
 当前 Rust 解析器支持：

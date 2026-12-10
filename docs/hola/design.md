@@ -31,7 +31,7 @@ HOLA **没有语句层**：没有赋值（`x = 1`、`a.b = 1`）、没有 `if`/`
 | 声明一组局部值 | `locals: { ... }` |
 | 读取局部值 | `{{ locals.x }}` |
 | 让命令的结果成为局部值 | 命令的 `into: "x"`，见 §2.1 |
-| 修改平台持有的状态 | 对象：存储里的行用 `UpdateObject`（[data-objects.md](./data-objects.md)），会话用 `SetSession`（**未定义**，见 [spec-status.md](./spec-status.md) §3） |
+| 修改平台持有的状态 | 对象：存储里的行用 `UpdateObject`（[data-objects.md](./data-objects.md)），会话用 `Save { to: "session.<name>" }`（[session.md](./session.md) §4） |
 | 分支 | 表达式里的 `?:`；单条命令上的 `when`；一段命令用 `Branch`（[flow.md](./flow.md) §2） |
 | 重复 | `Each`（命令）/ `Foreach`（渲染）/ `Query`，由编译器展开（[flow.md](./flow.md) §3） |
 
@@ -83,7 +83,7 @@ Program {
 - `{{ ... }}` 是唯一规范表达式入口，纯计算，不包含语句。
 - `Expr` 是保留的内置表达式对象，不是第二种表达式语法。
 - `Format` 是保留的模板对象，不是表达式。
-- 旧字符串槽位（`filter`、`formula`、`condition`）只用于兼容；
+- 旧字符串槽位（`formula`、`condition`）只用于兼容（`filter` 已改用 `{{ }}`）；
   新代码迁移到 `{{ ... }}`。
 
 ## 4. 流程与执行

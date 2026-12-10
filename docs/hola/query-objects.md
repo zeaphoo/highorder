@@ -4,38 +4,32 @@
 > 查询与模板对象。核心对象、命令对象和内置函数见
 > [builtin-objects.md](./builtin-objects.md)。
 >
-> `Query.filter` 是**字符串兼容槽位**；`Expr` 是**保留的内置表达式对象**。
+> `Query.filter` 是表达式（[query.md](./query.md)）；`Expr` 是**保留的内置表达式对象**。
 > 规范表达式入口是 `{{ ... }}`，统一表达式规范见
 > [expressions.md](./expressions.md)。
 
 ## 1. 查询、表达式与模板对象
 
-### 1.1 Query
+### 1.1 Query / Aggregate
 
-数据查询。
+数据查询与聚合。**规范的权威描述在 [query.md](./query.md)**，这里只列指针：
 
 ```hola
 Query {
     from: "object.todo"
-    filter: "(it.owner == user.user_id) and it.priority == 'high'"
-    order_by: "-created"
-    group_by: "priority"
+    filter: {{ it.owner == user.id && it.priority == "high" }}
+    order_by: "-_created"
     limit: 30
 }
 ```
 
-| 属性 | 说明 |
+| 对象 | 属性 |
 |---|---|
-| `from` | 数据源，如 `object.todo` |
-| `filter` | 过滤表达式 |
-| `order_by` | 排序，`-` 表示倒序 |
-| `group_by` | 分组字段 |
-| `limit` | 数量限制 |
-| `offset` | 偏移 |
-| `into` | 命令位置必填：结果绑定到 `locals.<name>` |
+| `Query` | `from`、`filter`、`order_by`、`limit`、`offset`、`total_into`、`into` |
+| `Aggregate` | `from`、`filter`、`group_by`、`count`、`sum`、`min`、`max`、`avg`、`order_by`、`into` |
 
-同一个 `Query` 有两种位置：**命令位置执行**（必须给 `into`），`model:` 位置只是
-描述。两种用法、写入口和事务见 [data-objects.md](./data-objects.md) §2.1。
+两条要点：`filter` 是 `{{ }}` 表达式（字符串形态是编译期错误，`it` 是当前行）；
+`group_by` 在 `Aggregate` 上，不在 `Query` 上。
 
 ### 1.2 LocalValue
 

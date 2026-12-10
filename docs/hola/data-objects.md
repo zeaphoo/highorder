@@ -26,7 +26,7 @@
 落到 `locals`，没有第二种"赋值"。
 
 ```hola
-Query  { from: "object.todo" filter: "it.done == false" into: "todos" }
+Query  { from: "object.todo" filter: {{ it.done == false }} into: "todos" }
 Fetch  { into: "data" sources: [...] }
 Transaction { into: "outcome" steps: [...] }
 ```
@@ -38,8 +38,8 @@ Transaction { into: "outcome" steps: [...] }
 ```hola
 Query {
     from: "object.todo"
-    filter: "it.done == false"
-    order_by: "-created"
+    filter: {{ it.done == false }}
+    order_by: "-_created"
     limit: 30
     into: "todos"
 }
@@ -47,11 +47,13 @@ Query {
 
 | 属性 | 必填 | 说明 |
 |---|---|---|
-| `from` | ✅ | 数据源：`object.<Schema.name>` |
-| `filter` | | 过滤；`it` 是当前行（[expressions.md](./expressions.md) §6） |
-| `order_by` | | 排序字段，`-` 前缀表示倒序 |
-| `limit` / `offset` | | 分页 |
+| `from` | ✅ | 地址：`object.<name>` / `session.<name>` / `memory.<name>`（[data-model.md](./data-model.md) §1） |
+| `filter` | | `{{ }}` 表达式，`it` 是当前行；字符串形态是编译期错误 |
+| `order_by` | | 字段名，`-` 前缀倒序；保留键写 `_created` |
+| `limit` / `offset` / `total_into` | | 分页与总数 |
 | `into` | ✅ 命令位置 | 结果列表绑定到 `locals.<name>` |
+
+过滤的条件、可下推子集、排序与分页的语义见 [query.md](./query.md)。
 
 **同一个对象有两种位置**，语义不同：
 
