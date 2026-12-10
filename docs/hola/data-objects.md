@@ -18,8 +18,8 @@
 
 | 动词 | 对象 | 返回 | 现状 |
 |---|---|---|---|
-| 读 | `Query`（存储）、`Fetch`（网络）、`LocalValue`（`locals`） | 数据 | `Fetch` ✅，其余 ❌ |
-| 写 | `CreateObject` / `UpdateObject` / `DeleteObject` | 写后的值 | ❌ |
+| 读 | `Query`（表）、`Load`（单值槽）、`Fetch`（网络）、`LocalValue`（`locals`） | 数据 | `Fetch` ✅，其余 ❌ |
+| 写 | `CreateObject` / `UpdateObject` / `DeleteObject`（表）、`Save` / `Update`（单值槽） | 写后的值 | ❌ |
 | 原子 | `Transaction`（容器） | 每步结果的列表 | ❌ |
 
 **绑定只有一个**：`into:`（[design.md](./design.md) §2.1）。三个动词的结果都靠它

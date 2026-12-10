@@ -30,8 +30,8 @@ HOLA **没有语句层**：没有赋值（`x = 1`、`a.b = 1`）、没有 `if`/`
 | 读取局部值 | `{{ locals.x }}` |
 | 让命令的结果成为局部值 | 命令的 `into: "x"`，见 §2.1 |
 | 修改平台持有的状态 | 对象：存储里的行用 `UpdateObject`（[data-objects.md](./data-objects.md)），会话用 `SetSession`（**未定义**，见 [spec-status.md](./spec-status.md) §3） |
-| 分支 | 表达式里的 `?:`；流程分支用对象 |
-| 重复 | 集合对象（`Foreach`/`Query`），由 runtime/编译器展开 |
+| 分支 | 表达式里的 `?:`；单条命令上的 `when`；一段命令用 `Branch`（[flow.md](./flow.md) §2） |
+| 重复 | `Each`（命令）/ `Foreach`（渲染）/ `Query`，由编译器展开（[flow.md](./flow.md) §3） |
 
 这条决定的代价与收益都记在这里：
 
@@ -96,7 +96,8 @@ Program {
   详见 [io-objects.md](./io-objects.md)。
 - 命令对象统一 lowering 为 `Call { hash = type_hash([name]) }`；编译器不硬编码具体的
   系统对象，runtime 决定实现哪些对象。
-- 函数/脚本化表示仍在设计中，尚未纳入本版文档。
+- 函数/脚本化：`Function`（纯）、`Action`（效果）、`Routine`（对象内的透明块）三条线，
+  见 [flow.md](./flow.md) §4。
 - 执行顺序默认按对象子节点的文档顺序，不引入隐式并发。
 - **并发是系统对象的能力，不是语言特性**：语言层没有 `spawn`/`task`/`Race`
   语法；需要并行的操作写成一个命令（如 `Fetch { sources: [...] }`），

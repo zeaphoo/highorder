@@ -31,20 +31,24 @@
 | `Fetch`（含 TLS、`as: "json"`） | [net-objects.md](./net-objects.md) | ✅ |
 | 事件 / 钩子 | [builtin-objects.md](./builtin-objects.md) §6 | 📝 形状已定义，未实现（无渲染器） |
 | `Action` / `InvokeAction` | §3.5、§5.2 | 📝 调用语义已定义，未实现 |
+| `Function`（纯函数） | §3.6 | 📝 参数即 `locals`、元数编译期检查，见 [flow.md](./flow.md) §4.1 |
 | `Query` / `LocalValue` | [query-objects.md](./query-objects.md) §1 | 📝 参数与位置已定义，未实现 |
 | `CreateObject` / `UpdateObject` / `DeleteObject` | [data-objects.md](./data-objects.md) §3 | 📝 写语义（`patch`）、寻址、失败、返回已定义 |
 | `Transaction` | [data-objects.md](./data-objects.md) §4 | 📝 原子/隔离/取消/幂等已定义；**步骤间传值未定** |
 | 数据模型（`Schema`/`Property`/`data_type`/`_id`/版本/权限） | [data-model.md](./data-model.md) | 📝 已定义表面，**模式演进、引用完整性未定** |
 | `Format` / `Expr` | [query-objects.md](./query-objects.md) §1.5 | 📝 模板语法已定义；`DatetimeFormat` ❓（没有日期类型） |
+| 流控（`when` / `Branch` / `Each` / `Function` / `InvokeFunction` / `Routine` / `InvokeRoutine`） | [flow.md](./flow.md) | 📝 参数、语义、失败、可见性已定义；未实现 |
 | `Page` / `Modal` / `Component` / `ComponentUse` | [builtin-objects.md](./builtin-objects.md) §3 | ❓ 有属性表，**没有"Page 应用如何被服务端执行"的语义** |
 | UI 对象（44 个） | [ui-objects.md](./ui-objects.md) | ❓ 属性表 + 渲染约定；没有渲染器 |
-| 查询/模板对象其余（`Foreach`/`Match`/`DataFilter`/`DataExtract`/`DataFormat`） | [query-objects.md](./query-objects.md) | ❓ 有例子和属性，语义细节（`it` 绑定、空数据、错误）未逐条定义 |
-| `ValidateLocals` / `ConditionCheck` | [builtin-objects.md](./builtin-objects.md) §5.3 | ❓ 规则名有了（`required`/`min_length`/…），失败报告方式未定义 |
+| `Foreach` / `Match` | [query-objects.md](./query-objects.md) §1 | 📝 `it` 绑定、空集合（`alt`）、值/命令位置的区别定义在 [flow.md](./flow.md) §2.4、§3.2 |
+| `DataFilter` / `DataExtract` / `DataFormat` | [query-objects.md](./query-objects.md) §1.6 | ❓ 有例子和属性，语义细节未逐条定义 |
+| `ValidateLocals` | [builtin-objects.md](./builtin-objects.md) §5.3 | ❓ 规则名有了（`required`/`min_length`/…），失败报告方式未定义 |
+| `ConditionCheck` | §5.3 | 📝 定义为 `when` 的兼容写法（[flow.md](./flow.md) §2.2），未实现 |
 | 导航/界面命令（`RouteTo`/`ShowModal`/…） | §5.4 | ❓ 参数表；"谁执行、在哪执行"未定义 |
 | `SetSession` / `ClearSession` | §5.4 | ❓ 只有参数名；会话是什么、存在哪、谁看得见都没定义 |
-| `Enum`（字段值域） | [data-model.md](./data-model.md) §4.3 | 📝 存储形态、校验、`default`、比较、演进已定义 |
+| `Enum`（字段值域） | [data-model.md](./data-model.md) §2.3 | 📝 存储形态、校验、`default`、比较、演进已定义 |
 | `Config` / `RouteConfig` | §4 | ❓ 参数表，无数据模型语义 |
-| `Resource` / `Attribute` | §4 | ❓ 各自卡在不存在的前提上（`Resource` 要日期类型，`Attribute` 要 `user`），[data-model.md](./data-model.md) §8 |
+| `Resource` / `Attribute` | §4 | ❓ 各自卡在不存在的前提上（`Resource` 要日期类型，`Attribute` 要 `user`），[data-model.md](./data-model.md) §13 |
 
 ## 3. 运行时能力
 
@@ -56,7 +60,7 @@
 | 服务端：`POST /run` | [vm-migration.md](./vm-migration.md) P8.12 | ✅ 最小形态（无输入、返回字符串） |
 | 全局（跨请求状态） | —— | ❓ 指令存在（`GlobalGet`/`GlobalSet`），**语言入口与语义都未定义** |
 | 会话 | —— | ❓（`SetSession` 只是一个参数表） |
-| 权限 | [data-model.md](./data-model.md) §5 | 📝 明确"不在语言层表达，由宿主判断" |
+| 权限 | [data-model.md](./data-model.md) §11 | 📝 明确"不在语言层表达，由宿主判断" |
 
 ## 4. 编辑器
 
@@ -71,13 +75,16 @@
 
 按"卡住实现的程度"排序：
 
-1. **`Page` 如何被执行**（❓）：没有它，"HOLA 应用"只能是一个 `Program`；`Page`/UI
+1. **流控能不能落地**（📝）：`when` / `Branch` / `Each` 只是 `JumpIf*` 与 `IterNext`，
+   是唯一"定义完整、成本最低、卡住所有真实逻辑"的一层 —— 任何 `Action`/`Page` 都先要它
+   （[flow.md](./flow.md)）。
+2. **`Page` 如何被执行**（❓）：没有它，"HOLA 应用"只能是一个 `Program`；`Page`/UI
    对象/事件全是悬空的。
-2. **会话与全局状态**（❓）：`SetSession` 只有参数名；而 `locals` 每请求重来，
+3. **会话与全局状态**（❓）：`SetSession` 只有参数名；而 `locals` 每请求重来，
    任何"记住"都需要它。
-3. **`Transaction` 步骤间传值**（📝 缺一条）：没有它，事务无法表达"建了单再改库存"。
-4. **`Schema` 的模式演进 / 引用完整性**（📝 缺两条）：影响 store 的实现形状。
-5. **`ValidateLocals` / `ConditionCheck` 的失败报告**（❓）：决定"校验失败"是一次执行
+4. **`Transaction` 步骤间传值**（📝 缺一条）：没有它，事务无法表达"建了单再改库存"。
+5. **`Schema` 的模式演进 / 引用完整性**（📝 缺两条）：影响 store 的实现形状。
+6. **`ValidateLocals` 的失败报告**（❓）：决定"校验失败"是一次执行
    失败，还是返回一个可读的结果。
 
 ## 6. 维护规则

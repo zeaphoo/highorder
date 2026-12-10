@@ -309,7 +309,7 @@ iterator
 | `/` | 能整除终止则精确；除不尽**按上下文精度舍入**，不报错（§9.4） |
 | 与 `float` 混算 | **报错**（决定 1） |
 | 序列化 | 字符串，保精度 |
-| `data_type` | `Decimal { scale: n }` 是**约束**（不是上限），与 `Enum` 同一位置（[data-model.md](./data-model.md) §4.3） |
+| `data_type` | `Decimal { scale: n }` 是**约束**（不是上限），与 `Enum` 同一位置（[data-model.md](./data-model.md) §2.1） |
 
 ### 9.2 数值语义的走向（已定三条）
 

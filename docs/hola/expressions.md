@@ -323,7 +323,8 @@ arguments       = expression { "," expression } ;
 ### 6.2 其余上下文变量：**本版不提供**
 
 下面这些名字在旧文档、旧表达式（`filter`/`formula`）和平台扩展里出现过。它们
-不在这版语言里 —— 既没有实现，也没有定义语义。列出来是为了让读到旧代码的人
+不在这版语言里 —— 既没有实现，也没有定义语义（`it` 除外：它已经有定义，只是属于
+流控而不属于上下文，见 [flow.md](./flow.md) §3.3）。列出来是为了让读到旧代码的人
 知道它们**不该被依赖**，以及将来它们各自要意味着什么：
 
 | 名字 | 将来会是什么 | 需要先有什么 |
@@ -332,15 +333,17 @@ arguments       = expression { "," expression } ;
 | `app` | 当前应用信息 | 同上 |
 | `route` | 当前路由 | `Page` 路由（还没有） |
 | `platform` | 平台信息 | 宿主注入 |
-| `it` | 当前遍历元素 | `Query`/`Foreach` 执行（还没有） |
+| `it` | 当前遍历元素 | `Each.steps` / `Foreach` 体（[flow.md](./flow.md) §3.3，未实现） |
 | `meta` | 当前数据对象 | `filter`/`formula` 槽位（兼容路径，未接入） |
 | `field` | 当前表格单元格 | `TableColumn` 渲染（还没有） |
 | `value` | 当前输入值 | 输入事件（还没有） |
 | `player` | 应用用户档案（已删除的类型） | —— 不要再用 |
 
 **规则**：一个根变量只有在**它出现的位置真的会绑定它**时才存在。`it` 只在
-`Query.filter` 里、`value` 只在输入事件里；在这些位置之外使用它们，仍是
-`unknown variable`。不做"全局命名空间里塞一堆 null"。
+`Each.steps` 和 `Foreach` 体里（[flow.md](./flow.md) §3.3）、`value` 只在输入事件里；
+在这些位置之外使用它们，仍是 `unknown variable`。不做"全局命名空间里塞一堆 null"。
+
+`it` 是表里唯一已经有语义的：它属于**流控**，不属于上下文（[flow.md](./flow.md)）。
 
 ### 6.3 兼容槽位
 

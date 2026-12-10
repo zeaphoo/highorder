@@ -185,6 +185,55 @@ Action {
 > handler。上面这些是定义；实现时它需要一个"在执行内部调用另一段命令"的能力，
 > 而当前 VM 只有"调用函数"（P4），还没有"调用一段对象树"。
 
+### 3.6 Function
+
+纯函数：只能被表达式调用，没有副作用。它是 `Action` 的"值"版孪生。
+
+```hola
+Function {
+    name: "full_name"
+    locals: { first: "" last: "" }
+    result: {{ locals.first + " " + locals.last }}
+}
+```
+
+| 属性 | 说明 |
+|---|---|
+| `name` | 调用名，必须是 `ident`（字母/数字/下划线，`full_name`），因为它要出现在表达式里 |
+| `locals` | **参数就是它**：键是参数名，值是默认值 |
+| `result` | 一个表达式，函数的返回值 |
+
+两种调用写法：表达式里 `{{ full_name(a, b) }}`（位置参数），或命令位置
+`InvokeFunction { name: "full_name" args: { first: {{ locals.a }} last: {{ locals.b }} } into: "who" }`（命名参数，
+把结果落地到 `locals`，用于"算一次、多处复用"）。参数、作用域、元数检查与失败语义见
+[flow.md](./flow.md) §4.1。
+
+### 3.7 Routine
+
+**对象内部的**命名命令块：在声明它的那个对象的 `locals` 里展开执行（透明），
+没有自己的作用域、没有参数、没有返回值。
+
+```hola
+Program {
+    locals: { title: "" }
+
+    Routine {
+        name: "save_draft"
+        steps: [ Update { to: "memory.form" value: { title: {{ locals.title }} } into: "form" } ]
+    }
+
+    InvokeRoutine { name: "save_draft" }
+}
+```
+
+| 属性 | 说明 |
+|---|---|
+| `name` | 块名，在**所在对象内部**唯一 |
+| `steps` | 命令列表；`into:` 写所在对象的 `locals`，`it` 取展开点的值 |
+
+`Routine` 是**声明**，不是命令：位置不影响执行顺序。它与 `Action` / `Function` 的
+分工见 [flow.md](./flow.md) §4.3、§4.6。
+
 ## 4. 数据模型对象
 
 ### 4.1 Schema
@@ -236,7 +285,7 @@ Property {
 | `formula` | 派生字段表达式（兼容槽位，本版不求值） |
 | `lookup` | 关联查询（参数见下，本版未实现） |
 
-`data_type` 只接受两种形式（完整规则见 [data-model.md](./data-model.md) §4.3）：
+`data_type` 只接受两种形式（完整规则见 [data-model.md](./data-model.md) §2.1）：
 
 - **类型名**：`"bool"`、`"int"`、`"float"`、`"string"`、`"list"`、`"object"` ——
   就是 [types.md](./types.md) 里的值类型；
@@ -280,7 +329,7 @@ Attribute {
 | 属性 | 说明 |
 |---|---|
 | `name` | 属性名 |
-| `data_type` | 类型：类型名（`"string"`、`"int"`…）或类型表达式（`Enum { … }`），见 [data-model.md](./data-model.md) §4.3 |
+| `data_type` | 类型：类型名（`"string"`、`"int"`…）或类型表达式（`Enum { … }`），见 [data-model.md](./data-model.md) §2.1 |
 | `default` | 默认值；每个字段在 `CreateObject` 时填补 |
 
 ### 4.4 Enum
@@ -304,7 +353,7 @@ Property {
 | `default` | 可省略；给了必须是清单成员（否则编译期错误） |
 
 存的是字符串本身，不是下标；写入清单外的值是错误；`null` 与字符串的其余规则照旧。
-完整语义（存储形态、比较、`patch`、演进）见 [data-model.md](./data-model.md) §4.3。
+完整语义（存储形态、比较、`patch`、演进）见 [data-model.md](./data-model.md) §2.3。
 
 ### 4.5 Resource
 
@@ -381,7 +430,7 @@ ValidateLocals {
 | 对象 | 常用属性 | 说明 |
 |---|---|---|
 | `ValidateLocals` | 字段名 → 规则 | 校验 locals |
-| `ConditionCheck` | `condition`、`on_false` | 条件不满足时执行 |
+| `ConditionCheck` | `condition`、`on_false` | **兼容写法**：现在是命令上的 `when`（[flow.md](./flow.md) §2.2） |
 
 `ValidateLocals` 规则可包含 `required`、`min_length`、`max_length`、`pattern`、`min`、`max` 等。
 
@@ -396,6 +445,19 @@ ValidateLocals {
 | `CloseModal` | — | 关闭模态框 |
 | `SetSession` | `session`、`user` | 设置会话 |
 | `ClearSession` | — | 清除会话 |
+
+### 5.5 流控容器
+
+出现在**命令位置**，体是命令列表（不是子对象）。完整语义见 [flow.md](./flow.md)。
+
+| 对象 | 常用属性 | 说明 |
+|---|---|---|
+| `Branch` | `when`、`then`、`otherwise` | 条件执行一段命令 |
+| `Each` | `over`、`steps`、`alt`、`when`、`index` | 逐项执行；绑定 `it` |
+| `InvokeFunction` | `name`、`args`、`into`、`when` | 调用纯函数并落地结果（§3.6） |
+| `InvokeRoutine` | `name`、`when` | 展开所在对象里的 `Routine`（§3.7） |
+
+单条命令的条件不用容器，直接在该命令上加 `when`。
 
 ## 6. 事件与钩子
 
