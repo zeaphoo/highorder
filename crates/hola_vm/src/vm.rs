@@ -63,6 +63,18 @@ pub struct CallFrame {
     pub out: Option<Output>,
 }
 
+/// An active `on_error` region.
+struct Handler {
+    /// The instruction to jump to when a catchable error arrives.
+    label: usize,
+    /// Where the `error` object is stored in the protected frame.
+    out: Address,
+    /// The absolute stack length when the region was entered.
+    stack_len: usize,
+    /// The call-frame depth at entry; a nested call is unwound to it.
+    frame_depth: usize,
+}
+
 /// The virtual machine.
 pub struct Vm {
     context: Arc<RuntimeContext>,
@@ -71,6 +83,7 @@ pub struct Vm {
     last_ip_len: usize,
     stack: Stack,
     call_frames: Vec<CallFrame>,
+    handlers: Vec<Handler>,
     globals: Globals,
     worklist: Worklist,
     budget: Budget,
@@ -89,6 +102,7 @@ impl Vm {
             last_ip_len: 0,
             stack: Stack::new(),
             call_frames: Vec::new(),
+            handlers: Vec::new(),
             worklist: Worklist::new(),
             budget: Budget::unlimited(),
             cancel: CancelFlag::new(),
@@ -294,6 +308,7 @@ impl Vm {
     pub fn clear(&mut self) {
         self.dismantle_clear();
         self.call_frames.clear();
+        self.handlers.clear();
         self.ip = 0;
     }
 
@@ -369,6 +384,7 @@ impl Vm {
 
         self.dismantle_clear();
         self.call_frames.clear();
+        self.handlers.clear();
         self.ip = info.offset();
 
         for arg in args {
@@ -393,6 +409,7 @@ impl Vm {
     ) -> Result<Value, VmError> {
         self.dismantle_clear();
         self.call_frames.clear();
+        self.handlers.clear();
         self.ip = offset;
 
         for arg in args {
@@ -526,6 +543,28 @@ impl Vm {
                         Some(location) => error.with_location(location.to_owned()),
                         None => error,
                     };
+
+                    if error.is_catchable() {
+                        if let Some(handler) = self.handlers.pop() {
+                            // A failure inside a nested call is caught in the
+                            // frame which installed the handler: unwind the
+                            // frames above it before jumping.
+                            while self.call_frames.len() > handler.frame_depth {
+                                if let Some(frame) = self.call_frames.pop() {
+                                    self.stack.pop_stack_top(frame.top, &mut self.worklist);
+                                }
+                            }
+
+                            let relative = handler.stack_len.saturating_sub(self.stack.top());
+                            self.stack
+                                .dismantle_to(Address::new(relative), &mut self.worklist);
+                            self.stack
+                                .store(Output::keep(handler.out), error.as_value())?;
+                            self.ip = self.unit.translate(handler.label)?;
+
+                            continue;
+                        }
+                    }
 
                     return Err(self.unwind(error));
                 }
@@ -885,6 +924,23 @@ impl Vm {
             Kind::Panic { reason } => Err(VmError::panic(Panic::from_reason(reason))),
             Kind::MatchType { .. } | Kind::MatchSequence { .. } | Kind::MatchObject { .. } => {
                 Err(VmError::unimplemented("pattern matching (P3)"))
+            }
+            Kind::PushHandler { label, out } => {
+                self.handlers.push(Handler {
+                    label,
+                    out,
+                    stack_len: self.stack.len(),
+                    frame_depth: self.call_frames.len(),
+                });
+                Ok(None)
+            }
+            Kind::PopHandler => {
+                self.handlers.pop();
+                Ok(None)
+            }
+            Kind::Raise { addr } => {
+                let value = self.stack.at(addr).clone();
+                Err(VmError::raised(value))
             }
             Kind::Await { addr, out } => self.op_await(addr, out),
             Kind::Yield { addr, out } => {
@@ -1657,6 +1713,7 @@ impl Vm {
         }
 
         self.stack.dismantle_clear(&mut self.worklist);
+        self.handlers.clear();
         self.ip = 0;
 
         error

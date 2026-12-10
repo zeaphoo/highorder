@@ -42,7 +42,7 @@
 | 数据模型（`Shape`/`Schema`/`Property`/`data_type`/`_id`/版本/权限）与三个容器（`Memory`/`Session`/`Store`） | [data-model.md](./data-model.md) | 📝 已定义表面与演进规则（读侧合成、未声明键写入三条）；**引用完整性未定** |
 | 迁移（`Migration`、`pending`、分批/幂等/记账、空库基线） | [migration.md](./migration.md) | 📝 形状、执行语义、失败与限制已定义；未实现 |
 | `Format` / `Expr` | [query-objects.md](./query-objects.md) §1.5 | 📝 模板语法已定义；`DatetimeFormat` ❓（没有日期类型） |
-| 失败（`on_error` / `OnError` / `error` / `Assert` / 失败报告） | [failure.md](./failure.md) | 📝 分类、同形形式、冒泡、错误码、兜底层级、`Assert` 与报告形状已定义；未实现 |
+| 失败（`on_error` / `OnError` / `error` / `Assert`） | [failure.md](./failure.md) | ✅ 已实现：分类、同形形式、冒泡、`when`/`rethrow`、`Assert` 不可捕获；顶层失败报告 JSON 📝 |
 | 模块与应用（编译输入、全局名字、无 `Import`） | [modules.md](./modules.md) | 📝 编译单位、名字唯一性、目录不参与命名已定义；未实现 |
 | 流控（`when` / `Branch` / `Each` / `Function` / `InvokeFunction` / `Routine` / `InvokeRoutine` / `Match` / `Action`） | [flow.md](./flow.md) | ✅ 已实现；`Foreach` / `it_index` 随 P6；容器级 `on_error` 随 P2 |
 | `Page` 应用：URL → 渲染树 → 客户端渲染 → 事件回传 | [page.md](./page.md) | 📝 页面即 URL、`name`/`meta`/`values`、`effects`、`revision`、全量树 + diff 已定义；服务端未实现（渲染树协议与渲染器 ✅） |
@@ -66,7 +66,7 @@
 |---|---|---|
 | VM 可进 tokio 任务、取消、预算 | [vm-migration.md](./vm-migration.md) P8 | ✅ |
 | 异步：命令返回一个 `Future`，一次 `await` | [vm-async.md](./vm-async.md) | ✅ |
-| 指令集（60 条） | [vm-architecture.md](./vm-architecture.md) | ✅ 实现；`IterNew`/`IterNext` 随 `Each` 有了生产者，剩余无生产者项见 [vm-testing.md](./vm-testing.md) §3.1 |
+| 指令集（63 条） | [vm-architecture.md](./vm-architecture.md) | ✅ 实现；`IterNew`/`IterNext` 随 `Each` 有了生产者，剩余无生产者项见 [vm-testing.md](./vm-testing.md) §3.1 |
 | 服务端：`POST /run` | [vm-migration.md](./vm-migration.md) P8.12 | ✅ 最小形态（无输入、返回字符串）；**将改名到 `/_ho/api/call`**（[serve.md](./serve.md) §3） |
 | 服务：`/_ho/` 保留前缀、端点、SPA fallback | [serve.md](./serve.md) | 📝 前缀、硬性规则、端点已定义；服务端仍用旧路径 |
 | `Serve` / `Service` / WebSocket | [service.md](./service.md) | 📝 交付方式、端点契约（method/path/auth/args/result）、WS 的 call 与 topic 已定义；未实现 |

@@ -1,0 +1,17 @@
+// spec: failure.md §7
+// tags: failure on-error each
+// output:
+// item 1
+// item 2
+// after
+Program {
+    locals: { xs: [1, 2] }
+
+    Each {
+        over: {{ locals.xs }}
+        ConsoleOut { }
+        on_error: ConsoleOut { text: {{ "item " + str(it) }} }
+    }
+
+    ConsoleOut { text: "after" }
+}

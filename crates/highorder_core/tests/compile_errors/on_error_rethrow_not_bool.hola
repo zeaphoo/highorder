@@ -1,0 +1,5 @@
+// spec: failure.md §4
+// tags: compile failure on-error rethrow
+// error: OnError.rethrow must be a boolean literal
+// at: 1:53
+Program { ConsoleOut { on_error: OnError { rethrow: "yes" ConsoleOut { text: "x" } } } }

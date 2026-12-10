@@ -138,7 +138,7 @@ context/预算/异步时用 `run_in`/`run_budgeted`/`run_as_future`。
 | `hola_vm` lib | 20 | `Waker::from_raw`、`Pin::get_unchecked_mut`、`VmResume` |
 | `hola_vm` `vm_p1..p5` | 21 + 6 + 12 + 8 + 11 | 帧/栈/闭包/async 机器 |
 | `hola_vm` `vm_values` | 12 | 相等/格式化/成员判定的值与深度边界 |
-| `hola_vm` `vm_instructions` | 26 | 全部 60 条指令（跳过 1 个大用例） |
+| `hola_vm` `vm_instructions` | 26 | 全部 63 条指令（跳过 1 个大用例） |
 | `hola_vm` `vm_properties` | 8 | 属性测试也过一遍 Miri（约 3 分钟） |
 | **合计** | **213** | 全绿，零 UB |
 

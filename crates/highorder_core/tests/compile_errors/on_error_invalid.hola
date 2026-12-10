@@ -1,0 +1,5 @@
+// spec: failure.md §3
+// tags: compile failure on-error shape
+// error: on_error must be a command, a command list, or OnError
+// at: 1:44
+Program { ConsoleOut { text: "x" on_error: 1 } }

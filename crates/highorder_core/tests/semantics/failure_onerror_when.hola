@@ -1,0 +1,14 @@
+// spec: failure.md §4
+// tags: failure on-error when
+// output:
+// outer
+Program {
+    ConsoleOut {
+        on_error: OnError {
+            when: {{ error.code == "not_this" }}
+            ConsoleOut { text: "wrong" }
+        }
+    }
+
+    on_error: ConsoleOut { text: "outer" }
+}

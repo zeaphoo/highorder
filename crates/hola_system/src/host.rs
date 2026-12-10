@@ -29,7 +29,7 @@ use crate::console::Console;
 /// compiler checks call sites against this list *before* a program runs: a
 /// command nobody implements is a compile error, not a surprise at runtime.
 /// `hola_system/tests/system.rs` asserts that `install` registers exactly these.
-pub const NAMES: &[&str] = &["ConsoleOut", "ConsoleInput"];
+pub const NAMES: &[&str] = &["ConsoleOut", "ConsoleInput", "Assert"];
 
 /// Installs the `ConsoleOut` / `ConsoleInput` handlers.
 pub struct ConsoleHost<C> {
@@ -152,6 +152,39 @@ where
 
                 stack.store(out, value).map_err(VmError::from)?;
                 Ok(())
+            }),
+        );
+
+        context.function(
+            ["Assert"],
+            FunctionHandler::new("Assert", 1, |stack, addr, _, out, _host| {
+                let (passes, message, code, details) = {
+                    let argument = object_argument(stack, addr)?;
+
+                    let condition = argument
+                        .get("condition")
+                        .ok_or_else(|| host_error("Assert.condition is required"))?;
+
+                    let passes = hola_bytecode::convert::is_truthy(condition);
+                    let message = argument
+                        .get("message")
+                        .and_then(|value| value.as_string().map(|value| value.as_str().to_owned()))
+                        .ok_or_else(|| host_error("Assert.message must be a string"))?;
+                    let code = argument
+                        .get("code")
+                        .and_then(|value| value.as_string().map(|value| value.as_str().to_owned()))
+                        .unwrap_or_else(|| "assert_failed".to_owned());
+                    let details = argument.get("details").cloned();
+
+                    (passes, message, code, details)
+                };
+
+                if passes {
+                    stack.store(out, Value::null()).map_err(VmError::from)?;
+                    Ok(())
+                } else {
+                    Err(VmError::assertion(code, message, details))
+                }
             }),
         );
     }

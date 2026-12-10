@@ -1,0 +1,15 @@
+// spec: failure.md §4
+// tags: failure on-error rethrow
+// output:
+// inner
+// outer
+Program {
+    ConsoleOut {
+        on_error: OnError {
+            rethrow: true
+            ConsoleOut { text: "inner" }
+        }
+    }
+
+    on_error: ConsoleOut { text: "outer" }
+}

@@ -1,0 +1,5 @@
+// spec: failure.md §6
+// tags: compile failure error-variable
+// error: `error` is only available inside on_error
+// at: 1:33
+Program { ConsoleOut { text: {{ error.code }} } }

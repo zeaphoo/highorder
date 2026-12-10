@@ -1,0 +1,5 @@
+// spec: failure.md §5.1
+// tags: failure assert on-error
+// error: must hold
+// at: 1:11
+Program { Assert { condition: {{ false }} message: "must hold" on_error: ConsoleOut { text: "caught" } } }

@@ -1,0 +1,22 @@
+// spec: failure.md §3
+// tags: failure on-error invoke-function invoke-action
+// output:
+// fn
+// action
+// after
+Function {
+    name: "f"
+    locals: { pattern: "(?=)" }
+    result: {{ matches("x", locals.pattern) }}
+}
+
+Action {
+    name: "a"
+    ConsoleOut { }
+}
+
+Program {
+    InvokeFunction { name: "f" into: "x" on_error: ConsoleOut { text: "fn" } }
+    InvokeAction { name: "a" on_error: ConsoleOut { text: "action" } }
+    ConsoleOut { text: "after" }
+}

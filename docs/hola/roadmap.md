@@ -44,7 +44,7 @@ P0 基建 ✅ ──▶ P3a 值层纯函数 ✅ ──▶ P3b bigint/decimal ✅
                                                       P1 流控/复用 ✅
                                                               │
                                                               ▼
-                                                      P2 失败处理
+                                                      P2 失败处理 ✅
                                                               │
                                                               ▼
                                               P3.5 多文件 ──▶ P4 数据模型/查询/事务
@@ -165,7 +165,7 @@ half-even 除法、JSON 数字按文本解析；`numbers.hola` / `display.hola` 
 `Foreach` / `it_index` 留到 P6。语义语料在 `highorder_core/tests/semantics/flow_*.hola`，
 编译错误在 `compile_errors/`，`IterNew`/`IterNext` 有 VM 覆盖。
 
-### P2 失败处理
+### P2 失败处理（✅ 已完成）
 
 **范围**：`on_error` / `OnError` / `error` / `Assert`；`PushHandler`/`PopHandler`/`Raise`；
 错误分类、错误码、失败报告（`failure.md` §9–§10）。
@@ -177,7 +177,10 @@ half-even 除法、JSON 数字按文本解析；`numbers.hola` / `display.hola` 
 - 失败命令的 `into:` 不写入；嵌套 handler 就近接住。
 - 报告含 `code/message/command/location/details/trace`；位置来自编译期。
 
-**新增语料**：错误码每码至少一条、handler 形状/冒泡/报告 golden、HTTP 状态映射。
+已落地：`PushHandler`/`PopHandler`/`Raise`、`on_error` 三种写法、`OnError.when`/
+`rethrow`、`error` 根变量、`Assert`（不可捕获）、host 错误码与 error 对象。
+语料在 `semantics/failure_*.hola`、`runtime_errors/assert_*.hola` 与 `compile_errors/`。
+顶层失败报告 JSON 与 HTTP 状态映射留到 P6 的服务端边界。
 
 ### P3.5 多文件编译单位
 

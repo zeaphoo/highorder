@@ -1,0 +1,14 @@
+// spec: failure.md §7
+// tags: failure on-error nested-frame
+// output:
+// caught
+Function {
+    name: "f"
+    locals: { pattern: "(?=)" }
+    result: {{ matches("x", locals.pattern) }}
+}
+
+Program {
+    ConsoleOut { text: {{ f() }} }
+    on_error: ConsoleOut { text: "caught" }
+}

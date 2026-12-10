@@ -2,7 +2,8 @@
 
 本文定义**一次执行里出错之后发生什么**。
 
-> 状态：**规范草案，未实现**。今天的行为只有第一条：命令失败 → 剩余不执行 → 整条执行失败。
+> 状态：**已实现**（`on_error` / `OnError` / `error` / `Assert` / `Raise`）。顶层失败报告的
+> JSON 形状（§10）还没有在 HTTP/CLI 边界上暴露，错误对象本身已经可用。
 
 ## 1. 默认语义：失败即中止
 
@@ -312,8 +313,8 @@ end:
 
 | 需要 | 说明 |
 |---|---|
-| `PushHandler { label }` / `PopHandler` | 新指令（或复用 `CallFrame` 加一个 handler 字段，但容器要保护多条命令，区域式更简单） |
-| `Raise { addr }` | 仅 `rethrow: true` 用：把槽里的 `error` 重新变成失败 |
+| `PushHandler { label, out }` / `PopHandler` | 已实现：区域式 handler，`out` 是 `error` 对象落地的槽位 |
+| `Raise { addr }` | 已实现：`rethrow: true` 把槽里的 `error` 重新变成失败 |
 | 错误 → 值 | 需要把宿主错误 / 表达式错误转成 `error` 对象（`code` / `message` / `command` / `details`） |
 | 只截获 §2 第一类 | 预算、取消、panic 不走 handler 路径，直接中止 |
 | 栈恢复 | 跳到 handler 时把值栈截到保护点（帧保留，`locals` 不丢） |

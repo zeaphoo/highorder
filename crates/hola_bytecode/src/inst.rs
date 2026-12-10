@@ -667,6 +667,13 @@ pub enum Kind {
         jump: usize,
         out: Output,
     },
+    /// Install a failure handler at `label`; the caught error object goes to
+    /// `out` (`docs/hola/failure.md` §13).
+    PushHandler { label: usize, out: Address },
+    /// Remove the innermost failure handler.
+    PopHandler,
+    /// Re-raise the error object at `addr`.
+    Raise { addr: Address },
     /// Await the future at `addr`.
     Await { addr: Address, out: Output },
     /// Yield the value at `addr`.
@@ -736,6 +743,9 @@ impl Kind {
             Kind::MatchObject { .. } => "match-object",
             Kind::IterNew { .. } => "iter-new",
             Kind::IterNext { .. } => "iter-next",
+            Kind::PushHandler { .. } => "push-handler",
+            Kind::PopHandler => "pop-handler",
+            Kind::Raise { .. } => "raise",
             Kind::Await { .. } => "await",
             Kind::Yield { .. } => "yield",
             Kind::YieldUnit { .. } => "yield-unit",
@@ -879,6 +889,9 @@ impl fmt::Display for Kind {
             } => write!(f, " {slot} {exact} {addr} {out}"),
             Kind::IterNew { source, out } => write!(f, " {source} {out}"),
             Kind::IterNext { addr, jump, out } => write!(f, " {addr} {jump} {out}"),
+            Kind::PushHandler { label, out } => write!(f, " {label} {out}"),
+            Kind::PopHandler => Ok(()),
+            Kind::Raise { addr } => write!(f, " {addr}"),
             Kind::Await { addr, out } => write!(f, " {addr} {out}"),
             Kind::Yield { addr, out } => write!(f, " {addr} {out}"),
             Kind::YieldUnit { out } => write!(f, " {out}"),

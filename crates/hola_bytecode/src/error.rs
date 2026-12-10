@@ -15,7 +15,7 @@ use crate::panic::Panic;
 use crate::shared::AccessError;
 use crate::stack::{SliceError, StackError};
 use crate::unit::{BadInstruction, BadJump};
-use crate::value::Value;
+use crate::value::{Object, Value};
 
 /// One frame of the trace an error collected while unwinding.
 ///
@@ -67,6 +67,7 @@ pub struct SourceLocation {
 #[derive(Debug, Clone)]
 pub struct VmError {
     kind: Box<VmErrorKind>,
+    code: Option<String>,
     ip: Option<usize>,
     span: Option<Span>,
     source: Option<SourceLocation>,
@@ -79,6 +80,7 @@ impl VmError {
     pub fn new(kind: VmErrorKind) -> Self {
         Self {
             kind: Box::new(kind),
+            code: None,
             ip: None,
             span: None,
             source: None,
@@ -97,6 +99,102 @@ impl VmError {
         Self::new(VmErrorKind::Host {
             message: message.into(),
         })
+    }
+
+    /// Construct a host error with a stable error code
+    /// (`docs/hola/failure.md` §9).
+    pub fn host_code(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::host(message).with_code(code)
+    }
+
+    /// Construct an `Assert` failure. It is deliberately not catchable.
+    pub fn assertion(
+        code: impl Into<String>,
+        message: impl Into<String>,
+        details: Option<Value>,
+    ) -> Self {
+        Self::new(VmErrorKind::Assert {
+            code: code.into(),
+            message: message.into(),
+            details,
+        })
+    }
+
+    /// Construct a re-raised error from an `error` object.
+    pub fn raised(value: Value) -> Self {
+        let code = value
+            .as_object()
+            .and_then(|object| object.get("code").cloned())
+            .and_then(|value| value.as_string().map(|value| value.as_str().to_owned()))
+            .unwrap_or_else(|| "host".to_owned());
+
+        Self::new(VmErrorKind::Raised { value }).with_code(code)
+    }
+
+    /// Attach a stable error code.
+    #[must_use]
+    pub fn with_code(mut self, code: impl Into<String>) -> Self {
+        self.code = Some(code.into());
+        self
+    }
+
+    /// The stable error code (`failure.md` §9).
+    pub fn code(&self) -> &str {
+        self.code.as_deref().unwrap_or(match self.kind.as_ref() {
+            VmErrorKind::Assert { code, .. } => code.as_str(),
+            VmErrorKind::Host { .. } | VmErrorKind::Raised { .. } => "host",
+            VmErrorKind::DivideByZero => "divide_by_zero",
+            VmErrorKind::Overflow => "overflow",
+            VmErrorKind::Underflow => "underflow",
+            _ => "host",
+        })
+    }
+
+    /// Whether an `on_error` region may catch this failure.
+    ///
+    /// Only user-data / host failures are catchable. Type errors, arithmetic
+    /// errors, `Assert`, panics and execution limits are not
+    /// (`docs/hola/failure.md` §2).
+    pub fn is_catchable(&self) -> bool {
+        matches!(
+            self.kind.as_ref(),
+            VmErrorKind::Host { .. } | VmErrorKind::Raised { .. }
+        )
+    }
+
+    /// Turn this failure into the `error` object a handler reads.
+    pub fn as_value(&self) -> Value {
+        let mut object = Object::new();
+
+        object.insert("code", Value::string(self.code()));
+        object.insert("message", Value::string(self.kind.to_string()));
+
+        let command = self
+            .location
+            .as_deref()
+            .and_then(|location| location.rsplit('.').next())
+            .unwrap_or("");
+
+        object.insert("command", Value::string(command));
+
+        if let VmErrorKind::Assert {
+            details: Some(details),
+            ..
+        } = self.kind.as_ref()
+        {
+            object.insert("details", details.clone());
+        }
+
+        if let VmErrorKind::Raised { value } = self.kind.as_ref() {
+            if let Some(details) = value
+                .as_object()
+                .and_then(|object| object.get("details").cloned())
+            {
+                object.insert("details", details);
+            }
+        }
+
+        Value::object(object)
     }
 
     /// Construct an error for a panic value.
@@ -418,6 +516,14 @@ pub enum VmErrorKind {
     FormatError { message: String },
     /// A host raised an error.
     Host { message: String },
+    /// A deliberate invariant check failed (`failure.md` §5). Never catchable.
+    Assert {
+        code: String,
+        message: String,
+        details: Option<Value>,
+    },
+    /// An error object raised by `Raise` (`failure.md` §13).
+    Raised { value: Value },
 }
 
 impl fmt::Display for VmErrorKind {
@@ -496,6 +602,18 @@ impl fmt::Display for VmErrorKind {
             VmErrorKind::Unimplemented { feature } => write!(f, "`{feature}` is not implemented"),
             VmErrorKind::FormatError { message } => write!(f, "format error: {message}"),
             VmErrorKind::Host { message } => write!(f, "{message}"),
+            VmErrorKind::Assert { message, .. } => write!(f, "{message}"),
+            VmErrorKind::Raised { value } => {
+                let message = value
+                    .as_object()
+                    .and_then(|object| object.get("message").cloned())
+                    .and_then(|value| value.as_string().map(|value| value.as_str().to_owned()));
+
+                match message {
+                    Some(message) => write!(f, "{message}"),
+                    None => value.fmt(f),
+                }
+            }
         }
     }
 }

@@ -1,0 +1,6 @@
+// spec: failure.md §6.1
+// tags: compile failure function on-error
+// error: Function.on_error must be a bare expression (a fallback value)
+// at: 1:42
+Function { name: "f" result: 1 on_error: ConsoleOut { text: "x" } }
+Program { }

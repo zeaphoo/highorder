@@ -296,7 +296,7 @@ pub static OBJECTS: &[ObjectSpec] = &[
         "builtin-objects.md",
         "§5.3",
     ),
-    row("Assert", Command, Specified, "failure.md", "§5"),
+    row("Assert", Command, Implemented, "failure.md", "§5"),
     row(
         "ConditionCheck",
         Command,
@@ -304,7 +304,7 @@ pub static OBJECTS: &[ObjectSpec] = &[
         "builtin-objects.md",
         "§5.3",
     ),
-    row("OnError", Container, Specified, "failure.md", "§4"),
+    row("OnError", Container, Implemented, "failure.md", "§4"),
     // -- navigation and session -----------------------------------------
     row("RouteTo", Command, Specified, "builtin-objects.md", "§5.4"),
     row(

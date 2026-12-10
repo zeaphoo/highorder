@@ -1,0 +1,14 @@
+// spec: failure.md §6.1
+// tags: failure function on-error fallback
+// output:
+// fallback
+Function {
+    name: "check"
+    locals: { pattern: "(?=)" }
+    result: {{ matches("x", locals.pattern) }}
+    on_error: {{ "fallback" }}
+}
+
+Program {
+    ConsoleOut { text: {{ check() }} }
+}

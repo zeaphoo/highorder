@@ -1,0 +1,15 @@
+// spec: failure.md §3
+// tags: failure on-error routine
+// output:
+// routine
+// after
+Program {
+    Routine {
+        name: "r"
+        ConsoleOut { }
+        on_error: ConsoleOut { text: "routine" }
+    }
+
+    InvokeRoutine { name: "r" }
+    ConsoleOut { text: "after" }
+}

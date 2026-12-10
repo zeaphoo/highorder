@@ -31,6 +31,7 @@ struct FunctionDef {
     keys: Vec<String>,
     defaults: Vec<PropertyValue>,
     result: PropertyValue,
+    on_error: Option<PropertyValue>,
     span: ParserSpan,
 }
 
@@ -41,6 +42,7 @@ struct ActionDef {
     keys: Vec<String>,
     defaults: Vec<PropertyValue>,
     children: Vec<ObjectNode>,
+    on_error: Option<PropertyValue>,
     span: ParserSpan,
 }
 
@@ -212,12 +214,24 @@ fn collect_callables(root: &AstRoot) -> Result<(Vec<FunctionDef>, Vec<ActionDef>
                         .at(object.name_span_or_whole(), object.span)
                 })?;
 
+                let on_error = object.properties.get("on_error").cloned();
+
+                if let Some(on_error) = &on_error {
+                    if !matches!(on_error.kind, PropertyValueKind::Expression(_)) {
+                        return Err(CompileError::new(
+                            "Function.on_error must be a bare expression (a fallback value)",
+                        )
+                        .at(on_error.span, on_error.span));
+                    }
+                }
+
                 functions.push(FunctionDef {
                     name: name.to_owned(),
                     path,
                     keys,
                     defaults,
                     result,
+                    on_error,
                     span: object.span,
                 });
             }
@@ -241,6 +255,7 @@ fn collect_callables(root: &AstRoot) -> Result<(Vec<FunctionDef>, Vec<ActionDef>
                     keys,
                     defaults,
                     children: object.children.clone(),
+                    on_error: object.properties.get("on_error").cloned(),
                     span: object.span,
                 });
             }
@@ -448,6 +463,7 @@ struct CompilerState {
     span: ParserSpan,
     locals_slot: usize,
     it_slot: Option<usize>,
+    error_slot: Option<usize>,
     routines: Vec<(String, ObjectNode)>,
     routine_stack: Vec<String>,
 }
@@ -484,6 +500,8 @@ struct Compiler<'r> {
     locals_slot: usize,
     /// The slot holding `it` while a loop body is compiled.
     it_slot: Option<usize>,
+    /// The slot holding `error` while an `on_error` body is compiled.
+    error_slot: Option<usize>,
     /// Top-level functions by dotted name.
     functions: Vec<FunctionDef>,
     /// Top-level actions by string name.
@@ -525,6 +543,7 @@ impl<'r> Compiler<'r> {
             file,
             locals_slot: LOCALS_SLOT,
             it_slot: None,
+            error_slot: None,
             functions,
             actions,
             routines: Vec::new(),
@@ -558,6 +577,7 @@ impl<'r> Compiler<'r> {
         self.next_slot = 1;
         self.locals_slot = LOCALS_SLOT;
         self.it_slot = None;
+        self.error_slot = None;
         self.routines = extract_routines(&program.children)?;
         self.routine_stack.clear();
         self.pending_jumps.clear();
@@ -604,12 +624,19 @@ impl<'r> Compiler<'r> {
             None => self.compile_object(&Properties::new(), program.span, &[], LOCALS_SLOT)?,
         }
 
-        for child in &program.children {
-            if child.name == "Routine" {
-                continue;
-            }
+        let commands = program
+            .children
+            .iter()
+            .filter(|child| child.name != "Routine")
+            .cloned()
+            .collect::<Vec<_>>();
 
-            self.compile_command(child)?;
+        if let Some(handler) = program.properties.get("on_error") {
+            let end = self.fresh_label();
+            self.compile_protected(&commands, handler, end)?;
+            self.place_label(end);
+        } else {
+            self.compile_commands(&commands)?;
         }
 
         self.emit(Kind::ReturnUnit);
@@ -631,6 +658,7 @@ impl<'r> Compiler<'r> {
         self.next_slot = function.keys.len();
         self.locals_slot = self.alloc();
         self.it_slot = None;
+        self.error_slot = None;
         self.routines.clear();
         self.routine_stack.clear();
         self.pending_jumps.clear();
@@ -662,7 +690,32 @@ impl<'r> Compiler<'r> {
         });
 
         let result = self.alloc();
-        self.compile_property(&function.result, result)?;
+
+        if let Some(fallback) = &function.on_error {
+            let error_slot = self.alloc();
+            let handler_label = self.fresh_label();
+            let done = self.fresh_label();
+
+            let push = self.emit(Kind::PushHandler {
+                label: usize::MAX,
+                out: Address::new(error_slot),
+            });
+            self.pending_jumps.push((push, handler_label));
+
+            self.compile_property(&function.result, result)?;
+            self.emit(Kind::PopHandler);
+            self.jump_to(done);
+
+            self.place_label(handler_label);
+            let saved_error = self.error_slot;
+            self.error_slot = Some(error_slot);
+            self.compile_property(fallback, result)?;
+            self.error_slot = saved_error;
+            self.place_label(done);
+        } else {
+            self.compile_property(&function.result, result)?;
+        }
+
         self.emit(Kind::Return {
             addr: Address::new(result),
         });
@@ -685,6 +738,7 @@ impl<'r> Compiler<'r> {
         self.next_slot = action.keys.len();
         self.locals_slot = self.alloc();
         self.it_slot = None;
+        self.error_slot = None;
         self.routines = extract_routines(&action.children)?;
         self.routine_stack.clear();
         self.pending_jumps.clear();
@@ -713,21 +767,28 @@ impl<'r> Compiler<'r> {
             out: Output::keep(Address::new(self.locals_slot)),
         });
 
-        let last = self.compile_commands(
-            &action
-                .children
-                .iter()
-                .filter(|child| child.name != "Routine")
-                .cloned()
-                .collect::<Vec<_>>(),
-        )?;
+        let commands = action
+            .children
+            .iter()
+            .filter(|child| child.name != "Routine")
+            .cloned()
+            .collect::<Vec<_>>();
 
-        match last {
-            Some(last) => self.emit(Kind::Return {
-                addr: Address::new(last),
-            }),
-            None => self.emit(Kind::ReturnUnit),
-        };
+        if let Some(handler) = &action.on_error {
+            let end = self.fresh_label();
+            self.compile_protected(&commands, handler, end)?;
+            self.place_label(end);
+            self.emit(Kind::ReturnUnit);
+        } else {
+            let last = self.compile_commands(&commands)?;
+
+            match last {
+                Some(last) => self.emit(Kind::Return {
+                    addr: Address::new(last),
+                }),
+                None => self.emit(Kind::ReturnUnit),
+            };
+        }
 
         let size = self.next_slot;
         self.unit
@@ -749,6 +810,7 @@ impl<'r> Compiler<'r> {
             span: self.span,
             locals_slot: self.locals_slot,
             it_slot: self.it_slot,
+            error_slot: self.error_slot,
             routines: std::mem::take(&mut self.routines),
             routine_stack: std::mem::take(&mut self.routine_stack),
         }
@@ -763,6 +825,7 @@ impl<'r> Compiler<'r> {
         self.span = state.span;
         self.locals_slot = state.locals_slot;
         self.it_slot = state.it_slot;
+        self.error_slot = state.error_slot;
         self.routines = state.routines;
         self.routine_stack = state.routine_stack;
     }
@@ -842,9 +905,10 @@ impl<'r> Compiler<'r> {
         });
 
         let into = self.compile_into_name(node)?;
+        let on_error = node.properties.get("on_error").cloned();
 
         // A command receives exactly one argument: the object built from its
-        // properties. `when` and `into` are language-level and stripped here.
+        // properties. `when` and `on_error` are language-level and stripped.
         let args_slot = self.alloc();
         self.compile_object(
             &node.properties,
@@ -858,6 +922,20 @@ impl<'r> Compiler<'r> {
 
         let hash = Hash::type_hash([node.name.as_str()]);
         self.unit.set_name(hash, node.name.clone());
+
+        let handler = on_error.map(|handler| {
+            let error_slot = self.alloc();
+            let handler_label = self.fresh_label();
+            let done = self.fresh_label();
+
+            let push = self.emit(Kind::PushHandler {
+                label: usize::MAX,
+                out: Address::new(error_slot),
+            });
+            self.pending_jumps.push((push, handler_label));
+
+            (handler, error_slot, handler_label, done)
+        });
 
         self.emit(Kind::Call {
             hash,
@@ -877,6 +955,15 @@ impl<'r> Compiler<'r> {
 
         if let Some(name) = &into {
             self.emit_into(name, result)?;
+        }
+
+        if let Some((handler, error_slot, handler_label, done)) = handler {
+            self.emit(Kind::PopHandler);
+            self.jump_to(done);
+
+            self.place_label(handler_label);
+            self.compile_handler(&handler, error_slot)?;
+            self.place_label(done);
         }
 
         if let Some(skip) = skip {
@@ -957,6 +1044,109 @@ impl<'r> Compiler<'r> {
         slot
     }
 
+    fn compile_handler(
+        &mut self,
+        value: &PropertyValue,
+        error_slot: usize,
+    ) -> Result<(), CompileError> {
+        let saved = self.error_slot;
+        self.error_slot = Some(error_slot);
+
+        let result = (|| match &value.kind {
+            PropertyValueKind::Object(object) if object.name == "OnError" => {
+                let rethrow = match object.properties.get("rethrow") {
+                    None => false,
+                    Some(value) => match &value.kind {
+                        PropertyValueKind::Literal(LiteralKind::Bool(value)) => *value,
+                        _ => {
+                            return Err(CompileError::new(
+                                "OnError.rethrow must be a boolean literal",
+                            )
+                            .at(value.span, value.span))
+                        }
+                    },
+                };
+
+                let rethrow_label = self.fresh_label();
+                let end = self.fresh_label();
+
+                if let Some(condition) = object.properties.get("when") {
+                    let condition_slot = self.alloc();
+                    self.compile_property(condition, condition_slot)?;
+                    self.jump_if_not_to(condition_slot, rethrow_label);
+                }
+
+                self.compile_commands(&object.children)?;
+
+                if rethrow {
+                    self.emit(Kind::Raise {
+                        addr: Address::new(error_slot),
+                    });
+                } else {
+                    self.jump_to(end);
+                }
+
+                self.place_label(rethrow_label);
+                self.emit(Kind::Raise {
+                    addr: Address::new(error_slot),
+                });
+                self.place_label(end);
+                Ok(())
+            }
+            PropertyValueKind::Object(object) => {
+                self.compile_command(object)?;
+                Ok(())
+            }
+            PropertyValueKind::List(items) => {
+                for item in items {
+                    let PropertyValueKind::Object(command) = &item.kind else {
+                        return Err(CompileError::new(
+                            "on_error list entries must be command objects",
+                        )
+                        .at(item.span, item.span));
+                    };
+
+                    self.compile_command(command)?;
+                }
+                Ok(())
+            }
+            _ => Err(
+                CompileError::new("on_error must be a command, a command list, or OnError")
+                    .at(value.span, value.span),
+            ),
+        })();
+
+        self.error_slot = saved;
+        result
+    }
+
+    fn compile_protected(
+        &mut self,
+        nodes: &[ObjectNode],
+        handler: &PropertyValue,
+        exit: u32,
+    ) -> Result<(), CompileError> {
+        let error_slot = self.alloc();
+        let handler_label = self.fresh_label();
+
+        let push = self.emit(Kind::PushHandler {
+            label: usize::MAX,
+            out: Address::new(error_slot),
+        });
+        self.pending_jumps.push((push, handler_label));
+
+        self.compile_commands(nodes)?;
+
+        self.emit(Kind::PopHandler);
+        self.jump_to(exit);
+
+        self.place_label(handler_label);
+        self.compile_handler(handler, error_slot)?;
+        self.jump_to(exit);
+
+        Ok(())
+    }
+
     fn compile_branch(&mut self, node: &ObjectNode) -> Result<Option<usize>, CompileError> {
         if node.properties.get("into").is_some() {
             return Err(
@@ -984,7 +1174,15 @@ impl<'r> Compiler<'r> {
         let end = self.fresh_label();
 
         self.jump_if_not_to(condition_slot, otherwise_label);
-        self.compile_commands(&node.children)?;
+
+        if let Some(handler) = node.properties.get("on_error") {
+            let body_end = self.fresh_label();
+            self.compile_protected(&node.children, handler, body_end)?;
+            self.place_label(body_end);
+        } else {
+            self.compile_commands(&node.children)?;
+        }
+
         self.jump_to(end);
 
         self.place_label(otherwise_label);
@@ -1085,7 +1283,13 @@ impl<'r> Compiler<'r> {
         let saved_it = self.it_slot;
         self.it_slot = Some(it_slot);
 
-        self.compile_commands(&node.children)?;
+        if let Some(handler) = node.properties.get("on_error") {
+            let body_end = self.fresh_label();
+            self.compile_protected(&node.children, handler, body_end)?;
+            self.place_label(body_end);
+        } else {
+            self.compile_commands(&node.children)?;
+        }
 
         self.it_slot = saved_it;
 
@@ -1166,6 +1370,18 @@ impl<'r> Compiler<'r> {
         let result = self.alloc();
         let hash = Hash::type_hash(function.path.as_slice());
 
+        let handler = node.properties.get("on_error").cloned().map(|handler| {
+            let error_slot = self.alloc();
+            let handler_label = self.fresh_label();
+            let done = self.fresh_label();
+            let push = self.emit(Kind::PushHandler {
+                label: usize::MAX,
+                out: Address::new(error_slot),
+            });
+            self.pending_jumps.push((push, handler_label));
+            (handler, error_slot, handler_label, done)
+        });
+
         self.emit(Kind::Call {
             hash,
             addr: Address::new(first),
@@ -1178,6 +1394,14 @@ impl<'r> Compiler<'r> {
         });
 
         self.emit_into(&into, result)?;
+
+        if let Some((handler, error_slot, handler_label, done)) = handler {
+            self.emit(Kind::PopHandler);
+            self.jump_to(done);
+            self.place_label(handler_label);
+            self.compile_handler(&handler, error_slot)?;
+            self.place_label(done);
+        }
 
         if let Some(skip) = skip {
             let end = self.fresh_label();
@@ -1217,6 +1441,18 @@ impl<'r> Compiler<'r> {
         let result = self.alloc();
         let hash = Hash::type_hash([action.name.as_str()]);
 
+        let handler = node.properties.get("on_error").cloned().map(|handler| {
+            let error_slot = self.alloc();
+            let handler_label = self.fresh_label();
+            let done = self.fresh_label();
+            let push = self.emit(Kind::PushHandler {
+                label: usize::MAX,
+                out: Address::new(error_slot),
+            });
+            self.pending_jumps.push((push, handler_label));
+            (handler, error_slot, handler_label, done)
+        });
+
         self.emit(Kind::Call {
             hash,
             addr: Address::new(first),
@@ -1230,6 +1466,14 @@ impl<'r> Compiler<'r> {
 
         if let Some(name) = &into {
             self.emit_into(name, result)?;
+        }
+
+        if let Some((handler, error_slot, handler_label, done)) = handler {
+            self.emit(Kind::PopHandler);
+            self.jump_to(done);
+            self.place_label(handler_label);
+            self.compile_handler(&handler, error_slot)?;
+            self.place_label(done);
         }
 
         if let Some(skip) = skip {
@@ -1253,15 +1497,22 @@ impl<'r> Compiler<'r> {
         }
 
         let name = string_property(node, "name", "InvokeRoutine")?;
-        let body = self
+        let routine = self
             .routines
             .iter()
             .find(|(routine, _)| routine == name)
-            .map(|(_, body)| body.children.clone())
+            .map(|(_, body)| body.clone())
             .ok_or_else(|| {
                 CompileError::new(format!("no Routine named `{name}` in this object"))
                     .at(node.name_span_or_whole(), node.span)
             })?;
+
+        let body = routine.children.clone();
+        let on_error = node
+            .properties
+            .get("on_error")
+            .or_else(|| routine.properties.get("on_error"))
+            .cloned();
 
         if self.routine_stack.iter().any(|routine| routine == name) {
             return Err(CompileError::new(format!(
@@ -1278,9 +1529,18 @@ impl<'r> Compiler<'r> {
         }
 
         self.routine_stack.push(name.to_owned());
-        let result = self.compile_commands(&body);
-        self.routine_stack.pop();
-        result?;
+
+        if let Some(handler) = on_error {
+            let body_end = self.fresh_label();
+            let result = self.compile_protected(&body, &handler, body_end);
+            self.routine_stack.pop();
+            result?;
+            self.place_label(body_end);
+        } else {
+            let result = self.compile_commands(&body);
+            self.routine_stack.pop();
+            result?;
+        }
 
         self.place_label(end);
 
@@ -1563,6 +1823,19 @@ impl<'r> Compiler<'r> {
                     });
                     Ok(())
                 }
+                "error" => match self.error_slot {
+                    Some(slot) => {
+                        self.emit(Kind::Copy {
+                            addr: Address::new(slot),
+                            out,
+                        });
+                        Ok(())
+                    }
+                    None => Err(
+                        CompileError::new("`error` is only available inside on_error")
+                            .at(expr.span, expr.span),
+                    ),
+                },
                 "it" => match self.it_slot {
                     Some(slot) => {
                         self.emit(Kind::Copy {
@@ -2085,6 +2358,7 @@ impl<'r> Compiler<'r> {
                     jump: target,
                     out,
                 },
+                Kind::PushHandler { out, .. } => Kind::PushHandler { label: target, out },
                 other => panic!("cannot patch a non-jump instruction: {other:?}"),
             };
 

@@ -1,0 +1,11 @@
+// spec: failure.md §3
+// tags: failure on-error command
+// output:
+// host: ConsoleOut
+// after
+Program {
+    ConsoleOut {
+        on_error: ConsoleOut { text: {{ error.code + ": " + error.command }} }
+    }
+    ConsoleOut { text: "after" }
+}

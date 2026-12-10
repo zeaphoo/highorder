@@ -1,0 +1,15 @@
+// spec: failure.md §3
+// tags: failure on-error branch
+// output:
+// branch
+// after
+Program {
+    Branch {
+        when: {{ true }}
+        ConsoleOut { }
+        otherwise: [ ConsoleOut { text: "no" } ]
+        on_error: ConsoleOut { text: "branch" }
+    }
+
+    ConsoleOut { text: "after" }
+}

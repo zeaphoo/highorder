@@ -1,0 +1,5 @@
+// spec: failure.md §5
+// tags: failure assert
+// error: must hold
+// at: 1:11
+Program { Assert { condition: {{ false }} message: "must hold" } }
