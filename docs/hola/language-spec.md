@@ -82,7 +82,19 @@ ObjectName {
 - 对象名可以省略，形成匿名对象 `{ ... }`。
 - 对象名支持命名空间，见 [namespace.md](./namespace.md)。
 - 左花括号 `{` 写在对象名之后；右花括号 `}` 结束对象。
-- 对象的属性名和子对象可以混合出现。
+- 对象的属性名和子对象**可以混合出现**：语法上 `objectBody` 是一串 `item`，每个 `item` 是
+  属性或子对象。
+- **位置不影响求值时机**。属性什么时候求值由**对象类型**决定：`Load { from }` 的 `from`
+  在调用前求值；`Service.result` 在命令体执行完之后求值。调换两行不会改变任何语义。
+- **约定的书写顺序是三段式**（风格约定，不是语法检查）：
+
+  | 段 | 放什么 | 例 |
+  |---|---|---|
+  | ① 输入/声明 | 端点、条件、参数、`locals`、`name` | `method`、`path`、`args`、`when`、`over`、`index` |
+  | ② 主体 | 子对象 | 命令、元素、`Property` |
+  | ③ 输出/例外 | 结果与"否则/空集/兜底" | `result`、`otherwise`、`alt`、`on_error` |
+
+  第 ③ 段在后，是因为它们读作"返回…""否则…"——建立在"主体已经写完"的前提上。
 
 ### 4.2 属性
 
@@ -143,7 +155,14 @@ Page {
 
 - 当前 token 是 `PropertyName` 或字符串，并且后面是 `:` → 属性；
 - 当前 token 是 `Identifier` 或 `{` → 子对象；
-- 子对象会被编译到父对象的 `elements` 列表中。
+- **子对象的含义由对象类型决定**（不是统一塞进 `elements`）：
+
+  | 对象族 | 子对象是什么 |
+  |---|---|
+  | 命令容器（`Program`、`Action`、`Service`、`Routine`、`Branch`、`Each`、`OnError`） | 命令，按文档顺序执行 |
+  | 界面对象（`Page`、`Column`、`Card`…） | 元素 |
+  | 数据结构（`Shape`、`Schema`、`Memory`、`Session`、`Store`） | `Property` / `Shape` / `Schema` |
+  | 命令（叶子）与 `Function` | **不接受**子对象，写了是编译期错误 |
 
 ### 4.4 对象类型名与运行时类型
 

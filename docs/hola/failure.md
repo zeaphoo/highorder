@@ -63,7 +63,7 @@ Program {
 
     on_error: OnError {
         rethrow: true
-        steps: [ ConsoleOut { text: {{ error.code + ": " + error.message }} } ]
+        ConsoleOut { text: {{ error.code + ": " + error.message }} }
     }
 }
 
@@ -76,7 +76,7 @@ Function {
 }
 ```
 
-三种写法：**命令**（等价于只有一步）、**命令列表**（等价于 `OnError { steps: [ … ] }`）、
+三种写法：**命令**（等价于只有一步）、**命令列表**（等价于只有一步的 `OnError`）、
 **`OnError` 对象**（要 `when` / `rethrow` 时用）。与 `click:` 的两种写法同源
 （[builtin-objects.md](./builtin-objects.md) §6.2）。
 
@@ -86,8 +86,8 @@ Function {
 
 | 属性 | 必填 | 说明 |
 |---|---|---|
-| `steps` | ✅ | 处理失败的命令列表 |
-| `when` | | 只接满足条件的错误；不匹配 → **继续上抛**（不执行 `steps`） |
+| 子对象 | ✅ | 处理失败的**命令**，按文档顺序执行（就是它的主体，不需要 `steps:`） |
+| `when` | | 只接满足条件的错误；不匹配 → **继续上抛**（不执行主体） |
 | `rethrow` | | 处理完是否继续上抛，默认 `false` |
 
 ```hola
@@ -99,7 +99,7 @@ UpdateObject {
     on_error: OnError {
         when: {{ error.code == "version_conflict" }}
         rethrow: false
-        steps: [ ShowAlert { text: "已被他人修改，请刷新" } ]
+        ShowAlert { text: "已被他人修改，请刷新" }
     }
 }
 ```
@@ -177,7 +177,7 @@ Assert {
 | 命令没有 `on_error` | 向上抛，交给最近的 `on_error` |
 | 处理成功（`rethrow: false`） | 该命令算**已完成**；继续执行兄弟命令 / 循环的下一项 |
 | `when` 不匹配 | 不处理，继续上抛 |
-| `rethrow: true` | 跑完 `steps` 后继续上抛（`error` 仍是同一个） |
+| `rethrow: true` | 跑完主体后继续上抛（`error` 仍是同一个） |
 | 处理体自己失败 | **不再进自己**（防死循环），直接上抛 |
 | 失败命令的 `into:` | **不写入**（没有值就没有值，与"命令没有返回值"不同） |
 | 嵌套 | 最近的那一层接；内层接住后外层看到的是成功 |
@@ -188,7 +188,7 @@ Assert {
 ```hola
 Each {
     over: {{ locals.rows }}
-    steps: [ CreateObject { name: "object.todo" value: {{ it }} } ]
+    CreateObject { name: "object.todo" value: {{ it }} }
     on_error: ConsoleOut { text: {{ "skipped " + error.details.key }} }
 }
 ```

@@ -63,6 +63,7 @@
 | 指令集（59 条） | [vm-architecture.md](./vm-architecture.md) | ✅ 实现；**37 条没有生产者**，分类见 [vm-testing.md](./vm-testing.md) §3.1 |
 | 服务端：`POST /run` | [vm-migration.md](./vm-migration.md) P8.12 | ✅ 最小形态（无输入、返回字符串）；**将改名到 `/_ho/api/call`**（[serve.md](./serve.md) §3） |
 | 服务：`/_ho/` 保留前缀、端点、SPA fallback | [serve.md](./serve.md) | 📝 前缀、硬性规则、端点已定义；服务端仍用旧路径 |
+| `Serve` / `Service` / WebSocket | [service.md](./service.md) | 📝 交付方式、端点契约（method/path/auth/args/result）、WS 的 call 与 topic 已定义；未实现 |
 | 进程级全局（所有会话共享的可变状态） | —— | ❌ **不做**：`GlobalGet`/`GlobalSet` 是 `Memory` 的执行级槽位（[data-model.md](./data-model.md) §12），不是跨请求全局；要共享就进 `Store` |
 | 会话 | [session.md](./session.md) §2 | 📝 定义完成，未实现 |
 | 身份（`user`） | [session.md](./session.md) §3 | 📝 只读上下文，字段契约已定义，未实现 |

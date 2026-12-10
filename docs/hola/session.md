@@ -85,7 +85,7 @@ Query        { from: "session.draft_line" into: "lines" }
 ```hola
 Branch {
     when: {{ "admin" in user.roles }}
-    then: [ ConsoleOut { text: {{ "hello " + user.name }} } ]
+    ConsoleOut { text: {{ "hello " + user.name }} }
 }
 ```
 
@@ -124,8 +124,8 @@ Branch {
 | `SetSession { session: { k: v } }` | `Save { to: "session.<name>" value: { … } }` |
 | `SetSession { user: … }` | 语言层**不提供**：设置身份是认证的一部分，只能由宿主在登录流程里做 |
 
-**认证不在语言层**：登录（密码 / OAuth / 短信）是宿主能力，例如
-`InvokeService { name: "auth.login" args: { … } }`（[builtin-objects.md](./builtin-objects.md) §5.2）。
+**认证不在语言层**：登录（密码 / OAuth / 短信）是宿主能力，由宿主提供的命令或
+`Service` 完成；语言只规定两条不变量（下面）。
 语言只规定两件它管得着的事：
 
 1. 登录成功 → 宿主必须重签会话（§2.1），并让后续请求的 `user` 变；

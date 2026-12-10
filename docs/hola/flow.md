@@ -55,7 +55,8 @@ CreateObject {
 `Call { hash }` 时，`when` 必须被剥掉，否则每个 handler 都得自己判一次、
 且行为不一致。
 
-`when` 可以出现在 `Program` / `Action` 的子对象、`steps` 列表、`click` 列表里。
+`when` 可以出现在任何**命令**上：`Program` / `Action` / `Service` / `Routine` 的子对象、
+`Branch` / `Each` 的主体、`otherwise` / `alt` / `click` 这些命令列表里。
 （分支决定"走不走"；"失败了怎么办"是另一件事，见 [failure.md](./failure.md)。）
 **不能**出现在 `Transaction.steps` 里：那里的 body 是**数据**，在调用前就求值完了
 （[data-objects.md](./data-objects.md) §4.2），没有"运行期分支"可言 —— 写进去是
@@ -68,12 +69,12 @@ CreateObject {
 ```hola
 Branch {
     when: {{ locals.ready }}
-    then: [
-        CreateObject { name: "object.todo" value: { title: {{ locals.title }} } }
-        UpdateObject { name: "object.draft" object_id: {{ locals.draft_id }}
-                       value: { saved: true } }
-        ConsoleOut   { text: "saved" }
-    ]
+
+    CreateObject { name: "object.todo" value: { title: {{ locals.title }} } }
+    UpdateObject { name: "object.draft" object_id: {{ locals.draft_id }}
+                   value: { saved: true } }
+    ConsoleOut   { text: "saved" }
+
     otherwise: [
         ConsoleOut { text: "not ready" }
     ]
@@ -83,15 +84,17 @@ Branch {
 | 属性 | 必填 | 说明 |
 |---|---|---|
 | `when` | ✅ | 条件表达式，**只求值一次** |
-| `then` | ✅ | 条件为真时按顺序执行的命令列表 |
+| 子对象 | ✅ | 条件为真时按文档顺序执行的**命令**（就是它的主体，不需要 `then:`；三段式顺序见 [language-spec.md](./language-spec.md) §4.1） |
 | `otherwise` | | 条件为假时执行的命令列表；省略等于什么都不做 |
 
-- `then` / `otherwise` 是**命令列表**，不是子对象：这样"命令不能包命令"
-  （[builtin-objects.md](./builtin-objects.md) §6.2）不被破坏。`Branch` 是容器，不是命令；
+- **主体是子对象**：对象的 child 默认有意义，命令容器的 child 就是命令。只有"第二条序列"
+  （`otherwise`）才当属性——一个对象只能有一个 children 区；
+- `Branch` 是容器，不是命令：它的 child 是命令，而命令**不接受** child
+  （[builtin-objects.md](./builtin-objects.md) §6.2）；
 - `Branch` 自身**不产生值**，不接受 `into:`（要值就在叶子命令上 `into:`）；
 - 某一侧执行失败 → 后面不再执行，`Branch` 失败，调用者的剩余命令也不执行
   （与普通命令序列一致；要就地处理失败，见 [failure.md](./failure.md) 的 `on_error`）；
-- `Branch` 可以出现在任何命令位置，包括另一个 `Branch` 的列表里。
+- `Branch` 可以出现在任何命令位置，包括另一个 `Branch` 的 `otherwise` 里。
 
 `otherwise` **必须存在**，不是语法糖。理由：条件**不保证是纯的** ——
 `{{ fn.now() > locals.deadline }}`、`{{ fn.random(1, 6) == 6 }}` 每次求值都可能
@@ -122,11 +125,11 @@ Match {
 ```hola
 Branch {
     when: {{ locals.state == "draft" }}
-    then: [ … ]
+    …做点什么…
     otherwise: [
         Branch {
             when: {{ locals.state == "done" }}
-            then: [ … ]
+            …做点什么…
         }
     ]
 }
@@ -142,10 +145,10 @@ Branch {
 ```hola
 Each {
     over: {{ locals.drafts }}
-    steps: [
-        CreateObject { name: "object.todo" value: { title: {{ it.title }} } }
-        ConsoleOut   { text: {{ "saved " + it.title }} }
-    ]
+
+    CreateObject { name: "object.todo" value: { title: {{ it.title }} } }
+    ConsoleOut   { text: {{ "saved " + it.title }} }
+
     alt: [ ConsoleOut { text: "nothing to save" } ]
 }
 ```
@@ -153,14 +156,14 @@ Each {
 | 属性 | 必填 | 说明 |
 |---|---|---|
 | `over` | ✅ | 集合；求值一次后取**快照** |
-| `steps` | ✅ | 每个元素按顺序执行的命令列表 |
+| 子对象 | ✅ | 每个元素按文档顺序执行的**命令**（主体就是子对象，不需要 `steps:`） |
 | `alt` | | 空集合（长度 0）时执行的命令列表 |
 | `index` | | 可选：绑定 0 起下标的**变量名**，写进当前对象的 `locals`（见 §3.4） |
 | `when` | | 可选；为假时整个循环跳过（`alt` 也不跑） |
 
 - 顺序：元素顺序 = 集合顺序，逐项执行完再下一项，不并行；
 - `over` 不是集合（数字、字符串、`null`）→ **错误**，不静默跳过；
-- 迭代期间集合被改（`steps` 里 `CreateObject` 到同一张表）→ **看不到**，因为
+- 迭代期间集合被改（子对象里 `CreateObject` 到同一张表）→ **看不到**，因为
   `over` 取的是快照。要"边遍历边追加"，先把目标写进另一个表；
 - `Each` 不产生值，不接受 `into:`。
 
@@ -172,7 +175,7 @@ Each {
 | | `Each` | `Foreach` |
 |---|---|---|
 | 位置 | 命令位置 | 值 / 渲染位置 |
-| 体 | `steps`（命令列表） | 子对象（元素模板） |
+| 体 | 子对象（命令） | 子对象（元素模板） |
 | 用途 | 副作用（写数据、打印） | 产出界面 |
 | 空集合 | `alt` | `alt` |
 | 失败 | 一条失败则整个失败 | 单个元素失败 → 该元素显示错误占位，不影响其他（[expressions.md](./expressions.md) §7） |
@@ -185,7 +188,7 @@ Each {
 
 | 问题 | 规定 |
 |---|---|
-| 在哪存在 | `Each.steps`、`Each.alt`、`Foreach` 的元素模板里；其余位置写 `it` 仍是 `unknown variable` |
+| 在哪存在 | `Each` 的子对象与 `alt`、`Foreach` 的元素模板、`Query.filter`（[query.md](./query.md) §3）里；其余位置写 `it` 仍是 `unknown variable` |
 | 内层遮蔽 | 允许嵌套；内层 `it` 覆盖外层，外层用不回来（需要两者时，先 `into:` 存进 `locals`） |
 | 类型 | 就是这个元素本身，没有包装 |
 
@@ -200,7 +203,7 @@ Each {
 Each {
     over: {{ locals.drafts }}
     index: "i"
-    steps: [ ConsoleOut { text: {{ str(locals.i + 1) + ". " + it.title }} } ]
+    ConsoleOut { text: {{ str(locals.i + 1) + ". " + it.title }} }
 }
 ```
 
@@ -217,9 +220,9 @@ Each {
 |---|---|
 | `while` | 没有可变绑定，循环条件无法向终止推进。要"跑到某个条件为止"，用 `Each` + `when` |
 | `break` | 需要"跳出"这个控制流概念，而语言里没有控制流节点 |
-| `continue` | 同上；用 `steps` 里每条命令的 `when` 表达"这一项跳过后续步骤" |
+| `continue` | 同上；用子对象里每条命令的 `when` 表达"这一项跳过后续步骤" |
 
-要提前结束，两条正路：把条件写进 `Each.when`（整体跳过），或把 `steps` 里不该跑的
+要提前结束，两条正路：把条件写进 `Each.when`（整体跳过），或把子对象里不该跑的
 命令加上 `when`。
 
 ## 4. 函数
@@ -364,10 +367,9 @@ Program {
 
     Routine {
         name: "save_draft"
-        steps: [
-            Update { to: "memory.form" value: { title: {{ locals.title }} } into: "form" }
-            ConsoleOut { text: "saved" }
-        ]
+
+        Update { to: "memory.form" value: { title: {{ locals.title }} } into: "form" }
+        ConsoleOut { text: "saved" }
     }
 
     InvokeRoutine { name: "save_draft" }
@@ -378,16 +380,16 @@ Program {
 | 方面 | 规定 |
 |---|---|
 | 声明位置 | **在对象内部**：是拥有 `locals` 的那个对象的子对象（`Program` / `Action` / `Page` / `Modal` / `Component`） |
-| 不能声明在 | 顶层；`steps` / `then` / `otherwise` 列表里；`Branch` / `Each` 内部（它们没有自己的 `locals`） |
+| 不能声明在 | 顶层；`otherwise` / `alt` 列表里；`Transaction.steps` 里；`Branch` / `Each` 内部（它们没有自己的 `locals`） |
 | 名字 | `name`，字符串（与 `Action.name` 同形），在**声明它的那个对象内部**唯一 |
-| 可见范围 | 声明处之后、该对象内部的任何命令位置（包括 `Branch.then`、`Each.steps` 里的 `InvokeRoutine`） |
+| 可见范围 | 声明处之后、该对象内部的任何命令位置（包括 `Branch` / `Each` 的主体里的 `InvokeRoutine`） |
 | 看不到 | 别的 `Program` / `Action` 里的 `Routine`；反过来，`Program` 里的 `Routine` 在它包含的 `Action` 里也不可见 |
 | 参数 | 无 |
 | 返回值 | 无；`into:` 直接写调用者的 `locals` |
 | 自己的 `locals` | 没有；声明 `locals` 是编译期错误 |
 | 递归 | 不允许：调用链成环（含间接）是编译期错误 |
 | 声明会执行吗 | 不会。声明不产生指令，**位置不影响执行顺序**（约定写在开头只是便于阅读） |
-| `it` / `index` | 展开点能看见：在 `Each.steps` 里展开的 routine，其体内的 `it` 就是那个元素 |
+| `it` / `index` | 展开点能看见：在 `Each` 的主体里展开的 routine，其体内的 `it` 就是那个元素 |
 
 为什么必须放对象内部，而不是像 `Action` / `Function` 那样顶层声明：
 
@@ -427,13 +429,12 @@ Program {
 
     Each {
         over: {{ locals.orders }}
-        steps: [
-            Update {
-                to: "memory.total"
-                value: { amount: {{ locals.total.amount + it.amount }} }
-                into: "total"
-            }
-        ]
+
+        Update {
+            to: "memory.total"
+            value: { amount: {{ locals.total.amount + it.amount }} }
+            into: "total"
+        }
     }
 }
 ```
@@ -453,7 +454,7 @@ Program {
 | `return` | 返回值由命令的 `into:` / `Function.result` 表达 |
 | `try` / `catch` | 失败默认中止；就地处理用 `on_error`，故意失败用 `Assert`，都不是块（[failure.md](./failure.md)） |
 | 赋值 `x = …` | [design.md](./design.md) §2 |
-| `Cmd { … Cmd { … } }` 嵌套 | 顺序用列表或兄弟；容器只出现在命令位置且体是列表 |
+| `Cmd { … Cmd { … } }` 嵌套 | 命令不接受子对象；顺序用兄弟或容器（容器的子对象才是命令） |
 | 匿名函数 / 闭包 | §4.5 |
 | 宏 / 元编程 | 对象树已经能被生成、diff、校验（README 的三条卖点之一），不需要第二层 |
 
@@ -472,11 +473,11 @@ Program {
 | `Foreach` | 渲染层展开，不进字节码 | ❌ 待接（无渲染器） |
 | `Function` | `UnitFn::Offset { args, captures: None }` + 体尾 `Return { addr }` | ❌ 指令契约已有 |
 | `InvokeFunction` | `Call` + 一条 `Await` + `IndexSet` 写 `into:`（与普通命令同形） | ❌ 待接 |
-| `InvokeRoutine` | **无**：编译期把 `steps` 展开到调用点（与 `Branch`/`Each` 的列表同样是内联） | ❌ 待接 |
+| `InvokeRoutine` | **无**：编译期把命令体展开到调用点（与 `Branch` / `Each` 的主体一样是内联） | ❌ 待接 |
 | `Match` | 值位置：`JumpIf` 链 + 结果槽 | ❌ 待接 |
 
 字段处理顺序：**`when` 先于一切**（包括 `into:` 的写入）；`Branch` / `Each` 的
-`when` 是外层，内部的 `steps` 再逐条判各自的 `when`。
+`when` 是外层，内部的子对象再逐条判各自的 `when`。
 
 ## 8. 未定
 
@@ -496,7 +497,7 @@ Program {
   再声明 `Routine`）。放开会让"这个 `InvokeRoutine` 解析到哪个声明"需要作用域链，
   收益不明，暂不做；
 - **`Routine` 与 `include` 的区别要不要写**：`Routine` 是"在原地展开"而不是"调用一次"，
-  所以 `steps` 里的 `into:` 落在调用者身上、`it` 也是调用者的。如果将来有人把两者混用，
+  所以命令体里的 `into:` 落在调用者身上、`it` 也是调用者的。如果将来有人把两者混用，
   这条要在文档里反复强调。
 
 ## 9. 相关文档

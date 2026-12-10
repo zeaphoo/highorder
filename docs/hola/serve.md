@@ -17,10 +17,12 @@
 ```
 /_ho/api/call         客户端协议入口（{ v, operation, payload } 信封）
 /_ho/api/health       健康检查
+/_ho/api/ws           WebSocket（call + topic 推送，[service.md](./service.md) §5）
 /_ho/assets/*         客户端构建产物（带内容哈希）
-/_ho/ws               将来：订阅/推送
 
-/                     应用入口 HTML
+/                     站点入口（Serve.website 的 at）
+/static/*             静态目录（Serve.static 的 at）
+/api/**               Service 的 path —— 应用拥有（[service.md](./service.md) §3）
 /inbox                应用页面路由（Page.route）
 /anything/missed      SPA fallback：返回入口 HTML
 ```
@@ -37,7 +39,8 @@
 |---|---|
 | `Page.route` 以 `/_ho/` 开头 → **编译期错误** | 路由表必须静态可查。允许运行时抢占，会出现"同一份 `.hola` 换个部署就变了" |
 | `Page.route` 以 `/.well-known/` 开头 → 编译期错误 | 同上，那是标准保留的 |
-| 静态资源里出现 `/_ho/...` → 构建期错误 | 防止构建产物把自己的文件塞进保留区（现在 `--assets` 目录是应用的，必须让开） |
+| `Serve.static.at` / `Serve.website.at` 以 `/_ho/` 开头 → 编译期错误 | 保留区不许被应用占用（[service.md](./service.md) §2） |
+| 构建产物（`--assets`）里出现 `/_ho/...` → 构建期错误 | 构建产物自己的文件也不许塞进保留区 |
 | 未匹配的 `/_ho/*` → **JSON 404**，不落到 SPA | 页面 fallback 不能吞掉端点拼错；现在的 `api_not_found` 就是这个行为，保留 |
 | 只认小写 `/_ho/` | `/​_HO/` 不匹配、`/_ho`（不带斜杠）也是 404，**不做重定向**（避免一个路径两种行为） |
 | 前缀相对于**应用 base** | 挂在 `/shop/` 下时是 `/shop/_ho/...`；应用/语言层不感知 base，由客户端 `endpoint` 决定（`<highorder-app endpoint="/shop">`） |
@@ -46,8 +49,13 @@
 
 | 端点 | 方法 | 说明 |
 |---|---|---|
-| `/_ho/api/call` | POST | 唯一的执行入口：`{ v: 1, operation, payload }` → `{ v: 1, ok, data }` 或 `{ v: 1, ok: false, error: { code, message } }`（`packages/webclient-core/src/protocol.js`） |
+| `/_ho/api/call` | POST | **信封入口**：`{ v: 1, operation, payload }` → `{ v: 1, ok, data }` 或 `{ v: 1, ok: false, error: { code, message } }`（`packages/webclient-core/src/protocol.js`）。UI 的 `page` / `event` 走这里 |
+| `/_ho/api/ws` | GET | WebSocket 升级；连接上是"call + reply"与"topic 推送"（[service.md](./service.md) §5） |
 | `/_ho/api/health` | GET | `{ status: "ok" }`；负载均衡与探活用 |
+
+**应用的 `Service` 有自己的路由**：`method` + `path` 直接对外（REST 风格），同时也能通过
+`/_ho/api/call` 或 WS 用同一个 `path` 当 `operation` 调。一份实现，三种入口
+（[service.md](./service.md) §3.1）。
 
 **路径不带版本号**：版本在信封的 `v` 字段里（`PROTOCOL_VERSION = 1`）。路径再放一个
 `/v1` 就是同一件事写两遍，而且会出现"路径说 v1、信封说 v2"这种自相矛盾的状态。
@@ -66,6 +74,9 @@
 
 今天服务端只做三件事：健康检查、执行一个 `Program`、把客户端产物当静态文件发出去。
 `Page` 的服务端执行（`spec-status.md` §5 第 2 条）**还没有定义**，所以：
+
+**`Serve` 与 `Service` 都还没有实现**：静态目录与站点入口现在由 `--assets` 与默认行为提供，
+应用端点只有 `POST /run`（[spec-status.md](./spec-status.md) §3）。
 
 | 请求 | 今天 | 将来（Page 可执行之后） |
 |---|---|---|

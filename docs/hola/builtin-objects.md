@@ -23,7 +23,7 @@
 |---|---|
 | `interfaces` | `Page`、`Modal`、`Component` |
 | `actions` | `Action` |
-| `objects` | `Schema`、`Attribute`、`Resource`、`Config` |
+| `objects` | `Schema`、`Shape`、`Memory`、`Session`、`Store`、`Serve`、`Service`、`Attribute`、`Resource`、`Config` |
 
 未在映射表中的对象默认归入 `objects`。
 
@@ -226,7 +226,7 @@ Program {
 
     Routine {
         name: "save_draft"
-        steps: [ Update { to: "memory.form" value: { title: {{ locals.title }} } into: "form" } ]
+        Update { to: "memory.form" value: { title: {{ locals.title }} } into: "form" }
     }
 
     InvokeRoutine { name: "save_draft" }
@@ -236,7 +236,7 @@ Program {
 | 属性 | 说明 |
 |---|---|
 | `name` | 块名，在**所在对象内部**唯一 |
-| `steps` | 命令列表；`into:` 写所在对象的 `locals`，`it` 取展开点的值 |
+| 子对象 | 命令，按文档顺序展开执行；`into:` 写所在对象的 `locals`，`it` 取展开点的值 |
 
 `Routine` 是**声明**，不是命令：位置不影响执行顺序。它与 `Action` / `Function` 的
 分工见 [flow.md](./flow.md) §4.3、§4.6。
@@ -416,15 +416,17 @@ Config {
 | `DeleteObject` | `name`、`object_id`、`confirm`、`if_version` | 删除一行 |
 | `Query` | `from`、`filter`、`order_by`、`limit`、`offset`、`total_into`、`into` | 读表；`filter` 是 `{{ }}` 表达式（[query.md](./query.md)） |
 | `Aggregate` | `from`、`filter`、`group_by`、`count`、`sum`、`min`、`max`、`avg`、`into` | 分组与聚合（[query.md](./query.md) §7） |
-| `Transaction` | `steps`、`idempotency_key`、`into` | 原子：全成功或全不生效 |
+| `Transaction` | `steps`、`idempotency_key`、`into` | 原子：全成功或全不生效。**`steps` 是数据**，不是命令体（[data-objects.md](./data-objects.md) §4.2） |
 
 ### 5.2 调用命令
 
 | 对象 | 常用属性 | 说明 |
 |---|---|---|
 | `InvokeAction` | `name`、`args` | 调用 `Action` |
-| `InvokeService` | `name`、`args` | 调用平台服务 |
 | `ExecuteAction` | `action`、`args` | 兼容写法 |
+
+内部复用只有 `InvokeAction`（调 `Action`）。`Service` 是**对外端点**，不是函数库，没有
+`InvokeService`（[service.md](./service.md) §8）。
 
 ### 5.3 校验与条件
 
@@ -494,8 +496,8 @@ Validate {
 
 | 对象 | 常用属性 | 说明 |
 |---|---|---|
-| `Branch` | `when`、`then`、`otherwise` | 条件执行一段命令 |
-| `Each` | `over`、`steps`、`alt`、`when`、`index` | 逐项执行；绑定 `it` |
+| `Branch` | `when`、`otherwise`；子对象是主体 | 条件执行一段命令 |
+| `Each` | `over`、`alt`、`when`、`index`；子对象是命令体 | 逐项执行；绑定 `it` |
 | `InvokeFunction` | `name`、`args`、`into`、`when` | 调用纯函数并落地结果（§3.6） |
 | `InvokeRoutine` | `name`、`when` | 展开所在对象里的 `Routine`（§3.7） |
 
