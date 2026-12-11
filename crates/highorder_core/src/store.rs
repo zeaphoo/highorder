@@ -31,8 +31,9 @@ impl std::error::Error for StoreError {}
 /// snapshot file. The sidecar file is left in place after the process exits;
 /// only its advisory lock matters.
 ///
-/// On Unix this is `flock(LOCK_EX | LOCK_NB)`. On other platforms the sidecar is
-/// created but not enforced; the supported deployment is a single Unix host.
+/// Unix uses `flock(LOCK_EX | LOCK_NB)`; Windows uses `LockFileEx` with
+/// `LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY`. Both are released by
+/// closing the handle, including when the process exits.
 #[derive(Debug)]
 pub struct StoreLock {
     path: PathBuf,
@@ -68,20 +69,39 @@ impl StoreLock {
                 let busy = error
                     .raw_os_error()
                     .is_some_and(|code| code == libc::EWOULDBLOCK || code == libc::EAGAIN);
-                let message = if busy {
-                    format!(
-                        "{}: another highorder process is already using this store (lock file {})",
-                        store.display(),
-                        path.display()
-                    )
-                } else {
-                    format!(
-                        "{}: cannot lock store ({}): {error}",
-                        store.display(),
-                        path.display()
-                    )
-                };
-                return Err(StoreError(message));
+                return Err(lock_error(store, &path, &error, busy));
+            }
+        }
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawHandle;
+            use windows_sys::Win32::Foundation::{ERROR_LOCK_VIOLATION, HANDLE};
+            use windows_sys::Win32::Storage::FileSystem::{
+                LockFileEx, LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY,
+            };
+            use windows_sys::Win32::System::IO::OVERLAPPED;
+
+            let mut overlapped: OVERLAPPED = unsafe { std::mem::zeroed() };
+            let handle = file.as_raw_handle() as HANDLE;
+
+            // SAFETY: `handle` is a valid open file handle and `overlapped` is
+            // a zeroed structure for the duration of the call. Windows keeps
+            // the lock on the handle until it is closed.
+            let result = unsafe {
+                LockFileEx(
+                    handle,
+                    LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
+                    0,
+                    1,
+                    0,
+                    &mut overlapped,
+                )
+            };
+            if result == 0 {
+                let error = std::io::Error::last_os_error();
+                let busy = error.raw_os_error() == Some(ERROR_LOCK_VIOLATION as i32);
+                return Err(lock_error(store, &path, &error, busy));
             }
         }
 
@@ -93,6 +113,24 @@ impl StoreLock {
     pub fn path(&self) -> &Path {
         &self.path
     }
+}
+
+fn lock_error(store: &Path, path: &Path, error: &std::io::Error, busy: bool) -> StoreError {
+    let message = if busy {
+        format!(
+            "{}: another highorder process is already using this store (lock file {})",
+            store.display(),
+            path.display()
+        )
+    } else {
+        format!(
+            "{}: cannot lock store ({}): {error}",
+            store.display(),
+            path.display()
+        )
+    };
+
+    StoreError(message)
 }
 
 fn lock_path(store: &Path) -> PathBuf {
@@ -258,7 +296,6 @@ mod tests {
         let _ = std::fs::remove_file(path);
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_store_is_exclusive_to_one_process_and_released_on_drop() {
         let path = std::env::temp_dir().join(format!(
@@ -282,7 +319,6 @@ mod tests {
         let _ = std::fs::remove_file(path);
     }
 
-    #[cfg(unix)]
     #[test]
     fn different_stores_do_not_block_each_other() {
         let directory = std::env::temp_dir();

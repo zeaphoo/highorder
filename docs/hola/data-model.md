@@ -602,8 +602,8 @@ JSON 数字装不下任意精度，写成 `12.50` 会被某个解析器变成 `1
 
 实现分两层：
 
-- **文件锁**：`highorder` 启动时对 `data.json` 旁的 `data.json.lock` 做
-  `flock(LOCK_EX | LOCK_NB)`。第二个使用同一 `--store` 的进程直接启动失败，不会出现
+- **文件锁**：`highorder` 启动时对 `data.json` 旁的 `data.json.lock` 做 OS 级排它锁
+  （Unix `flock`，Windows `LockFileEx`）。第二个使用同一 `--store` 的进程直接启动失败，不会出现
   两个进程同时服务一个 app。锁文件本身保留，锁随进程退出释放；保存快照是 temp + rename，
   所以锁放在 sidecar 而不是快照 inode 上。
 - **进程内锁**：`AppState::lock_store` 覆盖“读快照 → 执行 → 写回”，同一进程的并发请求

@@ -824,7 +824,6 @@ Program {
         let _ = fs::remove_file(snapshot);
     }
 
-    #[cfg(unix)]
     #[tokio::test]
     async fn a_console_run_is_refused_when_the_store_is_locked() {
         let path = temp_file("locked-store", r#"Program { }"#);

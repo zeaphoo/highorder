@@ -288,7 +288,6 @@ Service { method: "GET" path: "/api/hello" result: "ok" }
         let _ = std::fs::remove_dir_all(directory);
     }
 
-    #[cfg(unix)]
     #[tokio::test]
     async fn a_second_server_cannot_use_the_same_store() {
         let directory = std::env::temp_dir().join(format!(

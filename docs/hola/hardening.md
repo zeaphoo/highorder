@@ -116,7 +116,8 @@ Service、Page GET/event 和每个 WebSocket call 都持有它；WS 在 fan-out 
 测试：`router.rs` 的探针后端同时记录并发重叠，两个并发 +1 都保留且最大重叠为 1；
 `state.rs` 用 64 路并发检查会话 id 唯一、不同会话写入不丢。
 
-**进程边界**：`StoreLock` 在 `--store` 旁创建 `PATH.lock` 并做非阻塞排它 `flock`。
+**进程边界**：`StoreLock` 在 `--store` 旁创建 `PATH.lock` 并做非阻塞排它锁
+（Unix `flock`，Windows `LockFileEx`）。
 服务端在编译和 bind 之前拿锁，控制台在读写快照前拿锁，`migrate` 同样在启动时拿锁；
 第二个进程直接报 “another highorder process is already using this store”，不会两个
 进程同时服务一个 app。锁放在 sidecar 上，因为快照保存是 temp + rename，会替换 inode。
