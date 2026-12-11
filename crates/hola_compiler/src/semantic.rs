@@ -12,7 +12,7 @@
 //! types are open by design, so they are never checked for an unknown name or
 //! property here.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use hola_parser::ast::{AstRoot, Expr, ExprKind, ObjectNode, PropertyValue, PropertyValueKind};
 
@@ -39,20 +39,31 @@ const COMPILER_LOWERED_CALLS: &[&str] = &[
 /// `Function` declarations in the document are added to the allowed set, since
 /// their call target exists only in this compilation.
 pub fn check(root: &AstRoot, registry: &FunctionRegistry) -> Vec<CompileError> {
-    let mut functions = BTreeSet::new();
+    let mut functions = BTreeMap::new();
 
     for object in &root.objects {
         if object.name != "Function" {
             continue;
         }
 
-        if let Some(PropertyValue {
+        let Some(PropertyValue {
             kind: PropertyValueKind::Literal(hola_parser::ast::LiteralKind::String(name)),
             ..
         }) = object.properties.get("name")
-        {
-            functions.insert(name.clone());
-        }
+        else {
+            continue;
+        };
+
+        let parameters = object
+            .properties
+            .get("locals")
+            .and_then(|value| match &value.kind {
+                PropertyValueKind::Object(locals) => Some(locals.properties.len()),
+                _ => None,
+            })
+            .unwrap_or(0);
+
+        functions.insert(name.clone(), parameters);
     }
 
     let mut checker = Checker {
@@ -78,7 +89,7 @@ enum Context {
 
 struct Checker<'a> {
     registry: &'a FunctionRegistry,
-    functions: &'a BTreeSet<String>,
+    functions: &'a BTreeMap<String, usize>,
     errors: Vec<CompileError>,
 }
 
@@ -177,6 +188,50 @@ impl Checker<'_> {
         }
     }
 
+    /// The static-function contract of `map`/`filter`/`reduce`/`any`/`all`.
+    ///
+    /// The compiler lowers these instead of calling a host function, so the
+    /// registry cannot answer for them; check the shape here with the same
+    /// messages the lowering uses.
+    fn higher_order(&mut self, name: &str, args: &[Expr], span: hola_parser::ast::Span, file: u32) {
+        let bare = name.strip_prefix("fn.").unwrap_or(name);
+        let expected = if bare == "reduce" { 3 } else { 2 };
+
+        if args.len() != expected {
+            self.errors.push(
+                CompileError::new(format!(
+                    "`{name}` takes {expected} argument(s), found {}",
+                    args.len()
+                ))
+                .at(span, span)
+                .with_file(file),
+            );
+            return;
+        }
+
+        let function = match &args[1].kind {
+            ExprKind::Literal(hola_parser::ast::LiteralKind::String(name)) => name.as_str(),
+            _ => {
+                self.errors.push(
+                    CompileError::new(format!(
+                        "`{name}` requires a Function name as its second argument"
+                    ))
+                    .at(args[1].span, args[1].span)
+                    .with_file(file),
+                );
+                return;
+            }
+        };
+
+        if !self.functions.contains_key(function) {
+            self.errors.push(
+                CompileError::new(format!("no function named `{function}`"))
+                    .at(args[1].span, args[1].span)
+                    .with_file(file),
+            );
+        }
+    }
+
     fn expression(&mut self, expression: &Expr, file: u32) {
         match &expression.kind {
             ExprKind::Call(callee, args) => {
@@ -184,11 +239,20 @@ impl Checker<'_> {
                     Some(path) => {
                         let name = path.join(".");
 
-                        let allowed = COMPILER_LOWERED_CALLS.contains(&name.as_str())
-                            || self.functions.contains(&name)
-                            || self.registry.allows(&name);
-
-                        if !allowed {
+                        if COMPILER_LOWERED_CALLS.contains(&name.as_str()) {
+                            self.higher_order(&name, args, expression.span, file);
+                        } else if let Some(parameters) = self.functions.get(&name) {
+                            if args.len() > *parameters {
+                                self.errors.push(
+                                    CompileError::new(format!(
+                                        "`{name}` takes {parameters} argument(s), found {}",
+                                        args.len()
+                                    ))
+                                    .at(expression.span, expression.span)
+                                    .with_file(file),
+                                );
+                            }
+                        } else if !self.registry.allows(&name) {
                             match resolve_name(self.registry, &name, expression.span) {
                                 Ok(()) => {}
                                 Err(error) => {
@@ -290,7 +354,16 @@ mod tests {
     #[test]
     fn known_builtins_and_compiler_lowered_calls_are_allowed() {
         assert!(check(r#"Program { a: {{ len("x") }} }"#).is_empty());
-        assert!(check(r#"Program { a: {{ map([1], "f") }} }"#).is_empty());
+
+        let source = r#"
+Function {
+    name: "f"
+    locals: { item: 0 }
+    result: {{ item }}
+}
+Program { a: {{ map([1], "f") }} }
+"#;
+        assert!(check(source).is_empty());
     }
 
     #[test]
@@ -363,11 +436,36 @@ Program {
     }
 
     #[test]
+    fn function_arity_and_higher_order_arguments_are_checked() {
+        let source = r#"
+Function {
+    name: "one"
+    locals: { x: 0 }
+    result: {{ x }}
+}
+Program {
+    a: {{ one(1, 2) }}
+    b: {{ map([1], "nope") }}
+    c: {{ map([1], 2) }}
+}
+"#;
+
+        let errors = check(source);
+
+        assert_eq!(errors.len(), 3, "{errors:?}");
+        assert!(errors[0]
+            .message
+            .contains("`one` takes 1 argument(s), found 2"));
+        assert!(errors[1].message.contains("no function named `nope`"));
+        assert!(errors[2].message.contains("requires a Function name"));
+    }
+
+    #[test]
     fn a_declared_function_is_callable() {
         let source = r#"
 Function {
     name: "double"
-    x: 1
+    locals: { x: 0 }
     result: {{ x * 2 }}
 }
 Program { a: {{ double(2) }} }

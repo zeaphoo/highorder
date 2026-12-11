@@ -298,15 +298,14 @@ diagnostic 表直接复用它的消息与 span。`Function.name` 自动允许，
 native/wasm 有同一输入的消息/span 对照测试。
 
 验收已满足：语法语料共享同一棵树；未知属性/对象有诊断；`.hob` round-trip 与源码
-执行一致；`--watch` 已接入。v1 `.hob` 仍是输入包，`Unit` 序列化与函数元数/
-高阶函数第二参数校验进入 P8 加固。
+执行一致；`--watch` 已接入。v1 `.hob` 仍是输入包，`Unit` 序列化进入 P8 加固。
 
 ### P8 一致性与加固
 
 - `spec-status.md`、`expressions.md §9`、`registry.rs`、语料四方对齐；
 - 覆盖率报告：spec 章节 → 用例数；✅ 无用例 → CI 失败；
 - `vm-testing.md §3.1` 的"无生产者"列表随阶段减少；
-- `.hob` 的 `Unit` 序列化版本；函数元数与高阶函数第二参数校验；
+- `.hob` 的 `Unit` 序列化版本；
 - fuzz（tokenizer/parser/VM）、Miri、bench、CI 分片。
 
 ## 4. 测试资源怎么放
