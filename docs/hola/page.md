@@ -10,7 +10,8 @@
 > `hooks.load.handlers`、`DataTable.data → props.rows`、`events` POST、
 > `meta`/`values` 注入、`effects`（alert/navigate/open_modal/close_modal/refresh）、
 > `Page.valid`、`refresh.interval` 与 `open_modal` 的 Modal 树已接入；其他 hooks、
-> `ComponentUse`、客户端 `Accept: text/html` 协商与 Service/WS 尚未接入。
+> `ComponentUse`、客户端 `Accept: text/html` 协商、通配路由（`:param` / `*rest`）
+> 与基础 Service/WS 已接入。
 
 ## 1. 模型
 

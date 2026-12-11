@@ -318,6 +318,22 @@ fn collect_services(root: &AstRoot) -> Result<(Vec<ObjectNode>, Vec<ServiceDecl>
             .with_file(service.file));
         }
 
+        let auth = service
+            .properties
+            .get("auth")
+            .and_then(|value| match &value.kind {
+                PropertyValueKind::Literal(LiteralKind::String(auth)) => Some(auth.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| "session".to_owned());
+        if !matches!(auth.as_str(), "session" | "required") {
+            return Err(CompileError::new(format!(
+                "Service.auth must be `session` or `required`, found `{auth}`"
+            ))
+            .at(service.name_span_or_whole(), service.span)
+            .with_file(service.file));
+        }
+
         let result = service.properties.get("result");
         let Some(result) = result else {
             return Err(CompileError::new("Service.result is required")
@@ -362,6 +378,7 @@ fn collect_services(root: &AstRoot) -> Result<(Vec<ObjectNode>, Vec<ServiceDecl>
         declarations.push(ServiceDecl {
             method,
             path,
+            auth,
             program: program_name,
         });
     }

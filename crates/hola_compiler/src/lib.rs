@@ -105,6 +105,7 @@ pub struct ServeDecl {
 pub struct ServiceDecl {
     pub method: String,
     pub path: String,
+    pub auth: String,
     pub program: String,
 }
 

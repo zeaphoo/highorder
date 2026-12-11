@@ -69,7 +69,7 @@ pub async fn serve(config: ServerConfig) -> anyhow::Result<()> {
                 }
 
                 if serve.websocket {
-                    tracing::warn!("Serve.websocket is not implemented yet");
+                    state = state.with_websocket(true);
                 }
             }
 
@@ -228,6 +228,7 @@ fn assemble(
         service_apps.push(ServiceApp {
             method: service.method,
             path: service.path,
+            auth: service.auth,
             app: Arc::new(app),
         });
     }

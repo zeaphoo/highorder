@@ -51,7 +51,6 @@ pub fn router(state: AppState) -> Router {
         .route("/health", get(health))
         .route("/_ho/api/health", get(health))
         .route("/_ho/api/call", post(call_envelope))
-        .route("/_ho/api/ws", get(page_ws))
         .route("/run", post(run))
         // An unknown path under the API prefix is a wrong call, not a client
         // route: answer in JSON instead of handing back index.html.
@@ -65,6 +64,9 @@ pub fn router(state: AppState) -> Router {
     }
     for (at, dir) in state.static_dirs() {
         router = router.nest_service(at, ServeDir::new(dir));
+    }
+    if state.websocket() {
+        router = router.route("/_ho/api/ws", get(page_ws));
     }
 
     let mut router = router.with_state(state).layer(TraceLayer::new_for_http());
@@ -191,6 +193,17 @@ async fn run(State(state): State<AppState>, headers: HeaderMap) -> Response {
     }
 }
 
+fn service_authorized(service: &crate::state::ServiceApp, headers: &HeaderMap) -> bool {
+    if service.auth != "required" {
+        return true;
+    }
+
+    headers
+        .get("x-highorder-user")
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| !value.trim().is_empty())
+}
+
 /// The `/_ho/api/call` envelope (`serve.md` §3).
 async fn call_envelope(
     State(state): State<AppState>,
@@ -208,6 +221,13 @@ async fn call_envelope(
             None,
         );
     };
+    if !service_authorized(&service, &headers) {
+        return reply(
+            StatusCode::FORBIDDEN,
+            json!({ "v": 1, "ok": false, "error": { "code": "permission_denied", "message": "authentication required" } }),
+            None,
+        );
+    }
 
     let Some(_permit) = state.try_acquire() else {
         return reply(
@@ -298,6 +318,13 @@ async fn call_service(
     let Some(service) = state.service_for(method.as_str(), uri.path()) else {
         return reply(StatusCode::NOT_FOUND, json!({ "error": "no_route" }), None);
     };
+    if !service_authorized(&service, &headers) {
+        return reply(
+            StatusCode::FORBIDDEN,
+            json!({ "error": "permission_denied" }),
+            None,
+        );
+    }
 
     let Some(_permit) = state.try_acquire() else {
         return reply(
@@ -402,10 +429,11 @@ async fn page_ws(
     ws: WebSocketUpgrade,
 ) -> Response {
     let session_id = session_cookie(&headers).unwrap_or_else(|| state.next_session_id());
-    ws.on_upgrade(move |socket| ws_loop(state, socket, session_id))
+    let headers = headers.clone();
+    ws.on_upgrade(move |socket| ws_loop(state, socket, session_id, headers))
 }
 
-async fn ws_loop(state: AppState, mut socket: WebSocket, session_id: String) {
+async fn ws_loop(state: AppState, mut socket: WebSocket, session_id: String, headers: HeaderMap) {
     let mut session = state.session(&session_id).await;
     let mut store = state.store().await;
 
@@ -429,6 +457,11 @@ async fn ws_loop(state: AppState, mut socket: WebSocket, session_id: String) {
             let _ = socket.send(Message::Text(reply.to_string().into())).await;
             continue;
         };
+        if !service_authorized(&service, &headers) {
+            let reply = json!({ "v": 1, "ok": false, "error": { "code": "permission_denied", "message": "authentication required" } });
+            let _ = socket.send(Message::Text(reply.to_string().into())).await;
+            continue;
+        }
 
         let payload = envelope
             .get("payload")
@@ -1172,6 +1205,50 @@ mod tests {
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
     #[tokio::test]
+    async fn a_required_service_rejects_anonymous_requests() {
+        let source = r#"
+Service {
+    method: "POST"
+    path: "/api/private"
+    auth: "required"
+    result: {{ locals.name }}
+}
+"#;
+        let compiled = compile_source(source).expect("the service should compile");
+        let program = compiled.services[0].program.clone();
+        let console = Shared::new(MemoryConsole::new());
+        let app = Arc::new(
+            App::from_file(compiled, Some(&program), |context: &mut RuntimeContext| {
+                ConsoleHost::new(console).install(context);
+            })
+            .expect("the service app should assemble"),
+        );
+        let state = AppState::empty().with_services(vec![ServiceApp {
+            method: "POST".to_owned(),
+            path: "/api/private".to_owned(),
+            auth: "required".to_owned(),
+            app,
+        }]);
+
+        let request = |user: Option<&str>| {
+            let mut request = Request::builder()
+                .method("POST")
+                .uri("/api/private")
+                .header(header::CONTENT_TYPE, "application/json");
+            if let Some(user) = user {
+                request = request.header("x-highorder-user", user);
+            }
+            request.body(Body::from(r#"{"name":"Ada"}"#)).unwrap()
+        };
+
+        let response = router(state.clone()).oneshot(request(None)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+        let response = router(state).oneshot(request(Some("u_1"))).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
     async fn the_call_envelope_reaches_a_service() {
         let source = r#"
 Service {
@@ -1192,6 +1269,7 @@ Service {
         let state = AppState::empty().with_services(vec![ServiceApp {
             method: "POST".to_owned(),
             path: "/api/echo".to_owned(),
+            auth: "session".to_owned(),
             app,
         }]);
 
@@ -1239,6 +1317,7 @@ Service {
         let state = AppState::empty().with_services(vec![ServiceApp {
             method: "POST".to_owned(),
             path: "/api/echo".to_owned(),
+            auth: "session".to_owned(),
             app,
         }]);
 

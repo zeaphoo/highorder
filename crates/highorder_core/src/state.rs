@@ -37,6 +37,7 @@ pub struct PageEventApp {
 pub struct ServiceApp {
     pub method: String,
     pub path: String,
+    pub auth: String,
     pub app: Arc<App>,
 }
 
@@ -88,16 +89,31 @@ impl PageApp {
 
     /// Whether `path` matches this page's route (`:id` segments are wildcards).
     pub fn matches(&self, path: &str) -> bool {
-        let route = self.route.split('/').filter(|part| !part.is_empty());
-        let path = path.split('/').filter(|part| !part.is_empty());
+        let route = self
+            .route
+            .split('/')
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>();
+        let path = path
+            .split('/')
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>();
 
-        if route.clone().count() != path.clone().count() {
-            return false;
+        let mut path_index = 0;
+        for segment in route {
+            if let Some(_rest) = segment.strip_prefix('*') {
+                return true;
+            }
+            let Some(current) = path.get(path_index) else {
+                return false;
+            };
+            if !segment.starts_with(':') && segment != *current {
+                return false;
+            }
+            path_index += 1;
         }
 
-        route
-            .zip(path)
-            .all(|(route, path)| route.starts_with(':') || route.starts_with('*') || route == path)
+        path_index == path.len()
     }
 }
 
@@ -132,6 +148,8 @@ pub struct AppState {
     services: Arc<Vec<ServiceApp>>,
     /// Extra static directories from `Serve.static`.
     static_dirs: Arc<Vec<(String, PathBuf)>>,
+    /// Whether `/_ho/api/ws` is enabled.
+    websocket: bool,
     /// Per-session, per-page render revisions.
     revisions: Arc<Mutex<BTreeMap<String, u64>>>,
 }
@@ -159,6 +177,7 @@ impl AppState {
             modals: Arc::new(Vec::new()),
             services: Arc::new(Vec::new()),
             static_dirs: Arc::new(Vec::new()),
+            websocket: false,
             revisions: Arc::new(Mutex::new(BTreeMap::new())),
         }
     }
@@ -386,6 +405,19 @@ impl AppState {
     #[inline]
     pub fn static_dirs(&self) -> &[(String, PathBuf)] {
         &self.static_dirs
+    }
+
+    /// Enable or disable `/_ho/api/ws`.
+    #[must_use]
+    pub fn with_websocket(mut self, enabled: bool) -> Self {
+        self.websocket = enabled;
+        self
+    }
+
+    /// Whether `/_ho/api/ws` is mounted.
+    #[inline]
+    pub fn websocket(&self) -> bool {
+        self.websocket
     }
 
     /// Find a Service by its operation path, regardless of method.
