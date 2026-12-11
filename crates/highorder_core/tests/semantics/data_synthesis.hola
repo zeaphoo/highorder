@@ -1,0 +1,33 @@
+// spec: data-model.md §4.1
+// tags: data shape schema default read synthesis
+// output:
+// null:light
+// false:a
+// light
+// true
+Memory {
+    Shape {
+        name: "prefs"
+        Property { name: "theme" data_type: "string" }
+        Property { name: "mode" data_type: "string" default: "light" }
+    }
+    Schema {
+        name: "todo"
+        Property { name: "title" data_type: "string" }
+        Property { name: "done" data_type: "bool" default: false }
+    }
+}
+
+Program {
+    Load { from: "memory.prefs" into: "p" }
+    ConsoleOut { text: {{ str(locals.p.theme) + ":" + locals.p.mode }} }
+
+    CreateObject { name: "memory.todo" value: { title: "a" } into: "a" }
+    ConsoleOut { text: {{ str(locals.a.done) + ":" + locals.a.title }} }
+
+    Update { to: "memory.prefs" value: { theme: "dark" } into: "q" }
+    ConsoleOut { text: {{ str(locals.q.mode) }} }
+
+    Update { to: "memory.prefs" value: { theme: "x" } unset: ["theme"] into: "r" }
+    ConsoleOut { text: {{ str(locals.r.theme == null) }} }
+}

@@ -287,6 +287,28 @@ fn check_field(value: &Value, field: &Field) -> Result<(), VmError> {
     }
 }
 
+/// Fill declared fields which are absent from a stored document.
+///
+/// Reads synthesize `default`, or `null` when there is no default; the write is
+/// not persisted (data-model.md §4.1).
+fn synthesize(value: Value, fields: &[Field]) -> Value {
+    let Some(object) = value.as_object() else {
+        return value;
+    };
+
+    let mut result = object.clone();
+    for field in fields {
+        if !result.contains_key(&field.name) {
+            result.insert(
+                field.name.clone(),
+                field.default.clone().unwrap_or_else(Value::null),
+            );
+        }
+    }
+
+    Value::object(result)
+}
+
 fn validate_create(value: Value, fields: &[Field]) -> Result<Value, VmError> {
     let Some(object) = value.as_object() else {
         return Err(validation("", "type"));
@@ -313,6 +335,8 @@ fn validate_create(value: Value, fields: &[Field]) -> Result<Value, VmError> {
                     result.insert(field.name.clone(), default.clone());
                 } else if field.required {
                     return Err(validation(&field.name, "required"));
+                } else {
+                    result.insert(field.name.clone(), Value::null());
                 }
             }
         }
@@ -381,7 +405,8 @@ fn load(
 ) -> Result<(), VmError> {
     let argument = object_argument(stack, addr)?;
     let slot = slot(&argument)?;
-    let value = global(host, slot);
+    let fields = schema(&argument)?;
+    let value = synthesize(global(host, slot), &fields);
     drop(argument);
 
     stack.store(out, value).map_err(VmError::from)
@@ -413,19 +438,20 @@ fn update(
     out: hola_bytecode::inst::Output,
     host: &dyn HostCtx,
 ) -> Result<(), VmError> {
-    let (slot, value, unset_paths) = {
+    let (slot, value, unset_paths, fields) = {
         let argument = object_argument(stack, addr)?;
         let slot = slot(&argument)?;
         let value = argument.get("value").cloned().unwrap_or_else(Value::null);
         let fields = schema(&argument)?;
         validate_update(&value, &fields)?;
-        (slot, value, paths(&argument)?)
+        (slot, value, paths(&argument)?, fields)
     };
 
     let mut result = patch(&global(host, slot), &value);
     if !unset_paths.is_empty() {
         result = unset(&result, &unset_paths);
     }
+    result = synthesize(result, &fields);
 
     set_global(host, slot, result.clone())?;
     stack.store(out, result).map_err(VmError::from)
@@ -477,7 +503,7 @@ fn update_object(
     out: hola_bytecode::inst::Output,
     host: &dyn HostCtx,
 ) -> Result<(), VmError> {
-    let (slot, value, unset_paths, id, if_version, keys) = {
+    let (slot, value, unset_paths, id, if_version, keys, fields) = {
         let argument = object_argument(stack, addr)?;
         let slot = slot(&argument)?;
         let value = argument.get("value").cloned().unwrap_or_else(Value::null);
@@ -490,7 +516,7 @@ fn update_object(
             .cloned()
             .unwrap_or_else(Value::null);
         let if_version = argument.get("if_version").and_then(Value::as_signed);
-        (slot, value, unset_paths, id, if_version, keys)
+        (slot, value, unset_paths, id, if_version, keys, fields)
     };
 
     let mut rows = global(host, slot)
@@ -531,7 +557,7 @@ fn update_object(
     };
 
     object.insert("_version", Value::integer(current_version + 1));
-    updated = Value::object(object);
+    updated = synthesize(Value::object(object), &fields);
     check_unique(&rows, &updated, &keys, Some(index))?;
 
     rows[index] = updated.clone();

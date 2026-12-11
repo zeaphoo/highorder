@@ -5,11 +5,8 @@
 [data-objects.md](./data-objects.md)）只描述参数；没有这一层，它们无法描述行为。
 
 > 状态：**部分实现**：`Memory`、`Shape`/`Schema` 声明、`Load`/`Save`/`Update`、
-> `_id`/`_version`、写入侧的 `required`/类型/`Enum`/`default`/`unique_keys` 校验已落地；
-> `Store`/`Session`、完整读侧合成、`Migration` 尚未实现。
-> `Shape`、`Schema`、`Memory`、`Store`、`Load`、`Save`、`Update` 以及
-> [data-objects.md](./data-objects.md) 里的写命令**都还没有实现**。
-> 本文先把语义定死，实现逐条跟上。
+> `_id`/`_version`、写入校验（`required`/类型/`Enum`/`default`/`unique_keys`）、
+> 读侧 `default`/`null` 合成已落地；`Store`/`Session`、`Migration` 尚未实现。
 
 ## 1. 一张表看完
 
