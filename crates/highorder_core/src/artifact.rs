@@ -10,6 +10,9 @@
 //! The artifact is JSON on purpose: it is inspectable, diffable, and needs no
 //! extra dependency. It is an **input bundle**, not a cache: editing a source
 //! after building cannot silently change what the artifact runs.
+//!
+//! The field-level format is `docs/hola/artifact.md`; this file and that
+//! document must change together.
 
 use std::path::{Path, PathBuf};
 

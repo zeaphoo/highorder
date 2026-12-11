@@ -286,7 +286,8 @@ native/wasm 同语料。
 `Program` 时到控制台，声明了 `Page`/`Service`/`Modal`/`Serve` 就默认起服务
 （即使同时有 `Program`）；`--program` 显式指定控制台入口并覆盖这个默认，
 `--serve` 强制服务模式；`--program` 是控制台覆盖，`migrate` 仍是子命令。
-`highorder build` 已能校验输入并写 v1 `.hob`（带源码与版本号的输入包），
+`highorder build` 已能校验输入并写 v1 `.hob`（带源码与版本号的输入包，格式见
+[artifact.md](./artifact.md)），
 `.hob` 可直接交给同一个 CLI，round-trip 与源码执行一致；`--watch` 已按内容指纹
 重跑 Program 或重启服务，编译/运行错误不退出监听。
 
