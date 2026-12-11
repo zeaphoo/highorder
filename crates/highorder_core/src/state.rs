@@ -130,6 +130,8 @@ pub struct AppState {
     modals: Arc<Vec<ModalApp>>,
     /// HTTP Service endpoints.
     services: Arc<Vec<ServiceApp>>,
+    /// Extra static directories from `Serve.static`.
+    static_dirs: Arc<Vec<(String, PathBuf)>>,
     /// Per-session, per-page render revisions.
     revisions: Arc<Mutex<BTreeMap<String, u64>>>,
 }
@@ -156,6 +158,7 @@ impl AppState {
             pages: Arc::new(Vec::new()),
             modals: Arc::new(Vec::new()),
             services: Arc::new(Vec::new()),
+            static_dirs: Arc::new(Vec::new()),
             revisions: Arc::new(Mutex::new(BTreeMap::new())),
         }
     }
@@ -370,6 +373,19 @@ impl AppState {
     #[inline]
     pub fn services(&self) -> &[ServiceApp] {
         &self.services
+    }
+
+    /// Attach static directories from `Serve.static`.
+    #[must_use]
+    pub fn with_static_dirs(mut self, dirs: Vec<(String, PathBuf)>) -> Self {
+        self.static_dirs = Arc::new(dirs);
+        self
+    }
+
+    /// The static directories served by this app.
+    #[inline]
+    pub fn static_dirs(&self) -> &[(String, PathBuf)] {
+        &self.static_dirs
     }
 
     /// Find a Service by its operation path, regardless of method.

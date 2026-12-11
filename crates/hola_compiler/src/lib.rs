@@ -82,6 +82,24 @@ pub struct PageEventDecl {
     pub program: String,
 }
 
+/// A `Serve.website` / `Serve.static` directory.
+#[derive(Debug, Clone)]
+pub struct ServeDirectory {
+    pub at: String,
+    pub from: Option<String>,
+    pub path: Option<String>,
+    pub fallback: bool,
+    pub cache: Option<String>,
+}
+
+/// The single top-level `Serve` declaration.
+#[derive(Debug, Clone)]
+pub struct ServeDecl {
+    pub website: Option<ServeDirectory>,
+    pub static_dir: Option<ServeDirectory>,
+    pub websocket: bool,
+}
+
 /// One declared `Service` endpoint, exposed as a synthetic `Program`.
 #[derive(Debug, Clone)]
 pub struct ServiceDecl {
@@ -114,6 +132,7 @@ pub struct CompiledFile {
     pub pages: Vec<PageDecl>,
     pub modals: Vec<ModalDecl>,
     pub services: Vec<ServiceDecl>,
+    pub serve: Option<ServeDecl>,
     pub migrations: Vec<MigrationDecl>,
     pub warnings: Vec<String>,
 }
@@ -450,6 +469,7 @@ mod tests {
             pages: Vec::new(),
             modals: Vec::new(),
             services: Vec::new(),
+            serve: None,
             migrations: Vec::new(),
             warnings: Vec::new(),
         }

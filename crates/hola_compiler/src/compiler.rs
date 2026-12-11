@@ -20,7 +20,7 @@ use hola_parser::ast::{
 
 use crate::{
     CompileError, CompiledFile, CompiledProgram, DataContainer, DataDecl, FunctionRegistry,
-    MigrationDecl, ModalDecl, PageDecl, PageEventDecl, ServiceDecl,
+    MigrationDecl, ModalDecl, PageDecl, PageEventDecl, ServeDecl, ServeDirectory, ServiceDecl,
 };
 
 /// The parser's span type: byte offsets, as the AST records them.
@@ -140,6 +140,117 @@ pub fn compile_with(
     registry: &FunctionRegistry,
 ) -> Result<CompiledFile, CompileError> {
     compile_with_source(root, registry, "<ast>", Vec::new())
+}
+
+/// Collect the single `Serve` declaration (`service.md` §2).
+fn collect_serve(root: &AstRoot) -> Result<Option<ServeDecl>, CompileError> {
+    let mut serves = root.objects.iter().filter(|object| object.name == "Serve");
+    let Some(serve) = serves.next() else {
+        return Ok(None);
+    };
+    if serves.next().is_some() {
+        return Err(
+            CompileError::new("an application may declare at most one Serve")
+                .at(serve.name_span_or_whole(), serve.span)
+                .with_file(serve.file),
+        );
+    }
+
+    fn directory(value: &PropertyValue, file: u32) -> Result<ServeDirectory, CompileError> {
+        let PropertyValueKind::Object(object) = &value.kind else {
+            return Err(CompileError::new("Serve directory must be an object")
+                .at(value.span, value.span)
+                .with_file(file));
+        };
+        let at = object
+            .properties
+            .get("at")
+            .and_then(|value| match &value.kind {
+                PropertyValueKind::Literal(LiteralKind::String(at)) => Some(at.clone()),
+                _ => None,
+            })
+            .ok_or_else(|| {
+                CompileError::new("Serve directory needs a string `at`")
+                    .at(object.name_span_or_whole(), object.span)
+                    .with_file(file)
+            })?;
+        let from = object
+            .properties
+            .get("from")
+            .and_then(|value| match &value.kind {
+                PropertyValueKind::Literal(LiteralKind::String(from)) => Some(from.clone()),
+                _ => None,
+            });
+        let path = object
+            .properties
+            .get("path")
+            .and_then(|value| match &value.kind {
+                PropertyValueKind::Literal(LiteralKind::String(path)) => Some(path.clone()),
+                _ => None,
+            });
+        if from.is_some() == path.is_some() {
+            return Err(
+                CompileError::new("Serve directory needs exactly one of `from` or `path`")
+                    .at(object.name_span_or_whole(), object.span)
+                    .with_file(file),
+            );
+        }
+        if at.starts_with("/_ho/") || at.starts_with("/.well-known/") {
+            return Err(CompileError::new(format!(
+                "Serve directory `at` uses a reserved prefix: `{at}`"
+            ))
+            .at(object.name_span_or_whole(), object.span)
+            .with_file(file));
+        }
+        let fallback = object
+            .properties
+            .get("fallback")
+            .and_then(|value| match &value.kind {
+                PropertyValueKind::Literal(LiteralKind::Bool(fallback)) => Some(*fallback),
+                _ => None,
+            })
+            .unwrap_or(true);
+        let cache = object
+            .properties
+            .get("cache")
+            .and_then(|value| match &value.kind {
+                PropertyValueKind::Literal(LiteralKind::String(cache)) => Some(cache.clone()),
+                _ => None,
+            });
+
+        Ok(ServeDirectory {
+            at,
+            from,
+            path,
+            fallback,
+            cache,
+        })
+    }
+
+    let website = serve
+        .properties
+        .get("website")
+        .map(|value| directory(value, serve.file))
+        .transpose()?;
+    let static_dir = serve
+        .properties
+        .get("static")
+        .map(|value| directory(value, serve.file))
+        .transpose()?;
+    let websocket = serve
+        .properties
+        .get("websocket")
+        .and_then(|value| match &value.kind {
+            PropertyValueKind::Literal(LiteralKind::Bool(value)) => Some(*value),
+            _ => None,
+        })
+        .unwrap_or(false);
+
+    Ok(Some(ServeDecl {
+        website,
+        static_dir,
+        websocket,
+    }))
 }
 
 /// Collect `Service` declarations into synthetic endpoint Programs.
@@ -930,6 +1041,7 @@ pub fn compile_with_sources(
     let (page_programs, pages) = collect_pages(root)?;
     let (modal_programs, modals) = collect_modals(root)?;
     let (service_programs, services) = collect_services(root)?;
+    let serve = collect_serve(root)?;
 
     if user_programs.is_empty()
         && migration_programs.is_empty()
@@ -1025,6 +1137,7 @@ pub fn compile_with_sources(
         pages,
         modals,
         services,
+        serve,
         migrations,
         warnings,
     })

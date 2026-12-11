@@ -59,6 +59,9 @@ pub fn router(state: AppState) -> Router {
     for service in state.services() {
         router = router.route(&axum_path(&service.path), any(call_service));
     }
+    for (at, dir) in state.static_dirs() {
+        router = router.nest_service(at, ServeDir::new(dir));
+    }
 
     let mut router = router.with_state(state).layer(TraceLayer::new_for_http());
 

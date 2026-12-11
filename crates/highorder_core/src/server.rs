@@ -21,17 +21,59 @@ pub async fn serve(config: ServerConfig) -> anyhow::Result<()> {
 
     let mut state = match config.program() {
         Some(path) => {
-            let (app, pages, modals, services) = assemble(path)?;
+            let (app, pages, modals, services, serve) = assemble(path)?;
             if app.is_some() {
                 tracing::info!(program = %path.display(), "serving a Hola program on /run");
             }
             if !pages.is_empty() {
                 tracing::info!(program = %path.display(), pages = pages.len(), "serving Pages");
             }
-            AppState::new(app)
+            let mut state = AppState::new(app)
                 .with_pages(pages)
                 .with_modals(modals)
-                .with_services(services)
+                .with_services(services);
+
+            if let Some(serve) = serve {
+                let base = if path.is_dir() {
+                    path.to_path_buf()
+                } else {
+                    path.parent()
+                        .unwrap_or(std::path::Path::new("."))
+                        .to_path_buf()
+                };
+
+                if let Some(website) = serve.website {
+                    let dir = website
+                        .from
+                        .as_ref()
+                        .map(|from| base.join(from))
+                        .or_else(|| website.path.as_ref().map(std::path::PathBuf::from))
+                        .expect("the compiler checked from/path");
+                    if !dir.join("index.html").is_file() {
+                        anyhow::bail!(
+                            "{} does not contain index.html (Serve.website)",
+                            dir.display()
+                        );
+                    }
+                    state = state.with_assets(dir);
+                }
+
+                if let Some(static_dir) = serve.static_dir {
+                    let dir = static_dir
+                        .from
+                        .as_ref()
+                        .map(|from| base.join(from))
+                        .or_else(|| static_dir.path.as_ref().map(std::path::PathBuf::from))
+                        .expect("the compiler checked from/path");
+                    state = state.with_static_dirs(vec![(static_dir.at, dir)]);
+                }
+
+                if serve.websocket {
+                    tracing::warn!("Serve.websocket is not implemented yet");
+                }
+            }
+
+            state
         }
         None => {
             tracing::info!("no program configured; only /health answers (use --program <file>)");
@@ -74,6 +116,7 @@ fn assemble(
     Vec<PageApp>,
     Vec<ModalApp>,
     Vec<ServiceApp>,
+    Option<hola_compiler::ServeDecl>,
 )> {
     let inputs = crate::source::load_input(path).map_err(|error| anyhow::anyhow!(error))?;
     let registry = crate::functions::standard();
@@ -87,6 +130,7 @@ fn assemble(
     let pages = compiled.pages.clone();
     let modals = compiled.modals.clone();
     let services = compiled.services.clone();
+    let serve = compiled.serve.clone();
     let has_program = compiled.programs.iter().any(|program| {
         !program
             .name
@@ -188,7 +232,7 @@ fn assemble(
         });
     }
 
-    Ok((app, page_apps, modal_apps, service_apps))
+    Ok((app, page_apps, modal_apps, service_apps, serve))
 }
 
 /// Resolves once the process should shut down (Ctrl-C).

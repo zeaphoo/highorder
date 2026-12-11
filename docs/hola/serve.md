@@ -73,11 +73,8 @@
 
 ## 3.1 现状与缺口
 
-今天服务端只做三件事：健康检查、执行一个 `Program`、把客户端产物当静态文件发出去。
-`Page` 的服务端执行现在有定义（[page.md](./page.md)），只是还没有实现，所以：
-
-**`Serve` 与 `Service` 都还没有实现**：静态目录与站点入口现在由 `--assets` 与默认行为提供，
-应用端点只有 `POST /run`（[spec-status.md](./spec-status.md) §3）。
+服务端现在支持：`Page` GET/POST、`Service` HTTP 与 `/_ho/api/call`、`Serve.website/static`、
+`/_ho/api/health`。WebSocket、`auth`、`fallback:false` 与缓存策略仍未接入。
 
 | 请求 | 今天 | 将来（Page 可执行之后） |
 |---|---|---|

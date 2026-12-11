@@ -326,3 +326,28 @@ Page {
         Some("PlainText".to_owned())
     );
 }
+#[test]
+fn serve_declaration_compiles_website_and_static() {
+    let source = r#"
+Serve {
+    website: { from: "public" at: "/" fallback: true }
+    static: { path: "/srv/media" at: "/media" cache: "immutable" }
+    websocket: true
+}
+
+Program { }
+"#;
+    let compiled = compile_source_with(source, &highorder_core::functions::standard())
+        .expect("the serve should compile");
+    let serve = compiled.serve.expect("a Serve declaration");
+    assert_eq!(serve.website.as_ref().map(|dir| dir.at.as_str()), Some("/"));
+    assert_eq!(
+        serve.website.as_ref().and_then(|dir| dir.from.as_deref()),
+        Some("public")
+    );
+    assert_eq!(
+        serve.static_dir.as_ref().map(|dir| dir.at.as_str()),
+        Some("/media")
+    );
+    assert!(serve.websocket);
+}
