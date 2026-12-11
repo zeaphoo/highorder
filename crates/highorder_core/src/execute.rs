@@ -178,6 +178,49 @@ pub async fn execute_with_data_status(
     execute_with_event_status(app, cancel, limits, session, store, None).await
 }
 
+/// Like [`execute_with_event_status`], with an injected read-only `user`.
+pub async fn execute_with_event_status_user(
+    app: Arc<App>,
+    cancel: CancelFlag,
+    limits: Limits,
+    session: &BTreeMap<String, Value>,
+    store: &BTreeMap<String, Value>,
+    event: Option<&Value>,
+    user: Option<&Value>,
+) -> Result<
+    (
+        Value,
+        BTreeMap<String, Value>,
+        BTreeMap<String, Value>,
+        bool,
+    ),
+    ExecError,
+> {
+    let (value, _, session, store, logged_out) =
+        execute_with_effects_status_user(app, cancel, limits, session, store, event, user).await?;
+    Ok((value, session, store, logged_out))
+}
+
+/// Like [`execute_with_data_status`], with an injected read-only `user`.
+pub async fn execute_with_data_status_user(
+    app: Arc<App>,
+    cancel: CancelFlag,
+    limits: Limits,
+    session: &BTreeMap<String, Value>,
+    store: &BTreeMap<String, Value>,
+    user: Option<&Value>,
+) -> Result<
+    (
+        Value,
+        BTreeMap<String, Value>,
+        BTreeMap<String, Value>,
+        bool,
+    ),
+    ExecError,
+> {
+    execute_with_event_status_user(app, cancel, limits, session, store, None, user).await
+}
+
 /// Like [`execute_with_data_status`], with an optional Page event object.
 pub async fn execute_with_event_status(
     app: Arc<App>,
@@ -195,9 +238,7 @@ pub async fn execute_with_event_status(
     ),
     ExecError,
 > {
-    let (value, _, session, store, logged_out) =
-        execute_with_effects_status(app, cancel, limits, session, store, event).await?;
-    Ok((value, session, store, logged_out))
+    execute_with_event_status_user(app, cancel, limits, session, store, event, None).await
 }
 
 /// Like [`execute_with_event_status`], also returning the effects list.
@@ -218,6 +259,28 @@ pub async fn execute_with_effects_status(
     ),
     ExecError,
 > {
+    execute_with_effects_status_user(app, cancel, limits, session, store, event, None).await
+}
+
+/// Like [`execute_with_effects_status`], with an injected read-only `user`.
+pub async fn execute_with_effects_status_user(
+    app: Arc<App>,
+    cancel: CancelFlag,
+    limits: Limits,
+    session: &BTreeMap<String, Value>,
+    store: &BTreeMap<String, Value>,
+    event: Option<&Value>,
+    user: Option<&Value>,
+) -> Result<
+    (
+        Value,
+        Value,
+        BTreeMap<String, Value>,
+        BTreeMap<String, Value>,
+        bool,
+    ),
+    ExecError,
+> {
     let mut vm = app
         .vm()
         .with_cancel(cancel)
@@ -227,8 +290,16 @@ pub async fn execute_with_effects_status(
         vm.set_budget(budget);
     }
 
+    if let (Some(slot), Some(user)) = (app.user_slot(), user) {
+        vm.globals().set(slot, user.clone())?;
+    }
+
     if let (Some(slot), Some(event)) = (app.event_slot(), event) {
         vm.globals().set(slot, event.clone())?;
+    }
+
+    if let (Some(slot), Some(value)) = (app.idempotency_slot(), store.get(App::IDEMPOTENCY_KEY)) {
+        vm.globals().set(slot, value.clone())?;
     }
 
     for decl in app.data() {

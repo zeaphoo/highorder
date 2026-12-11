@@ -152,6 +152,12 @@ pub async fn run_file_with_console<C: Console + Send + Sync + 'static>(
         .map(crate::store::StoreLock::acquire)
         .transpose()
         .map_err(|error| RunError::runtime(error.to_string()))?;
+    let _session_lock = options
+        .session
+        .filter(|session| Some(*session) != options.store)
+        .map(crate::store::StoreLock::acquire)
+        .transpose()
+        .map_err(|error| RunError::runtime(error.to_string()))?;
 
     let session = load_snapshot(options.session)?;
     let store = load_snapshot(options.store)?;

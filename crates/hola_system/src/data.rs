@@ -322,6 +322,8 @@ fn check_field(value: &Value, field: &Field) -> Result<(), VmError> {
         "decimal" => value.is_decimal(),
         "number" => value.is_number(),
         "bool" | "boolean" => value.is_bool(),
+        "date" => value.is_date(),
+        "datetime" => value.is_datetime(),
         "list" | "array" => value.is_vec(),
         "object" => value.is_object(),
         _ => true,

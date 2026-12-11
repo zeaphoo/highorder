@@ -332,3 +332,306 @@ mod tests {
         let _ = std::fs::remove_file(b);
     }
 }
+
+/// A SQLite snapshot backend.
+///
+/// The whole Store is one row, because the language's unit of atomicity is the
+/// snapshot: a command may touch several containers and a partial save would be
+/// a torn document. SQLite gives that save transactionality, WAL for crash
+/// recovery, and a file whose corruption can be checked (`PRAGMA
+/// integrity_check`) — which the JSON backend cannot.
+pub struct SqliteStore {
+    path: PathBuf,
+}
+
+impl SqliteStore {
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self { path: path.into() }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn connect(&self) -> Result<rusqlite::Connection, StoreError> {
+        let connection = rusqlite::Connection::open(&self.path).map_err(|error| {
+            StoreError(format!(
+                "{}: cannot open SQLite store: {error}",
+                self.path.display()
+            ))
+        })?;
+        connection
+            .execute_batch(
+                "PRAGMA journal_mode = WAL;
+                 PRAGMA synchronous = FULL;
+                 CREATE TABLE IF NOT EXISTS highorder_store (
+                     id INTEGER PRIMARY KEY CHECK (id = 1),
+                     json TEXT NOT NULL
+                 );",
+            )
+            .map_err(|error| {
+                StoreError(format!(
+                    "{}: cannot prepare SQLite store: {error}",
+                    self.path.display()
+                ))
+            })?;
+        Ok(connection)
+    }
+
+    /// Copy a consistent snapshot to `destination` (`VACUUM INTO`).
+    pub fn backup(&self, destination: &Path) -> Result<(), StoreError> {
+        if destination.exists() {
+            std::fs::remove_file(destination).map_err(|error| {
+                StoreError(format!(
+                    "{}: cannot replace backup: {error}",
+                    destination.display()
+                ))
+            })?;
+        }
+        let connection = self.connect()?;
+        connection
+            .execute("VACUUM INTO ?1", [destination.to_string_lossy().as_ref()])
+            .map_err(|error| {
+                StoreError(format!(
+                    "{}: cannot back up to {}: {error}",
+                    self.path.display(),
+                    destination.display()
+                ))
+            })?;
+        Ok(())
+    }
+
+    /// Replace this store with a backup after checking the backup's integrity.
+    pub fn restore(&self, source: &Path) -> Result<(), StoreError> {
+        let source_connection = rusqlite::Connection::open_with_flags(
+            source,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .map_err(|error| {
+            StoreError(format!("{}: cannot open backup: {error}", source.display()))
+        })?;
+        let integrity: String = source_connection
+            .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+            .map_err(|error| {
+                StoreError(format!(
+                    "{}: cannot check backup: {error}",
+                    source.display()
+                ))
+            })?;
+        if integrity != "ok" {
+            return Err(StoreError(format!(
+                "{}: backup failed integrity check: {integrity}",
+                source.display()
+            )));
+        }
+        drop(source_connection);
+
+        let temporary = self.path.with_extension("restore.tmp");
+        std::fs::copy(source, &temporary).map_err(|error| {
+            StoreError(format!(
+                "{}: cannot copy backup: {error}",
+                temporary.display()
+            ))
+        })?;
+        std::fs::rename(&temporary, &self.path).map_err(|error| {
+            StoreError(format!(
+                "{}: cannot install backup: {error}",
+                self.path.display()
+            ))
+        })?;
+        Ok(())
+    }
+}
+
+impl StoreBackend for SqliteStore {
+    fn load(&self) -> Result<BTreeMap<String, Value>, StoreError> {
+        let connection = self.connect()?;
+        let json = connection
+            .query_row("SELECT json FROM highorder_store WHERE id = 1", [], |row| {
+                row.get::<_, String>(0)
+            })
+            .optional()
+            .map_err(|error| {
+                StoreError(format!(
+                    "{}: cannot read SQLite store: {error}",
+                    self.path.display()
+                ))
+            })?;
+
+        let Some(json) = json else {
+            return Ok(BTreeMap::new());
+        };
+        let value = serde_json::from_str::<serde_json::Value>(&json).map_err(|error| {
+            StoreError(format!(
+                "{}: invalid SQLite snapshot JSON: {error}",
+                self.path.display()
+            ))
+        })?;
+        let serde_json::Value::Object(entries) = value else {
+            return Err(StoreError(format!(
+                "{}: SQLite snapshot is not a JSON object",
+                self.path.display()
+            )));
+        };
+
+        Ok(entries
+            .iter()
+            .map(|(key, value)| (key.clone(), hola_http::json::to_value(value)))
+            .collect())
+    }
+
+    fn save(&self, snapshot: &BTreeMap<String, Value>) -> Result<(), StoreError> {
+        let mut entries = serde_json::Map::new();
+        for (key, value) in snapshot {
+            entries.insert(key.clone(), hola_http::json::to_json(value));
+        }
+        let json = serde_json::to_string(&serde_json::Value::Object(entries)).map_err(|error| {
+            StoreError(format!(
+                "{}: cannot encode SQLite snapshot: {error}",
+                self.path.display()
+            ))
+        })?;
+
+        let mut connection = self.connect()?;
+        let transaction = connection.transaction().map_err(|error| {
+            StoreError(format!(
+                "{}: cannot start SQLite transaction: {error}",
+                self.path.display()
+            ))
+        })?;
+        transaction
+            .execute(
+                "INSERT INTO highorder_store (id, json) VALUES (1, ?1)
+                 ON CONFLICT(id) DO UPDATE SET json = excluded.json",
+                [&json],
+            )
+            .map_err(|error| {
+                StoreError(format!(
+                    "{}: cannot write SQLite snapshot: {error}",
+                    self.path.display()
+                ))
+            })?;
+        transaction.commit().map_err(|error| {
+            StoreError(format!(
+                "{}: cannot commit SQLite snapshot: {error}",
+                self.path.display()
+            ))
+        })?;
+        Ok(())
+    }
+}
+
+/// A trait extension used by the SQLite loader; kept here so `rusqlite` stays
+/// an implementation detail of this module.
+trait OptionalRow<T> {
+    fn optional(self) -> Result<Option<T>, rusqlite::Error>;
+}
+
+impl<T> OptionalRow<T> for Result<T, rusqlite::Error> {
+    fn optional(self) -> Result<Option<T>, rusqlite::Error> {
+        match self {
+            Ok(value) => Ok(Some(value)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+}
+
+/// Pick the backend from the path: `.sqlite`, `.sqlite3` and `.db` are SQLite;
+/// every other path is the JSON snapshot.
+pub fn backend_for(path: &Path) -> Result<std::sync::Arc<dyn StoreBackend>, StoreError> {
+    let extension = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    Ok(match extension.as_str() {
+        "sqlite" | "sqlite3" | "db" => std::sync::Arc::new(SqliteStore::new(path)),
+        _ => std::sync::Arc::new(JsonStore::new(path)),
+    })
+}
+
+#[cfg(test)]
+mod sqlite_tests {
+    use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "highorder-sqlite-{name}-{}-{}.sqlite",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ))
+    }
+
+    fn snapshot(rows: usize) -> BTreeMap<String, Value> {
+        let mut data = BTreeMap::new();
+        let values = (0..rows)
+            .map(|index| {
+                let mut row = hola_bytecode::value::Object::new();
+                row.insert("_id", Value::integer(index as i64));
+                row.insert("name", Value::string(format!("row-{index}")));
+                Value::object(row)
+            })
+            .collect();
+        data.insert("object.items".to_owned(), Value::vec(values));
+        data
+    }
+
+    #[test]
+    fn a_sqlite_snapshot_round_trips_and_survives_reopen() {
+        let path = temp("roundtrip");
+        let store = SqliteStore::new(&path);
+        assert!(store.load().unwrap().is_empty());
+
+        let data = snapshot(3);
+        store.save(&data).unwrap();
+        drop(store);
+
+        let reopened = SqliteStore::new(&path);
+        assert_eq!(reopened.load().unwrap(), data);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn backup_and_restore_keep_the_snapshot() {
+        let path = temp("backup");
+        let backup = path.with_extension("backup");
+        let store = SqliteStore::new(&path);
+        store.save(&snapshot(2)).unwrap();
+        store.backup(&backup).unwrap();
+        store.save(&snapshot(7)).unwrap();
+
+        store.restore(&backup).unwrap();
+        assert_eq!(store.load().unwrap(), snapshot(2));
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_file(backup);
+    }
+
+    #[test]
+    fn a_path_extension_selects_the_backend() {
+        assert!(backend_for(Path::new("data.sqlite")).is_ok());
+        assert!(backend_for(Path::new("data.json")).is_ok());
+        assert!(backend_for(Path::new("data.db")).is_ok());
+    }
+
+    #[test]
+    fn one_hundred_thousand_rows_load_and_save_in_reasonable_time() {
+        let path = temp("perf");
+        let store = SqliteStore::new(&path);
+        let data = snapshot(100_000);
+        let started = std::time::Instant::now();
+        store.save(&data).unwrap();
+        let loaded = store.load().unwrap();
+        let elapsed = started.elapsed();
+
+        assert_eq!(loaded, data);
+        assert!(
+            elapsed < std::time::Duration::from_secs(20),
+            "100k rows took {elapsed:?}"
+        );
+        let _ = std::fs::remove_file(path);
+    }
+}

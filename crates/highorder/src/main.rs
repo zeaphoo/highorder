@@ -59,6 +59,10 @@ struct Cli {
     #[arg(long, value_name = "PATH")]
     store: Option<PathBuf>,
 
+    /// JSON file backing the HTTP server's session table.
+    #[arg(long, value_name = "PATH")]
+    session_store: Option<PathBuf>,
+
     /// Host to bind the HTTP server to (IP address or host name).
     #[arg(long, value_name = "HOST", default_value = "127.0.0.1")]
     host: String,
@@ -74,6 +78,30 @@ struct Cli {
     /// Directory of the built web client, served on `/`.
     #[arg(long, value_name = "DIR")]
     assets: Option<PathBuf>,
+
+    /// Maximum request body in bytes (server).
+    #[arg(long, value_name = "BYTES", default_value_t = 1024 * 1024)]
+    max_body: usize,
+
+    /// Maximum summed request header bytes (server).
+    #[arg(long, value_name = "BYTES", default_value_t = 32 * 1024)]
+    max_header: usize,
+
+    /// Maximum number of request headers (server).
+    #[arg(long, value_name = "COUNT", default_value_t = 100)]
+    max_headers: usize,
+
+    /// Mark session cookies Secure (use when serving over HTTPS).
+    #[arg(long)]
+    cookie_secure: bool,
+
+    /// Allow API calls from this origin (repeatable; same-origin is always allowed).
+    #[arg(long, value_name = "ORIGIN")]
+    allow_origin: Vec<String>,
+
+    /// Shared secret required in `X-HighOrder-Auth` before identity headers are trusted.
+    #[arg(long, value_name = "TOKEN")]
+    auth_token: Option<String>,
 }
 
 #[derive(Debug, Clone, Subcommand)]
@@ -127,16 +155,20 @@ async fn main() -> anyhow::Result<()> {
                 .map_err(anyhow::Error::msg)?;
             let _store_lock = highorder_core::StoreLock::acquire(&store)
                 .map_err(|error| anyhow::anyhow!(error.to_string()))?;
-            let mut snapshot = highorder_core::load_snapshot(Some(&store))
-                .map_err(|error| anyhow::anyhow!(error.message))?;
+            let backend = highorder_core::backend_for(&store)
+                .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+            let mut snapshot = backend
+                .load()
+                .map_err(|error| anyhow::anyhow!(error.to_string()))?;
 
             let reports = highorder_core::run_migrations_compiled(&loaded.compiled, &mut snapshot)
                 .await
                 .map_err(anyhow::Error::msg)?;
             print!("{}", highorder_core::render_migrations(&reports));
 
-            highorder_core::save_snapshot(Some(&store), &snapshot)
-                .map_err(|error| anyhow::anyhow!(error.message))?;
+            backend
+                .save(&snapshot)
+                .map_err(|error| anyhow::anyhow!(error.to_string()))?;
             return Ok(());
         }
         None => {}
@@ -270,7 +302,22 @@ async fn serve(cli: &Cli) -> anyhow::Result<()> {
         anyhow::bail!("--session only applies to console runs; do not combine it with serving");
     }
 
-    let mut config = ServerConfig::new(cli.host.clone(), cli.port);
+    let mut config = ServerConfig::new(cli.host.clone(), cli.port)
+        .with_max_body_bytes(cli.max_body)
+        .with_max_header_bytes(cli.max_header)
+        .with_max_headers(cli.max_headers)
+        .with_cookie_secure(cli.cookie_secure);
+
+    if let Some(token) = &cli.auth_token {
+        config = config.with_auth_token(token);
+    }
+    if let Some(path) = &cli.session_store {
+        config = config.with_session_store(path);
+    }
+
+    for origin in &cli.allow_origin {
+        config = config.with_allowed_origin(origin);
+    }
 
     if let Some(input) = cli.input.as_deref() {
         config = config.with_program(input);
@@ -364,6 +411,19 @@ mod tests {
     }
 
     #[test]
+    fn a_server_session_store_is_a_flag() {
+        let cli = Cli::try_parse_from([
+            "highorder",
+            "app.hola",
+            "--serve",
+            "--session-store",
+            "sessions.json",
+        ])
+        .expect("the session-store flag should parse");
+        assert_eq!(cli.session_store, Some(PathBuf::from("sessions.json")));
+    }
+
+    #[test]
     fn session_and_store_snapshots_are_flags() {
         let cli = Cli::try_parse_from([
             "highorder",
@@ -377,6 +437,33 @@ mod tests {
 
         assert_eq!(cli.session, Some(PathBuf::from("session.json")));
         assert_eq!(cli.store, Some(PathBuf::from("store.json")));
+    }
+
+    #[test]
+    fn http_security_flags_parse() {
+        let cli = Cli::try_parse_from([
+            "highorder",
+            "app.hola",
+            "--max-body",
+            "2048",
+            "--max-header",
+            "1024",
+            "--max-headers",
+            "20",
+            "--cookie-secure",
+            "--allow-origin",
+            "https://app.example",
+            "--auth-token",
+            "secret",
+        ])
+        .expect("the security flags should parse");
+
+        assert_eq!(cli.max_body, 2048);
+        assert_eq!(cli.max_header, 1024);
+        assert_eq!(cli.max_headers, 20);
+        assert!(cli.cookie_secure);
+        assert_eq!(cli.allow_origin, ["https://app.example"]);
+        assert_eq!(cli.auth_token.as_deref(), Some("secret"));
     }
 
     #[test]

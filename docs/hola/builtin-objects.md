@@ -422,14 +422,16 @@ Validate {
 > 新代码一律写 `Validate`。
 >
 > **当前实现**：`required` / `min_length` / `max_length` / `min` / `max` /
-> `equals` / `required_if` / `format` / `pattern` 已落地；`shape:` 复用完整的
-> `Property` 约束基线；`ValidateLocals` 兼容写法已接通；`validate:` 未实现。
+> `equals` / `required_if` / `format` / `pattern` / `validate` 已落地；
+> `shape:` 复用完整的 `Property` 约束基线；`ValidateLocals` 兼容写法已接通。
+> `validate: "Function"` 接收字段值，返回真值表示通过；`Property.validate`
+> 在 `shape:` 基线里走同一条规则。
 
 | 对象 | 常用属性 | 说明 |
 |---|---|---|
 | `Validate` | `into`、`shape`、字段名 → 规则 | 校验 `locals`，返回错误码清单 |
 | `Assert` | `condition`、`message`、`code`、`details` | 不变量检查；为假即中止，**不可捕获**（[failure.md](./failure.md) §5） |
-| `ConditionCheck` | `condition`、`on_false` | **兼容写法**：现在是命令上的 `when`（[flow.md](./flow.md) §2.2） |
+| `ConditionCheck` | `condition`、`on_false` | **兼容写法**：条件为真执行子命令，为假执行 `on_false`（[flow.md](./flow.md) §2.2） |
 
 ### 5.4 导航与界面命令
 
@@ -444,7 +446,7 @@ Validate {
 | `CloseModal` | — | 关闭模态框 → `close_modal` |
 | `Logout` | — | 结束会话：清 `session` 并让身份失效（[session.md](./session.md) §4） |
 | `ClearSession` | — | 只清 `session` 的数据，保留身份 |
-| `SetSession` | `session`、`user` | **兼容写法**：`session` 用 `Save { to: "session.<name>" }` 表达；`user` 不在语言层设置（认证归宿主） |
+| `SetSession` | `session`、`user` | **兼容写法**：`session` 写已声明的 `session.*` 槽；`user` 不在语言层设置（认证归宿主，写 `user` 是编译错误） |
 
 ### 5.5 流控容器
 

@@ -6,6 +6,7 @@
 
 pub mod app;
 pub mod artifact;
+pub mod auth;
 pub mod config;
 pub mod execute;
 pub mod failure;
@@ -14,18 +15,21 @@ pub mod migration;
 pub mod router;
 pub mod run;
 pub mod server;
+pub mod sessions;
 pub mod source;
 pub mod state;
 pub mod store;
 
 pub use app::{App, AppError};
 pub use artifact::{build as build_artifact, load_compiled, ArtifactReport, LoadedInput};
+pub use auth::Identity;
 pub use config::ServerConfig;
 pub use execute::{
-    execute, execute_with_data, execute_with_data_status, execute_with_effects_status,
-    execute_with_event_status, ExecError, Limits,
+    execute, execute_with_data, execute_with_data_status, execute_with_data_status_user,
+    execute_with_effects_status, execute_with_effects_status_user, execute_with_event_status,
+    execute_with_event_status_user, ExecError, Limits,
 };
-pub use failure::{execution_error, FailureLocation, FailureReport};
+pub use failure::{execution_error, execution_error_public, FailureLocation, FailureReport};
 pub use functions::standard;
 pub use migration::{
     render as render_migrations, run_migrations, run_migrations_compiled, MigrationReport,
@@ -36,7 +40,10 @@ pub use run::{
     RunOptions,
 };
 pub use server::{serve, shutdown_signal};
+pub use sessions::{JsonSessionBackend, SessionBackend, SessionRecord};
 pub use source::load_input;
 pub use state::AppState;
 pub use state::{ModalApp, PageApp, PageEventApp, ServiceApp};
-pub use store::{JsonStore, MemoryStore, StoreBackend, StoreError, StoreLock};
+pub use store::{
+    backend_for, JsonStore, MemoryStore, SqliteStore, StoreBackend, StoreError, StoreLock,
+};

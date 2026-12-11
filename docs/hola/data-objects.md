@@ -277,7 +277,7 @@ error: a transaction may only contain data operations; `Fetch` cannot be rolled 
 
 | 属性 | 说明 |
 |---|---|
-| `idempotency_key` | 可选字符串。宿主在窗口期内对同一个键只提交一次，重复请求返回第一次的结果 |
+| `idempotency_key` | 可选字符串。同一个键只提交一次；结果对象保存在 Store 的保留表 `_ho_idempotency`，重试直接返回第一次的 `{ results }`。键在每次执行之间持久化，不做时间窗口淘汰 |
 | `if_version`（在步骤里） | 乐观并发：版本不符即冲突失败 |
 
 没有幂等键时，重试**可能**重复生效 —— 文档要求实现方在事务失败时明确记录

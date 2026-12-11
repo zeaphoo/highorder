@@ -1,0 +1,22 @@
+// spec: values.md §3
+// tags: lookup list object id field
+// output:
+// b
+// b
+// null
+Memory {
+    Schema {
+        name: "rows"
+        Property { name: "name" data_type: "string" }
+    }
+}
+
+Program {
+    CreateObject { name: "memory.rows" value: { name: "a" } }
+    CreateObject { name: "memory.rows" value: { name: "b" } }
+    Query { from: "memory.rows" into: "rows" }
+
+    ConsoleOut { text: {{ lookup(locals.rows, 1).name }} }
+    ConsoleOut { text: {{ lookup(locals.rows, "name", "b").name }} }
+    ConsoleOut { text: {{ str(lookup(locals.rows, 9)) }} }
+}

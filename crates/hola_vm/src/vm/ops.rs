@@ -98,6 +98,56 @@ pub(crate) fn arithmetic(
         return Ok(Value::null());
     }
 
+    if let (Some(date), Some(days)) = (a.as_date(), b.as_signed()) {
+        return match op {
+            InstArithmeticOp::Add => date
+                .clone()
+                .add_days(days)
+                .map(Value::date_value)
+                .ok_or_else(overflow),
+            InstArithmeticOp::Sub => date
+                .clone()
+                .add_days(-days)
+                .map(Value::date_value)
+                .ok_or_else(overflow),
+            _ => Err(unsupported(op.name(), a.type_info(), b.type_info())),
+        };
+    }
+    if let (Some(days), Some(date)) = (a.as_signed(), b.as_date()) {
+        if op == InstArithmeticOp::Add {
+            return date
+                .clone()
+                .add_days(days)
+                .map(Value::date_value)
+                .ok_or_else(overflow);
+        }
+    }
+    if let (Some(left), Some(right)) = (a.as_date(), b.as_date()) {
+        if op == InstArithmeticOp::Sub {
+            return Ok(Value::integer(left.days_since(&right)));
+        }
+    }
+    if let (Some(instant), Some(seconds)) = (a.as_datetime(), b.as_signed()) {
+        return match op {
+            InstArithmeticOp::Add => instant
+                .clone()
+                .add_seconds(seconds)
+                .map(Value::datetime_value)
+                .ok_or_else(overflow),
+            InstArithmeticOp::Sub => instant
+                .clone()
+                .add_seconds(-seconds)
+                .map(Value::datetime_value)
+                .ok_or_else(overflow),
+            _ => Err(unsupported(op.name(), a.type_info(), b.type_info())),
+        };
+    }
+    if let (Some(left), Some(right)) = (a.as_datetime(), b.as_datetime()) {
+        if op == InstArithmeticOp::Sub {
+            return Ok(Value::integer(left.seconds_since(&right)));
+        }
+    }
+
     if op == InstArithmeticOp::Pow {
         return pow(a, b);
     }

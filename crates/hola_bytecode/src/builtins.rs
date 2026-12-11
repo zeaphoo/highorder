@@ -104,6 +104,21 @@ const BUILTINS: &[Builtin] = &[
         arity: Arity::Exact(2),
         body: round_to,
     },
+    Builtin {
+        names: &["format_date", "fn.format_date"],
+        arity: Arity::Exact(2),
+        body: format_date,
+    },
+    Builtin {
+        names: &["format_datetime", "fn.format_datetime"],
+        arity: Arity::Exact(2),
+        body: format_datetime,
+    },
+    Builtin {
+        names: &["divide", "fn.divide"],
+        arity: Arity::Between { min: 2, max: 4 },
+        body: divide,
+    },
     // -- strings (`values.md` §2) --------------------------------------
     Builtin {
         names: &["trim", "fn.trim"],
@@ -161,6 +176,11 @@ const BUILTINS: &[Builtin] = &[
         body: pad_end,
     },
     // -- collections (`values.md` §3) -----------------------------------
+    Builtin {
+        names: &["lookup", "fn.lookup"],
+        arity: Arity::Between { min: 2, max: 3 },
+        body: lookup,
+    },
     Builtin {
         names: &["sort", "fn.sort"],
         arity: Arity::between(1, 2),
@@ -492,6 +512,100 @@ fn round_to(args: &[Value]) -> Result<Value, VmError> {
     Ok(Value::float((value * factor).round() / factor))
 }
 
+/// `divide(a, b, precision?, mode?)`: true decimal division with an explicit
+/// rounding policy. The default is the language's 34 significant digits,
+/// half-even; a smaller `precision` is decimal *places*, not significant
+/// digits, because that is what a report/rounding caller means.
+fn divide(args: &[Value]) -> Result<Value, VmError> {
+    let a = exact_decimal(&args[0]).ok_or_else(|| {
+        VmError::new(VmErrorKind::ExpectedType {
+            expected: "number",
+            actual: args[0].type_info(),
+        })
+    })?;
+    let b = exact_decimal(&args[1]).ok_or_else(|| {
+        VmError::new(VmErrorKind::ExpectedType {
+            expected: "number",
+            actual: args[1].type_info(),
+        })
+    })?;
+
+    let mut result = a
+        .div(&b)
+        .ok_or_else(|| VmError::new(VmErrorKind::DivideByZero))?;
+
+    if let Some(precision) = args.get(2) {
+        let Some(precision) = precision.as_signed() else {
+            return Err(VmError::new(VmErrorKind::ExpectedType {
+                expected: "int precision",
+                actual: precision.type_info(),
+            }));
+        };
+        if precision < 0 {
+            return Err(VmError::new(VmErrorKind::OutOfRange {
+                value: precision,
+                min: 0,
+                max: i64::from(u32::MAX),
+            }));
+        }
+        let mode = match args.get(3) {
+            None => "half_even".to_owned(),
+            Some(value) => value
+                .as_string()
+                .map(|value| value.as_str().to_owned())
+                .ok_or_else(|| {
+                    VmError::new(VmErrorKind::ExpectedType {
+                        expected: "string rounding mode",
+                        actual: value.type_info(),
+                    })
+                })?,
+        };
+        result = result
+            .round_to_mode(u32::try_from(precision).unwrap_or(u32::MAX), &mode)
+            .ok_or_else(|| VmError::new(VmErrorKind::Overflow))?;
+    }
+
+    Ok(Value::from_decimal(result))
+}
+
+fn format_date(args: &[Value]) -> Result<Value, VmError> {
+    let Some(date) = args[0].as_date() else {
+        return Err(VmError::new(VmErrorKind::ExpectedType {
+            expected: "date",
+            actual: args[0].type_info(),
+        }));
+    };
+    let Some(format) = args[1].as_string() else {
+        return Err(VmError::new(VmErrorKind::ExpectedType {
+            expected: "string format",
+            actual: args[1].type_info(),
+        }));
+    };
+    Ok(Value::string(crate::value::date::format_temporal(
+        date.as_str(),
+        format.as_str(),
+    )))
+}
+
+fn format_datetime(args: &[Value]) -> Result<Value, VmError> {
+    let Some(instant) = args[0].as_datetime() else {
+        return Err(VmError::new(VmErrorKind::ExpectedType {
+            expected: "datetime",
+            actual: args[0].type_info(),
+        }));
+    };
+    let Some(format) = args[1].as_string() else {
+        return Err(VmError::new(VmErrorKind::ExpectedType {
+            expected: "string format",
+            actual: args[1].type_info(),
+        }));
+    };
+    Ok(Value::string(crate::value::date::format_temporal(
+        instant.as_str(),
+        format.as_str(),
+    )))
+}
+
 /// The text of an argument, or the type error the caller should see.
 fn text_arg(value: &Value) -> Result<std::string::String, VmError> {
     value
@@ -801,6 +915,49 @@ fn compare_keys(a: &Value, b: &Value, descending: bool) -> std::cmp::Ordering {
 
 /// `sort(list)` / `sort(list, "-field")`: stable; a missing field is `null`
 /// and sorts first.
+/// `lookup(rows, key)` finds a row by `_id`; `lookup(rows, field, value)`
+/// finds the first row whose field equals `value`. A missing table or match is
+/// `null`, consistent with indexing and `index_of`.
+fn lookup(args: &[Value]) -> Result<Value, VmError> {
+    if args[0].is_null() {
+        return Ok(Value::null());
+    }
+    let rows = args[0].as_vec().ok_or_else(|| {
+        VmError::new(VmErrorKind::ExpectedType {
+            expected: "list",
+            actual: args[0].type_info(),
+        })
+    })?;
+
+    let (field, needle) = match args.len() {
+        2 => (None, args[1].clone()),
+        _ => {
+            let Some(field) = args[1].as_string() else {
+                return Err(VmError::new(VmErrorKind::ExpectedType {
+                    expected: "string field name",
+                    actual: args[1].type_info(),
+                }));
+            };
+            (Some(field.as_str().to_owned()), args[2].clone())
+        }
+    };
+
+    for row in rows.iter() {
+        let Some(object) = row.as_object() else {
+            continue;
+        };
+        let value = match &field {
+            Some(field) => object.get(field),
+            None => object.get("_id"),
+        };
+        if value.is_some_and(|value| value.equal(&needle)) {
+            return Ok(row.clone());
+        }
+    }
+
+    Ok(Value::null())
+}
+
 fn sort(args: &[Value]) -> Result<Value, VmError> {
     if args[0].is_null() {
         return Ok(Value::null());

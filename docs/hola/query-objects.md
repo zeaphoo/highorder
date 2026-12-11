@@ -89,9 +89,9 @@ Match {
 
 | 对象 | 属性 | 语义 | 状态 |
 |---|---|---|---|
-| `Expr` | `expr` | 把字符串当**表达式**求值：`Expr { expr: "it.done" }` ≡ `{{ it.done }}` | 未实现 |
-| `Format` | `format` | 把字符串当**模板**展开：`Format { format: "{it.name}" }` ≡ `{{ it.name }}`（文本形式） | 未实现 |
-| `DatetimeFormat` | `value`、`format` | 日期格式化 | **不可用**：语言里没有日期类型（[types.md](./types.md) §9） |
+| `Expr` | `expr` | 把字符串当**表达式**求值：`Expr { expr: "it.done" }` ≡ `{{ it.done }}` | ✅ |
+| `Format` | `format` | 把字符串当**模板**展开：`Format { format: "{it.name}" }` ≡ `{{ it.name }}`（文本形式） | ✅ |
+| `DatetimeFormat` | `value`、`format` | 日期格式化 | 兼容名未实现；新代码用 `format_date` / `format_datetime`（[types.md](./types.md) §9.5） |
 
 #### 模板语法（`Format.format`）
 
@@ -102,7 +102,7 @@ Match {
   `{it.name}`、`{locals.title}`；
 - 值按 [types.md](./types.md) §7 显示（`null` 显示为 `null`，字符串不带引号）；
 - `{{` 与 `}}` 是字面花括号；
-- 不闭合的 `{` 是错误；路径不存在得到 `null`（与表达式一致，不是空串）；
+- 不闭合的 `{` 是错误；未知根变量是编译错误，已知对象上的缺失字段得到 `null`；
 - 没有位置参数（第 N 个占位符取第 N 个值）：`Format` 只认名字。
 
 > 与 VM 的关系：`hola_vm` 里有一条 `Kind::Format`（**位置** `{}` / `{:.2}`），

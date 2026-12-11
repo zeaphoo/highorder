@@ -151,13 +151,19 @@ pub fn find(name: &str) -> Option<&'static Schema> {
         properties: &["name", "args", "into", "when", "on_error"],
     };
     const INVOKE_ACTION: Schema = Schema {
-        properties: &["name", "args", "when", "on_error"],
+        properties: &["name", "action", "args", "when", "on_error"],
     };
     const INVOKE_ROUTINE: Schema = Schema {
         properties: &["name", "when", "on_error"],
     };
     const LOGOUT: Schema = Schema {
         properties: &["when", "on_error"],
+    };
+    const CONDITION_CHECK: Schema = Schema {
+        properties: &["condition", "on_false", "when", "on_error"],
+    };
+    const SET_SESSION: Schema = Schema {
+        properties: &["session", "when", "on_error"],
     };
 
     Some(match name {
@@ -186,8 +192,10 @@ pub fn find(name: &str) -> Option<&'static Schema> {
         "OnError" => &ON_ERROR,
         "Assert" => &ASSERT,
         "InvokeFunction" => &INVOKE_FUNCTION,
-        "InvokeAction" => &INVOKE_ACTION,
+        "InvokeAction" | "ExecuteAction" => &INVOKE_ACTION,
         "InvokeRoutine" => &INVOKE_ROUTINE,
+        "ConditionCheck" => &CONDITION_CHECK,
+        "SetSession" => &SET_SESSION,
         "Logout" | "ClearSession" => &LOGOUT,
         _ => return None,
     })

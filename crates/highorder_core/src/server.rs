@@ -28,6 +28,13 @@ pub async fn serve(config: ServerConfig) -> anyhow::Result<()> {
         ),
         None => None,
     };
+    let _session_lock = match config.session_store() {
+        Some(path) => Some(
+            crate::store::StoreLock::acquire(path)
+                .map_err(|error| anyhow::anyhow!(error.to_string()))?,
+        ),
+        None => None,
+    };
 
     let mut state = match config.program() {
         Some(path) => {
@@ -89,9 +96,31 @@ pub async fn serve(config: ServerConfig) -> anyhow::Result<()> {
         }
     };
 
+    state = state
+        .with_http_limits(
+            config.max_body_bytes(),
+            config.max_header_bytes(),
+            config.max_headers(),
+        )
+        .with_cookie_secure(config.cookie_secure())
+        .with_allowed_origins(config.allowed_origins().to_vec())
+        .with_auth_token(config.auth_token().map(str::to_owned));
+
     if let Some(path) = config.store() {
-        tracing::info!(store = %path.display(), "persisting the Store to a JSON snapshot");
-        state = state.with_store_backend(Arc::new(crate::store::JsonStore::new(path)));
+        let backend =
+            crate::store::backend_for(path).map_err(|error| anyhow::anyhow!(error.to_string()))?;
+        tracing::info!(store = %path.display(), "persisting the Store");
+        state = state.with_store_backend(backend);
+    }
+
+    if let Some(path) = config.session_store() {
+        tracing::info!(
+            sessions = %path.display(),
+            "persisting the HTTP session table to JSON"
+        );
+        state
+            .attach_session_backend(Arc::new(crate::sessions::JsonSessionBackend::new(path)))
+            .await;
     }
 
     if let Some(dir) = config.assets() {

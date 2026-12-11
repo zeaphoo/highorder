@@ -3,7 +3,8 @@
 本文说明 P8 的四类工具各自防什么、在本仓库怎么跑，以及哪些不属于门禁。
 
 > 相关：[roadmap.md](./roadmap.md) P8、[vm-testing.md](./vm-testing.md)、
-> [editor-support.md](./editor-support.md)、[artifact.md](./artifact.md)。
+> [editor-support.md](./editor-support.md)、[artifact.md](./artifact.md)、
+> [serve.md](./serve.md) §3.2（HTTP 加固）、[data-model.md](./data-model.md)（Store）。
 
 ## 1. Fuzz
 
@@ -58,6 +59,25 @@ FUZZ_SECONDS=60 scripts/fuzz-smoke.sh # 本地长跑
 ```bash
 scripts/miri.sh
 ```
+
+## 2.1 HTTP 与 Store 的加固
+
+这些不是 fuzz/Miri 能覆盖的，放在路由器与后端的测试里：
+
+| 防线 | 测试 |
+|---|---|
+| body 上限 | `header_and_body_limits_are_enforced` |
+| header 数量/字节 | 同上 |
+| 同源/CORS/preflight | `a_foreign_origin_is_refused…`、`an_allowed_origin…` |
+| 路径穿越 | `traversal_is_refused_before_static_serving` |
+| 错误脱敏 | `a_public_report_hides_host_text_and_directories` |
+| 身份与登录重签 | `identity_headers_reach_the_user_global`、`login_rotates_the_cookie…` |
+| Store 单进程 | `StoreLock` 测试 + `server::tests::a_second_server_cannot_use_the_same_store` |
+| SQLite 备份/恢复 | `backup_and_restore_keep_the_snapshot` |
+| 100k 行基线 | `one_hundred_thousand_rows_load_and_save_in_reasonable_time` |
+
+SQLite 使用 WAL + `synchronous=FULL`，每次保存是一个事务；崩溃后由 SQLite 回放日志。
+JSON 后端用 temp + rename，崩溃只会留下旧的完整快照或临时文件。
 
 ## 3. Bench 基线
 

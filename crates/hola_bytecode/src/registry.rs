@@ -146,6 +146,18 @@ pub static OBJECTS: &[ObjectSpec] = &[
         "builtin-objects.md",
         "§7",
     ),
+    row("divide", Function, Implemented, "values.md", "§5"),
+    row("fn.divide", Function, Implemented, "values.md", "§5"),
+    row("format_date", Function, Implemented, "values.md", "§6"),
+    row("fn.format_date", Function, Implemented, "values.md", "§6"),
+    row("format_datetime", Function, Implemented, "values.md", "§6"),
+    row(
+        "fn.format_datetime",
+        Function,
+        Implemented,
+        "values.md",
+        "§6",
+    ),
     row(
         "coalesce",
         Function,
@@ -184,6 +196,8 @@ pub static OBJECTS: &[ObjectSpec] = &[
     row("pad_end", Function, Implemented, "values.md", "§2"),
     row("fn.pad_end", Function, Implemented, "values.md", "§2"),
     // -- value layer: collections (`values.md` §3) ---------------------
+    row("lookup", Function, Implemented, "values.md", "§3"),
+    row("fn.lookup", Function, Implemented, "values.md", "§3"),
     row("sort", Function, Implemented, "values.md", "§3"),
     row("fn.sort", Function, Implemented, "values.md", "§3"),
     row("unique", Function, Implemented, "values.md", "§3"),
@@ -291,7 +305,7 @@ pub static OBJECTS: &[ObjectSpec] = &[
     row(
         "ExecuteAction",
         Command,
-        Specified,
+        Implemented,
         "builtin-objects.md",
         "§5.2",
     ),
@@ -316,7 +330,7 @@ pub static OBJECTS: &[ObjectSpec] = &[
     row(
         "ConditionCheck",
         Command,
-        Specified,
+        Implemented,
         "builtin-objects.md",
         "§5.3",
     ),
@@ -449,7 +463,10 @@ pub fn names() -> impl Iterator<Item = &'static str> {
 pub const COMPILER_LOWERED: &[&str] = &[
     "InvokeFunction",
     "InvokeAction",
+    "ExecuteAction",
     "InvokeRoutine",
+    "ConditionCheck",
+    "SetSession",
     "LocalValue",
     "Query",
     "Aggregate",
@@ -581,7 +598,7 @@ mod tests {
 
     #[test]
     fn a_specified_object_is_not_reported_as_implemented() {
-        assert_eq!(find("SetSession").unwrap().status, Status::Specified);
+        assert_eq!(find("DatetimeFormat").unwrap().status, Status::Specified);
         assert_eq!(find("ConsoleOut").unwrap().status, Status::Implemented);
     }
 }

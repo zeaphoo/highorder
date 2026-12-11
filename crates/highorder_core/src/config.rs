@@ -14,6 +14,20 @@ pub struct ServerConfig {
     assets: Option<PathBuf>,
     /// The JSON file backing the Store, when one is configured.
     store: Option<PathBuf>,
+    /// The JSON file backing the server's session table, when configured.
+    session_store: Option<PathBuf>,
+    /// Maximum request body in bytes.
+    max_body_bytes: usize,
+    /// Maximum sum of header name/value bytes.
+    max_header_bytes: usize,
+    /// Maximum number of request headers.
+    max_headers: usize,
+    /// Whether session cookies carry `Secure` (HTTPS deployments).
+    cookie_secure: bool,
+    /// Origins allowed to call the API cross-origin; empty means same-origin only.
+    allowed_origins: Vec<String>,
+    /// Shared secret a trusted proxy sends with `X-HighOrder-Auth`.
+    auth_token: Option<String>,
 }
 
 impl Default for ServerConfig {
@@ -24,6 +38,13 @@ impl Default for ServerConfig {
             program: None,
             assets: None,
             store: None,
+            session_store: None,
+            max_body_bytes: 1024 * 1024,
+            max_header_bytes: 32 * 1024,
+            max_headers: 100,
+            cookie_secure: false,
+            allowed_origins: Vec::new(),
+            auth_token: None,
         }
     }
 }
@@ -36,6 +57,13 @@ impl ServerConfig {
             program: None,
             assets: None,
             store: None,
+            session_store: None,
+            max_body_bytes: 1024 * 1024,
+            max_header_bytes: 32 * 1024,
+            max_headers: 100,
+            cookie_secure: false,
+            allowed_origins: Vec::new(),
+            auth_token: None,
         }
     }
 
@@ -80,6 +108,93 @@ impl ServerConfig {
     #[inline]
     pub fn store(&self) -> Option<&Path> {
         self.store.as_deref()
+    }
+
+    /// Persist the HTTP server's session table to `path`.
+    #[must_use]
+    pub fn with_session_store(mut self, path: impl Into<PathBuf>) -> Self {
+        self.session_store = Some(path.into());
+        self
+    }
+
+    #[inline]
+    pub fn session_store(&self) -> Option<&Path> {
+        self.session_store.as_deref()
+    }
+
+    /// Limit request bodies (bytes).
+    #[must_use]
+    pub fn with_max_body_bytes(mut self, bytes: usize) -> Self {
+        self.max_body_bytes = bytes.max(1);
+        self
+    }
+
+    #[inline]
+    pub fn max_body_bytes(&self) -> usize {
+        self.max_body_bytes
+    }
+
+    /// Limit the summed header name/value bytes.
+    #[must_use]
+    pub fn with_max_header_bytes(mut self, bytes: usize) -> Self {
+        self.max_header_bytes = bytes.max(1);
+        self
+    }
+
+    #[inline]
+    pub fn max_header_bytes(&self) -> usize {
+        self.max_header_bytes
+    }
+
+    /// Limit the number of request headers.
+    #[must_use]
+    pub fn with_max_headers(mut self, count: usize) -> Self {
+        self.max_headers = count.max(1);
+        self
+    }
+
+    #[inline]
+    pub fn max_headers(&self) -> usize {
+        self.max_headers
+    }
+
+    /// Mark session cookies `Secure`; required whenever the server is on HTTPS.
+    #[must_use]
+    pub fn with_cookie_secure(mut self, secure: bool) -> Self {
+        self.cookie_secure = secure;
+        self
+    }
+
+    #[inline]
+    pub fn cookie_secure(&self) -> bool {
+        self.cookie_secure
+    }
+
+    /// Allow an origin to call the API cross-origin (repeatable).
+    #[must_use]
+    pub fn with_allowed_origin(mut self, origin: impl Into<String>) -> Self {
+        let origin = origin.into();
+        if !origin.trim().is_empty() && !self.allowed_origins.contains(&origin) {
+            self.allowed_origins.push(origin);
+        }
+        self
+    }
+
+    #[inline]
+    pub fn allowed_origins(&self) -> &[String] {
+        &self.allowed_origins
+    }
+
+    /// Require `X-HighOrder-Auth: <token>` before trusting identity headers.
+    #[must_use]
+    pub fn with_auth_token(mut self, token: impl Into<String>) -> Self {
+        self.auth_token = Some(token.into());
+        self
+    }
+
+    #[inline]
+    pub fn auth_token(&self) -> Option<&str> {
+        self.auth_token.as_deref()
     }
 
     /// Resolves the configuration into a socket address.
@@ -146,5 +261,32 @@ mod tests {
     #[test]
     fn rejects_garbage_host() {
         assert!(ServerConfig::new("not a host", 8080).socket_addr().is_err());
+    }
+
+    #[test]
+    fn security_limits_have_safe_defaults_and_builders() {
+        let config = ServerConfig::default();
+        assert_eq!(config.max_body_bytes(), 1024 * 1024);
+        assert_eq!(config.max_header_bytes(), 32 * 1024);
+        assert_eq!(config.max_headers(), 100);
+        assert!(!config.cookie_secure());
+        assert!(config.allowed_origins().is_empty());
+        assert!(config.auth_token().is_none());
+
+        let config = config
+            .with_max_body_bytes(10)
+            .with_max_header_bytes(20)
+            .with_max_headers(3)
+            .with_cookie_secure(true)
+            .with_allowed_origin("https://app.example")
+            .with_allowed_origin("https://app.example")
+            .with_auth_token("secret");
+
+        assert_eq!(config.max_body_bytes(), 10);
+        assert_eq!(config.max_header_bytes(), 20);
+        assert_eq!(config.max_headers(), 3);
+        assert!(config.cookie_secure());
+        assert_eq!(config.allowed_origins(), ["https://app.example"]);
+        assert_eq!(config.auth_token(), Some("secret"));
     }
 }

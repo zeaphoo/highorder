@@ -88,6 +88,7 @@ pub fn length(value: &Value) -> Option<usize> {
 pub const TYPE_NAMES: &[&str] = &[
     "null", "bool", "boolean", "int", "integer", "uint", "float", "bigint", "decimal", "number",
     "char", "string", "str", "list", "array", "tuple", "object", "range", "function", "iterator",
+    "date", "datetime",
 ];
 
 /// Whether `name` is a type name `is`/`as` accept.
@@ -112,6 +113,8 @@ pub fn is_type(value: &Value, name: &str) -> bool {
         "float" => value.is_float(),
         "bigint" => value.is_bigint(),
         "decimal" => value.is_decimal(),
+        "date" => value.is_date(),
+        "datetime" => value.is_datetime(),
         "number" => value.is_number(),
         "char" => value.as_char().is_some(),
         "string" | "str" => value.is_string(),
@@ -415,6 +418,34 @@ pub fn cast(value: &Value, target: &str) -> Result<Value, CastError> {
                 actual: value.type_info(),
             })
         }
+        "date" => {
+            if value.is_date() {
+                return Ok(value.clone());
+            }
+            if let Some(text) = value.as_string() {
+                if let Some(date) = crate::value::date::DateValue::parse(text.as_str()) {
+                    return Ok(Value::date_value(date));
+                }
+            }
+            Err(CastError::NotConvertible {
+                expected: "date",
+                actual: value.type_info(),
+            })
+        }
+        "datetime" => {
+            if value.is_datetime() {
+                return Ok(value.clone());
+            }
+            if let Some(text) = value.as_string() {
+                if let Some(instant) = crate::value::date::DateTimeValue::parse(text.as_str()) {
+                    return Ok(Value::datetime_value(instant));
+                }
+            }
+            Err(CastError::NotConvertible {
+                expected: "datetime",
+                actual: value.type_info(),
+            })
+        }
         "string" | "str" => Ok(Value::string(display_string(value))),
         "bool" | "boolean" => Ok(Value::bool(is_truthy(value))),
         other => Err(CastError::UnknownTarget(Hash::type_hash([other]))),
@@ -495,6 +526,20 @@ mod tests {
             cast(&Value::integer(1), "wat"),
             Err(CastError::UnknownTarget(_))
         ));
+    }
+
+    #[test]
+    fn dates_and_datetimes_cast_and_stay_distinct() {
+        let date = cast(&Value::string("2024-05-06"), "date").unwrap();
+        assert!(date.is_date());
+        assert_eq!(date.to_string(), "2024-05-06");
+        assert!(cast(&Value::string("2024-13-06"), "date").is_err());
+
+        let instant = cast(&Value::string("2024-05-06T07:08:09Z"), "datetime").unwrap();
+        assert!(instant.is_datetime());
+        assert_eq!(instant.to_string(), "2024-05-06T07:08:09Z");
+        assert!(!instant.is_date());
+        assert_eq!(cast(&date, "string").unwrap(), Value::string("2024-05-06"));
     }
 
     #[test]

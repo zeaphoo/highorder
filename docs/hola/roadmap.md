@@ -6,9 +6,10 @@
 "这一阶段要新增哪些可执行材料"。对象当前状态以 [`spec-status.md`](./spec-status.md)
 和 `crates/hola_bytecode/src/registry.rs` 为准。
 
-> 状态：P0（基建）、P3a（值层纯函数）、P3b（`bigint`/`decimal`）、P3c（正则）、
-> P0–P5 已完成；P6 服务端路径已完成（客户端视觉映射与 golden/e2e 语料留到 P8）；
-> P7 工具链/编辑器已完成；下一阶段是 P8 一致性与加固。
+> 状态：P0–P7 已完成；P8 的一致性、加固、HTTP/Store 安全、UI 交互、语言剩余口子
+> 已按路线落地。剩余是可选优化（二进制 `.hob`、nightly 长跑、Windows 运行时 CI）。
+> 当前状态以 [spec-status.md](./spec-status.md) 与
+> `crates/hola_bytecode/src/registry.rs` 为准。
 
 ## 1. 原则
 
@@ -31,11 +32,13 @@
 - VM 59 条指令、异步、预算、取消、Miri、属性测试；
 - 编辑器 wasm、渲染树协议、React 客户端、最小 HTTP 服务。
 
-已定义未实现（📝）：流控、失败、高阶函数、正则、日期、数据模型、查询、事务、迁移、
-`Page` 服务端、`Serve`/`Service`/WS、多文件编译、约一半 UI 对象。
+已落地：流控、失败、高阶函数、正则、日期/时间、数据模型（Memory/Session/Store）、
+查询/聚合、事务与幂等键、迁移、`Page` 服务端、`Serve`/`Service`/WS、多文件编译、
+UI 名称与交互映射、HTTP 限额/同源/路径安全、真实身份头与登录重签、SQLite Store、
+JSON 会话后端。
 
-定义不足（❓）：`Schema` 引用完整性、`Aggregate` 多字段分组命名、`filter` 嵌套字段、
-`Each.as`、`Match` 进命令位置、`Function` 失败报告、会话传输细节。
+剩余 ❓/可选：`lookup` 的跨表 join（当前是列表内查找）、`Fn.now`/`Fn.today`（不注入
+时钟）、二进制 `.hob`、Windows 运行时 CI、nightly fuzz/bench 长跑。
 
 ## 3. 路线
 
@@ -223,12 +226,13 @@ file id；CLI 位置参数接受文件或目录。
 写入校验（`required`/类型/`Enum`/`default`/`unique_keys`）与读侧 `default`/`null`
 合成已实现。`Schema.index` 解析但当前实现忽略（规范允许）；`Aggregate` 已实现。
 `Validate` 已支持 required/长度/min/max/equals/required_if/format/pattern；
-`shape:` 目前只复用 required 基线。
+`shape:` 复用完整的 `Property` 约束基线。
 `Transaction` 已支持快照/回滚、子对象与 `steps:`、步骤白名单、`into.results`，
-并拒绝步骤级 `when`/`on_error`/`into`（因此步骤之间不可观察彼此结果）。
+并拒绝步骤级 `when`/`on_error`/`into`（因此步骤之间不可观察彼此结果）；
+`idempotency_key` 通过 Store 保留表跨执行去重。
 `Property` 的长度/范围/`pattern`/`format` 约束已接入写入校验与 `Validate.shape`。
 `Property.unique` 与 `ValidateLocals` 兼容写法也已落地。
-未做：`Store`/`Session`、`Property.validate` / `Validate.validate`。
+`Property.validate` / `Validate.validate` 已接 `Function`；`Store`/`Session` 已实现。
 
 ### P5 Store + Session + Migration（✅ 已完成）
 

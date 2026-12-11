@@ -50,11 +50,26 @@ pub fn parse_expression(tokens: &[Token]) -> Result<Expr, SyntaxError> {
 struct ExpressionParser<'a> {
     tokens: &'a [Token],
     cursor: usize,
+    /// Returned by `peek` after the last token, so a construct which looks one
+    /// token ahead cannot index past the slice.
+    eof: Token,
 }
 
 impl<'a> ExpressionParser<'a> {
     fn new(tokens: &'a [Token]) -> Self {
-        Self { tokens, cursor: 0 }
+        let span = tokens
+            .last()
+            .map(|token| Span::new(token.span.end, token.span.end))
+            .unwrap_or_else(Span::empty);
+        Self {
+            tokens,
+            cursor: 0,
+            eof: Token {
+                kind: TokenKind::Unknown,
+                value: String::new(),
+                span,
+            },
+        }
     }
 
     fn parse_precedence(&mut self, precedence: Precedence) -> Result<Expr, SyntaxError> {
@@ -164,14 +179,14 @@ impl<'a> ExpressionParser<'a> {
     }
 
     fn parse_infix(&mut self, left: Expr) -> Result<Expr, SyntaxError> {
-        let token = self.peek();
-        let precedence = self.get_precedence(token.kind);
+        let kind = self.peek().kind;
+        let precedence = self.get_precedence(kind);
 
         self.advance(); // Consume operator
 
         // `**` is right associative: its right-hand side is parsed below the
         // operator's own precedence, so `2 ** 3 ** 2` groups to the right.
-        if token.kind == TokenKind::StarStar {
+        if kind == TokenKind::StarStar {
             let right = self.parse_precedence(Precedence::Unary)?;
 
             return Ok(Expr::binary(left, BinaryOperator::Power, right));
@@ -180,7 +195,7 @@ impl<'a> ExpressionParser<'a> {
         let right = self.parse_precedence(precedence)?;
 
         // Check if this is a logical operator
-        match token.kind {
+        match kind {
             TokenKind::AndAnd => {
                 let span = Span::union_span(left.span, right.span);
 
@@ -198,7 +213,7 @@ impl<'a> ExpressionParser<'a> {
                 ))
             }
             _ => {
-                let operator = self.get_binary_operator(token.kind)?;
+                let operator = self.get_binary_operator(kind)?;
 
                 Ok(Expr::binary(left, operator, right))
             }
@@ -255,8 +270,8 @@ impl<'a> ExpressionParser<'a> {
         token
     }
 
-    fn peek(&self) -> &'a Token {
-        &self.tokens[self.cursor]
+    fn peek(&self) -> &Token {
+        self.tokens.get(self.cursor).unwrap_or(&self.eof)
     }
 
     /// The span to report an end-of-expression problem with.
@@ -558,4 +573,30 @@ fn unexpected(token: &Token, where_: &str) -> SyntaxError {
     };
 
     SyntaxError::new(message, token.span)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tokenizer::Tokenizer;
+
+    fn expression(source: &str) -> Result<Expr, SyntaxError> {
+        let wrapped = format!("{{{{ {source} }}}}");
+        let tokens = Tokenizer::new(&wrapped)
+            .filter(|token| {
+                !matches!(
+                    token.kind,
+                    TokenKind::LBraceLBrace | TokenKind::RBraceRBrace
+                )
+            })
+            .collect::<Vec<_>>();
+        parse_expression(&tokens)
+    }
+
+    #[test]
+    fn an_unclosed_index_is_a_syntax_error_not_a_panic() {
+        for source in ["a[", "a[1", "a[:", "a[1:", "a[1:2"] {
+            assert!(expression(source).is_err(), "{source}");
+        }
+    }
 }

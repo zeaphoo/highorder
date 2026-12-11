@@ -5,7 +5,9 @@
 >
 > 状态：**对象名已实现，视觉映射覆盖 56 个对象**。Page golden 实际产出的 38 个
 > UI 名称都有 React 注册组件（`packages/webclient-react/src/render/components.jsx`），
-> 不会落到 `Unknown`；`Qrcode`/`Clock` 等仍是语义占位，像素由主题包决定。
+> 不会落到 `Unknown`。`Qrcode` 画真实二维码矩阵，`Clock` 使用页面注入的
+> `time`/`now`（没有时读浏览器时钟），`DataTable` 支持排序/分页/选择，表单对象
+> 通过 `onAction` 报告值；像素细节仍由主题包决定。
 >
 > **界面对象的子对象直接写在对象体内**，不通过 `elements:` 属性：
 >
@@ -23,11 +25,11 @@
 | `Column` | `locals`、`style` | 纵向布局；子对象直接写 |
 | `Row` | `locals`、`style` | 横向布局；子对象直接写 |
 | `Card` | `title`、`sub_title`、`text`、`image_src`、`locals`、`show_border`、`style` | 卡片；子对象直接写 |
-| `CardSwiper` | `title`、`style` | 横向滑动卡片；子对象直接写 |
+| `CardSwiper` | `title`、`style` | 横向滑动卡片；子对象直接写；有前后箭头与 snap 滚动 |
 | `Header` | `style` | 页头；子对象直接写，具名槽位 `start`/`end`/`left`/`right` 由渲染器解释 |
 | `Footer` | 同 `Header` | 页脚 |
-| `Navbar` | `title`、`show_back`、`show_home`、`show_profile`、`style` | 顶部导航；子对象直接写 |
-| `SideBar` | `locals`、`style` | 侧边栏；子对象直接写 |
+| `Navbar` | `title`、`show_back`、`show_home`、`show_profile`、`collapsible`、`open`、`style` | 顶部导航；子对象直接写；移动端有折叠按钮 |
+| `SideBar` | `locals`、`collapsible`、`open`、`style` | 侧边栏；子对象直接写；移动端可折叠 |
 | `Menu` | `label`、`icon`、`style` | 下拉菜单；子对象是 `MenuItem` |
 | `MenuItem` | `label`、`text`、`icon`、`visible`、`disable`、`disable_text`、`events`、`route`、`open_url`、`open_modal` | 菜单项 |
 | `NavMenu` | — | 导航菜单列表；子对象直接写 |
@@ -35,8 +37,8 @@
 | `TabBar` | `tabs`（`text`、`href`、`checked`）、`style` | 标签栏 |
 | `ActionBar` | `style` | 动作栏；子对象直接写 |
 | `PopupMenu` | `icon` | 弹出菜单；子对象是 `MenuItem` |
-| `DataTable` | `data`（`Query`）、`paginator`、`style` | 数据表格；子对象是 `TableColumn` |
-| `TableColumn` | `field`、`label`、`style` | 表格列；自定义单元格可写子对象 |
+| `DataTable` | `data`（`Query`）、`rows`、`paginator`、`page_size`、`sort`、`selectable`、`style` | 数据表格；子对象是 `TableColumn`；列可排序、可翻页、可选中 |
+| `TableColumn` | `field`、`label`、`sortable`、`style` | 表格列；`sortable: true` 时表头可点击排序 |
 | `TableView` | `columns`、`rows`、`show`（`header`、`inner_column`、`inner_row`） | 静态表格 |
 | `Divider` / `Separator` | `visible`、`style` | 分隔线 |
 
@@ -64,8 +66,8 @@
 | `Avatar` | `image_src`、`label` / `text`、`style` | 头像 |
 | `Tag` | `text`、`color`、`style` | 标签 |
 | `Progressbar` | `percent`、`value`、`total`、`width_size`、`style` | 进度条 |
-| `Clock` | `show_date`、`style` | 时钟 |
-| `Qrcode` | `code`、`size`、`level`、`text`、`style` | 二维码 |
+| `Clock` | `time`（注入值）、`now`、`timezone`、`show_date`、`style` | 时钟；有 `time`/`now` 时不读浏览器时钟 |
+| `Qrcode` | `code`、`size`、`level`、`error_correction`、`text`、`style` | 二维码；渲染 SVG 矩阵 |
 | `Hero` | `title`、`text`、`image_src`、`style` | 首屏区域 |
 | `Logo` | `text`、`image_src`、`style` | Logo |
 

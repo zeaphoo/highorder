@@ -303,6 +303,46 @@ impl DecimalValue {
         Some(if negative { value.negate() } else { value })
     }
 
+    /// Round to `scale` decimal places with an explicit mode.
+    ///
+    /// Modes are `half_even`, `half_up`, `down` (toward zero), `up` (away
+    /// from zero), `floor` and `ceiling`.
+    pub fn round_to_mode(&self, scale: u32, mode: &str) -> Option<Self> {
+        if scale >= self.scale {
+            let factor = pow10(scale - self.scale)?;
+            return Some(Self::new(&self.coefficient * factor, scale));
+        }
+
+        let factor = pow10(self.scale - scale)?;
+        let negative = self.coefficient.is_negative();
+        let magnitude = self.coefficient.abs();
+        let mut quotient = &magnitude / &factor;
+        let remainder = &magnitude % &factor;
+        let twice = &remainder * BigInt::from(2u8);
+
+        let bump = match mode {
+            "down" | "trunc" => false,
+            "up" => !remainder.is_zero(),
+            "half_up" => twice >= factor,
+            "floor" => negative && !remainder.is_zero(),
+            "ceiling" => !negative && !remainder.is_zero(),
+            // The default and every unrecognised spelling: bankers' rounding.
+            _ => match twice.cmp(&factor) {
+                Ordering::Greater => true,
+                Ordering::Equal => !(&quotient % 2u8).is_zero(),
+                Ordering::Less => false,
+            },
+        };
+
+        if bump {
+            quotient += 1;
+        }
+        if negative {
+            quotient = -quotient;
+        }
+        Some(Self::new(quotient, scale))
+    }
+
     /// Round to `scale` decimal places, half-even.
     pub fn round_to(&self, scale: u32) -> Option<Self> {
         if scale >= self.scale {

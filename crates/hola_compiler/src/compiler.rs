@@ -17,6 +17,10 @@ use hola_parser::ast::{
     AstRoot, BinaryOperator, Expr, ExprKind, LiteralKind, LogicalOperator, NumberValue, ObjectNode,
     Properties, PropertyValue, PropertyValueKind, UnaryOperator,
 };
+use hola_parser::{
+    expression_parser,
+    tokenizer::{TokenKind, Tokenizer},
+};
 
 use crate::{
     CompileError, CompiledFile, CompiledProgram, DataContainer, DataDecl, FunctionRegistry,
@@ -102,6 +106,7 @@ struct FieldDef {
     max: Option<ConstValue>,
     pattern: Option<String>,
     format: Option<String>,
+    validate: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -115,6 +120,7 @@ enum ValidateRule {
     RequiredIf(Expr),
     Format(String, String),
     Pattern(String),
+    Function(String),
 }
 
 /// The keys a command hands to its handler. `when` and `on_error` are
@@ -1135,6 +1141,17 @@ pub fn compile_with_sources(
 
     let (functions, actions) = collect_callables(root, &sources)?;
     let memory = collect_memory(root)?;
+    for def in &memory {
+        for field in &def.fields {
+            if let Some(name) = &field.validate {
+                if !functions.iter().any(|function| function.name == *name) {
+                    return Err(CompileError::new(format!(
+                        "Property.validate names unknown Function `{name}`"
+                    )));
+                }
+            }
+        }
+    }
     let components = collect_components(root)?;
     let mut compiled = Vec::with_capacity(programs.len());
 
@@ -1280,6 +1297,7 @@ fn collect_memory(root: &AstRoot) -> Result<Vec<MemoryDef>, CompileError> {
 
             let fields = memory_fields(child)?;
             let unique_keys = memory_unique_keys(child, &fields)?;
+            memory_indexes(child, &fields)?;
 
             let Some(index) = positions.get(&address).copied() else {
                 positions.insert(address.clone(), defs.len());
@@ -1428,6 +1446,43 @@ fn memory_unique_keys(
     Ok(keys)
 }
 
+/// `Schema.index` is a performance hint, but a name which is not a field is a
+/// typo: silently ignoring it would make the declaration a lie.
+fn memory_indexes(shape: &ObjectNode, fields: &[FieldDef]) -> Result<(), CompileError> {
+    let Some(value) = shape.properties.get("index") else {
+        return Ok(());
+    };
+
+    let names = match &value.kind {
+        PropertyValueKind::Literal(LiteralKind::String(name)) => vec![name.clone()],
+        PropertyValueKind::List(items) => items
+            .iter()
+            .map(|item| match &item.kind {
+                PropertyValueKind::Literal(LiteralKind::String(name)) => Ok(name.clone()),
+                _ => Err(CompileError::new("`index` entries must be strings")
+                    .at(item.span, item.span)
+                    .with_file(shape.file)),
+            })
+            .collect::<Result<Vec<_>, _>>()?,
+        _ => {
+            return Err(CompileError::new("`index` must be a string or a list")
+                .at(value.span, value.span)
+                .with_file(shape.file))
+        }
+    };
+
+    for name in names {
+        if !fields.iter().any(|field| field.name == name) {
+            return Err(
+                CompileError::new(format!("`index` names undeclared field `{name}`"))
+                    .at(value.span, value.span)
+                    .with_file(shape.file),
+            );
+        }
+    }
+    Ok(())
+}
+
 fn memory_fields(shape: &ObjectNode) -> Result<Vec<FieldDef>, CompileError> {
     let mut fields = Vec::new();
 
@@ -1537,6 +1592,19 @@ fn memory_fields(shape: &ObjectNode) -> Result<Vec<FieldDef>, CompileError> {
             })
             .transpose()?;
 
+        let validate = child
+            .properties
+            .get("validate")
+            .map(|value| match &value.kind {
+                PropertyValueKind::Literal(LiteralKind::String(name)) => Ok(name.clone()),
+                _ => Err(
+                    CompileError::new("Property.validate must be a Function name")
+                        .at(value.span, value.span)
+                        .with_file(shape.file),
+                ),
+            })
+            .transpose()?;
+
         fields.push(FieldDef {
             name,
             data_type,
@@ -1550,10 +1618,79 @@ fn memory_fields(shape: &ObjectNode) -> Result<Vec<FieldDef>, CompileError> {
             max,
             pattern,
             format,
+            validate,
         });
     }
 
     Ok(fields)
+}
+
+enum TemplatePart {
+    Text(String),
+    Path(String),
+}
+
+/// Parse a `Format` template into literal runs and `{path}` placeholders.
+fn parse_template(template: &str) -> Result<Vec<TemplatePart>, String> {
+    let mut parts = Vec::new();
+    let mut literal = String::new();
+    let mut chars = template.char_indices().peekable();
+
+    while let Some((index, ch)) = chars.next() {
+        match ch {
+            '{' if chars.peek().is_some_and(|(_, next)| *next == '{') => {
+                chars.next();
+                literal.push('{');
+            }
+            '}' if chars.peek().is_some_and(|(_, next)| *next == '}') => {
+                chars.next();
+                literal.push('}');
+            }
+            '{' => {
+                if !literal.is_empty() {
+                    parts.push(TemplatePart::Text(std::mem::take(&mut literal)));
+                }
+                let mut path = String::new();
+                let mut closed = false;
+                for (_, next) in chars.by_ref() {
+                    if next == '}' {
+                        closed = true;
+                        break;
+                    }
+                    path.push(next);
+                }
+                if !closed {
+                    return Err(format!("placeholder at byte {index} is not closed"));
+                }
+                if path.trim().is_empty() {
+                    return Err(format!("placeholder at byte {index} has no path"));
+                }
+                parts.push(TemplatePart::Path(path.trim().to_owned()));
+            }
+            '}' => literal.push('}'),
+            other => literal.push(other),
+        }
+    }
+
+    if !literal.is_empty() {
+        parts.push(TemplatePart::Text(literal));
+    }
+    Ok(parts)
+}
+
+/// Parse a legacy string expression with the same Pratt parser `{{ }}` uses.
+fn parse_legacy_expression(text: &str) -> Result<Expr, String> {
+    let source = format!("{{{{ {text} }}}}");
+    let tokens = Tokenizer::new(&source)
+        .filter(|token| {
+            !matches!(
+                token.kind,
+                TokenKind::LBraceLBrace | TokenKind::RBraceRBrace
+            )
+        })
+        .collect::<Vec<_>>();
+
+    expression_parser::parse_expression(&tokens).map_err(|error| error.to_string())
 }
 
 fn const_value(value: &PropertyValue) -> ConstValue {
@@ -1977,6 +2114,9 @@ struct Compiler<'r> {
     event_slot: usize,
     /// Effect objects appended by UI commands.
     effects_slot: usize,
+    /// Committed `Transaction.idempotency_key` results, persisted by the host
+    /// alongside the declared Store slots.
+    idempotency_slot: usize,
 }
 
 impl<'r> Compiler<'r> {
@@ -2030,6 +2170,7 @@ impl<'r> Compiler<'r> {
             user_slot: 0,
             event_slot: 0,
             effects_slot: 0,
+            idempotency_slot: 0,
         }
     }
 
@@ -2529,6 +2670,11 @@ impl<'r> Compiler<'r> {
             Hash::type_hash(["_ho_effects"]),
             Some(ConstValue::Vec(Vec::new())),
         );
+
+        self.idempotency_slot = self.unit.declare_global(
+            Hash::type_hash(["_ho_idempotency"]),
+            Some(ConstValue::Object(std::collections::BTreeMap::new())),
+        );
     }
 
     fn compile_function(&mut self, function: &FunctionDef) -> Result<(), CompileError> {
@@ -2772,8 +2918,10 @@ impl<'r> Compiler<'r> {
                 return self.compile_effect(node);
             }
             "Transaction" => return self.compile_transaction(node),
+            "ConditionCheck" => return self.compile_condition_check(node),
+            "SetSession" => return self.compile_set_session(node),
             "InvokeFunction" => return self.compile_invoke_function(node),
-            "InvokeAction" => return self.compile_invoke_action(node),
+            "InvokeAction" | "ExecuteAction" => return self.compile_invoke_action(node),
             "InvokeRoutine" => return self.compile_invoke_routine(node),
             "Match" => {
                 return Err(CompileError::new(
@@ -3138,6 +3286,91 @@ impl<'r> Compiler<'r> {
         Ok(())
     }
 
+    /// `ConditionCheck` is the compatibility spelling of a conditional command
+    /// body: `condition` true runs the children, false runs `on_false`.
+    fn compile_condition_check(
+        &mut self,
+        node: &ObjectNode,
+    ) -> Result<Option<usize>, CompileError> {
+        let Some(condition) = node.properties.get("condition") else {
+            return Err(CompileError::new("ConditionCheck.condition is required")
+                .at(node.name_span_or_whole(), node.span));
+        };
+        let slot = self.alloc();
+        self.compile_property(condition, slot)?;
+
+        let otherwise = self.fresh_label();
+        let end = self.fresh_label();
+        self.jump_if_not_to(slot, otherwise);
+        self.compile_commands(&node.children)?;
+        self.jump_to(end);
+        self.place_label(otherwise);
+
+        if let Some(value) = node.properties.get("on_false") {
+            match &value.kind {
+                PropertyValueKind::Object(command) => {
+                    self.compile_command(command)?;
+                }
+                PropertyValueKind::List(items) => {
+                    for item in items {
+                        let PropertyValueKind::Object(command) = &item.kind else {
+                            return Err(CompileError::new("on_false entries must be commands")
+                                .at(item.span, item.span));
+                        };
+                        self.compile_command(command)?;
+                    }
+                }
+                _ => {
+                    return Err(CompileError::new(
+                        "ConditionCheck.on_false must be a command or a list of commands",
+                    )
+                    .at(value.span, value.span))
+                }
+            }
+        }
+
+        self.place_label(end);
+        Ok(None)
+    }
+
+    /// `SetSession { session: { name: value } }` writes declared `session.*`
+    /// slots directly. Setting `user` is deliberately not available: identity
+    /// is authenticated by the host, not assigned by a document.
+    fn compile_set_session(&mut self, node: &ObjectNode) -> Result<Option<usize>, CompileError> {
+        if let Some(value) = node.properties.get("user") {
+            return Err(CompileError::new(
+                "SetSession.user is not supported: authentication is the host's job",
+            )
+            .at(value.span, value.span));
+        }
+        let Some(value) = node.properties.get("session") else {
+            return Err(CompileError::new("SetSession.session is required")
+                .at(node.name_span_or_whole(), node.span));
+        };
+        let PropertyValueKind::Object(session) = &value.kind else {
+            return Err(CompileError::new("SetSession.session must be an object")
+                .at(value.span, value.span));
+        };
+
+        for property in &session.properties {
+            let address = format!("session.{}", property.key);
+            let Some(slot) = self.globals.get(&address).copied() else {
+                return Err(CompileError::new(format!(
+                    "SetSession names undeclared session slot `{address}`"
+                ))
+                .at(property.value.span, property.value.span));
+            };
+            let value_slot = self.alloc();
+            self.compile_property(&property.value, value_slot)?;
+            self.emit(Kind::GlobalSet {
+                slot,
+                value: Address::new(value_slot),
+            });
+        }
+
+        Ok(None)
+    }
+
     fn compile_transaction(&mut self, node: &ObjectNode) -> Result<Option<usize>, CompileError> {
         let mut steps = node.children.clone();
 
@@ -3188,12 +3421,47 @@ impl<'r> Compiler<'r> {
             }
         }
 
+        let into = self.compile_into_name(node)?;
         let when = self.compile_condition(node)?;
         let end = self.fresh_label();
 
         if let Some(condition) = when {
             self.jump_if_not_to(condition, end);
         }
+
+        // An idempotency key is checked and committed through a host-persisted
+        // table. The value is the result object, so a retry returns exactly the
+        // first attempt's answer without running the steps again.
+        let idempotency = if let Some(value) = node.properties.get("idempotency_key") {
+            let key = self.alloc();
+            self.compile_property(value, key)?;
+            let table = self.alloc();
+            self.emit(Kind::GlobalGet {
+                slot: self.idempotency_slot,
+                out: Output::keep(Address::new(table)),
+            });
+            let cached = self.alloc();
+            self.emit(Kind::IndexGet {
+                target: Address::new(table),
+                index: Address::new(key),
+                out: Output::keep(Address::new(cached)),
+            });
+            let run = self.fresh_label();
+            self.jump_if_null_to(cached, run);
+            let object = self.alloc();
+            self.emit(Kind::Copy {
+                addr: Address::new(cached),
+                out: Output::keep(Address::new(object)),
+            });
+            if let Some(name) = &into {
+                self.emit_into(name, object)?;
+            }
+            self.jump_to(end);
+            self.place_label(run);
+            Some((key, table))
+        } else {
+            None
+        };
 
         self.emit(Kind::BeginTransaction);
 
@@ -3249,8 +3517,20 @@ impl<'r> Compiler<'r> {
             out: Output::keep(Address::new(object)),
         });
 
-        if let Some(name) = self.compile_into_name(node)? {
-            self.emit_into(&name, object)?;
+        if let Some(name) = &into {
+            self.emit_into(name, object)?;
+        }
+
+        if let Some((key, table)) = idempotency {
+            self.emit(Kind::IndexSet {
+                target: Address::new(table),
+                index: Address::new(key),
+                value: Address::new(object),
+            });
+            self.emit(Kind::GlobalSet {
+                slot: self.idempotency_slot,
+                value: Address::new(table),
+            });
         }
 
         self.place_label(end);
@@ -3322,6 +3602,13 @@ impl<'r> Compiler<'r> {
                             ValidateRule::Format(format.clone(), pattern.to_owned()),
                         );
                     }
+                }
+                if let Some(validate) = &field.validate {
+                    push_rule(
+                        &mut rules,
+                        &field.name,
+                        ValidateRule::Function(validate.clone()),
+                    );
                 }
             }
         }
@@ -3421,12 +3708,17 @@ impl<'r> Compiler<'r> {
                             .at(value.span, value.span))
                         }
                     },
-                    "validate" => {
-                        return Err(
-                            CompileError::new("Validate.validate is not implemented yet")
-                                .at(value.span, value.span),
-                        )
-                    }
+                    "validate" => match &value.kind {
+                        PropertyValueKind::Literal(LiteralKind::String(name)) => {
+                            ValidateRule::Function(name.clone())
+                        }
+                        _ => {
+                            return Err(CompileError::new(
+                                "Validate.validate must be a Function name",
+                            )
+                            .at(value.span, value.span))
+                        }
+                    },
                     other => {
                         return Err(
                             CompileError::new(format!("unknown Validate rule `{other}`"))
@@ -3532,6 +3824,46 @@ impl<'r> Compiler<'r> {
             }
             ValidateRule::Pattern(pattern) => {
                 self.validate_pattern(errors, current, field, pattern, "pattern", field_done);
+            }
+            ValidateRule::Function(name) => {
+                let function = self
+                    .functions
+                    .iter()
+                    .find(|function| function.name == *name)
+                    .cloned()
+                    .ok_or_else(|| {
+                        CompileError::new(format!(
+                            "Validate.validate names unknown Function `{name}`"
+                        ))
+                    })?;
+                if function.keys.len() != 1 {
+                    return Err(CompileError::new(format!(
+                        "validation Function `{name}` must take exactly one parameter"
+                    )));
+                }
+
+                let pass = self.fresh_label();
+                let args = self.alloc_n(1);
+                self.emit(Kind::Copy {
+                    addr: Address::new(current),
+                    out: Output::keep(Address::new(args)),
+                });
+                let result = self.alloc();
+                let hash = Hash::type_hash(function.path.as_slice());
+                self.emit(Kind::Call {
+                    hash,
+                    addr: Address::new(args),
+                    args: 1,
+                    out: Output::keep(Address::new(result)),
+                });
+                self.emit(Kind::Await {
+                    addr: Address::new(result),
+                    out: Output::keep(Address::new(result)),
+                });
+                self.jump_if_to(result, pass);
+                self.emit_validate_error(errors, field, "validate");
+                self.jump_to(field_done);
+                self.place_label(pass);
             }
         }
 
@@ -4545,6 +4877,14 @@ impl<'r> Compiler<'r> {
                         .map(ConstValue::String)
                         .unwrap_or(ConstValue::Null),
                 );
+                object.insert(
+                    "validate".to_owned(),
+                    field
+                        .validate
+                        .clone()
+                        .map(ConstValue::String)
+                        .unwrap_or(ConstValue::Null),
+                );
                 ConstValue::Object(object)
             })
             .collect::<Vec<_>>();
@@ -4880,7 +5220,18 @@ impl<'r> Compiler<'r> {
     }
 
     fn compile_invoke_action(&mut self, node: &ObjectNode) -> Result<Option<usize>, CompileError> {
-        let name = string_property(node, "name", "InvokeAction")?;
+        let name = node
+            .properties
+            .get("name")
+            .or_else(|| node.properties.get("action"))
+            .and_then(|value| match &value.kind {
+                PropertyValueKind::Literal(LiteralKind::String(name)) => Some(name.clone()),
+                _ => None,
+            })
+            .ok_or_else(|| {
+                CompileError::new(format!("{}.name is required", node.name))
+                    .at(node.name_span_or_whole(), node.span)
+            })?;
         let action = self
             .actions
             .iter()
@@ -5146,6 +5497,14 @@ impl<'r> Compiler<'r> {
                     return self.compile_local_value(object, out_slot);
                 }
 
+                if object.name == "Expr" {
+                    return self.compile_legacy_expr(object, out_slot);
+                }
+
+                if object.name == "Format" {
+                    return self.compile_legacy_format(object, out_slot);
+                }
+
                 // A value is built from properties only, so children here are
                 // not data the compiler can produce — they used to be dropped,
                 // which made a nested block disappear without a word.
@@ -5161,6 +5520,93 @@ impl<'r> Compiler<'r> {
             }
             PropertyValueKind::Expression(expr) => self.compile_expr(expr, out_slot),
         }
+    }
+
+    /// `Expr { expr: "it.done" }`: the string is parsed as the same expression
+    /// syntax `{{ it.done }}` uses, then compiled by the one expression path.
+    fn compile_legacy_expr(
+        &mut self,
+        object: &ObjectNode,
+        out_slot: usize,
+    ) -> Result<(), CompileError> {
+        let Some(value) = object.properties.get("expr") else {
+            return Err(CompileError::new("Expr.expr is required")
+                .at(object.name_span_or_whole(), object.span));
+        };
+        let PropertyValueKind::Literal(LiteralKind::String(text)) = &value.kind else {
+            return Err(
+                CompileError::new("Expr.expr must be a string literal").at(value.span, value.span)
+            );
+        };
+
+        let expression = parse_legacy_expression(text).map_err(|message| {
+            CompileError::new(format!("Expr.expr is not a valid expression: {message}"))
+                .at(value.span, value.span)
+        })?;
+        self.compile_expr(&expression, out_slot)
+    }
+
+    /// `Format { format: "Hello {it.name}" }`: named placeholders, expanded by
+    /// concatenating the `str` of each value. `{{` and `}}` are literal braces.
+    fn compile_legacy_format(
+        &mut self,
+        object: &ObjectNode,
+        out_slot: usize,
+    ) -> Result<(), CompileError> {
+        let Some(value) = object.properties.get("format") else {
+            return Err(CompileError::new("Format.format is required")
+                .at(object.name_span_or_whole(), object.span));
+        };
+        let PropertyValueKind::Literal(LiteralKind::String(template)) = &value.kind else {
+            return Err(CompileError::new("Format.format must be a string literal")
+                .at(value.span, value.span));
+        };
+
+        let parts = parse_template(template).map_err(|message| {
+            CompileError::new(format!("Format.format is invalid: {message}"))
+                .at(value.span, value.span)
+        })?;
+
+        if parts.is_empty() {
+            self.load_literal(&LiteralKind::String(std::string::String::new()), out_slot);
+            return Ok(());
+        }
+
+        let count = parts.len();
+        let slots = self.alloc_n(count);
+        let mut size_hint = 0usize;
+        for (index, part) in parts.into_iter().enumerate() {
+            let slot = slots + index;
+            match part {
+                TemplatePart::Text(text) => {
+                    size_hint += text.len();
+                    let string = self.unit.insert_string(text);
+                    self.emit(Kind::String {
+                        slot: string,
+                        out: Output::keep(Address::new(slot)),
+                    });
+                }
+                TemplatePart::Path(path) => {
+                    let expression = parse_legacy_expression(&path).map_err(|message| {
+                        CompileError::new(format!(
+                            "Format placeholder `{{{path}}}` is invalid: {message}"
+                        ))
+                        .at(value.span, value.span)
+                    })?;
+                    let raw = self.alloc();
+                    self.compile_expr(&expression, raw)?;
+                    self.emit_builtin("str", &[raw], slot);
+                }
+            }
+        }
+
+        self.emit(Kind::StringConcat {
+            addr: Address::new(slots),
+            len: count,
+            size_hint,
+            out: Output::keep(Address::new(out_slot)),
+        });
+        Ok(())
     }
 
     fn compile_local_value(

@@ -158,7 +158,123 @@
 }
 
 .ho-swiper {
+  position: relative;
+  overflow: hidden;
+  gap: 0.25rem;
+}
+
+.ho-swiper__track {
+  display: flex;
+  gap: 0.75rem;
   overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: thin;
+  flex: 1;
+}
+
+.ho-swiper__track > * {
+  scroll-snap-align: start;
+  flex: 0 0 min(18rem, 85%);
+}
+
+.ho-swiper__arrow {
+  border: 1px solid var(--ho-color-border);
+  background: var(--ho-color-surface);
+  color: var(--ho-color-ink);
+  border-radius: 999px;
+  width: 2rem;
+  height: 2rem;
+  cursor: pointer;
+}
+
+.ho-navbar {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.ho-navbar__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.ho-navbar__items {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.ho-navbar__toggle,
+.ho-sidebar__toggle {
+  border: 1px solid var(--ho-color-border);
+  background: transparent;
+  color: inherit;
+  border-radius: var(--ho-radius);
+  padding: 0.15rem 0.5rem;
+  cursor: pointer;
+  display: none;
+}
+
+.ho-sidebar__items {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+@media (max-width: 720px) {
+  .ho-navbar__toggle,
+  .ho-sidebar__toggle {
+    display: inline-flex;
+  }
+
+  .ho-navbar__items,
+  .ho-sidebar__items {
+    display: none;
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ho-navbar[data-open='true'] .ho-navbar__items,
+  .ho-sidebar[data-open='true'] .ho-sidebar__items {
+    display: flex;
+  }
+}
+
+.ho-table__sort {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+
+.ho-table__select {
+  width: 2rem;
+}
+
+.ho-table tr[data-selected='true'] {
+  background: var(--ho-color-selection, rgba(80, 120, 255, 0.12));
+}
+
+.ho-table__pages {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding-top: 0.5rem;
+}
+
+.ho-table__pages button {
+  border: 1px solid var(--ho-color-border);
+  background: transparent;
+  color: inherit;
+  border-radius: var(--ho-radius);
+  cursor: pointer;
 }
 
 .ho-annotation__note,
@@ -171,6 +287,23 @@
   border: 1px dashed var(--ho-color-border);
   border-radius: var(--ho-radius);
   font-family: var(--ho-font-family);
+  display: inline-block;
+}
+
+.ho-qrcode svg {
+  display: block;
+  width: 10rem;
+  height: 10rem;
+}
+
+.ho-multi {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.ho-clock {
+  font-variant-numeric: tabular-nums;
 }
 
 .ho-hero {

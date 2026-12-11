@@ -1,0 +1,30 @@
+// spec: session.md §4
+// tags: conditioncheck executeaction set-session compatibility
+// output:
+// yes
+// action
+// 7
+Session {
+    Shape {
+        name: "wizard"
+        Property { name: "step" data_type: "int" default: 1 }
+    }
+}
+
+Action {
+    name: "announce"
+    ConsoleOut { text: "action" }
+}
+
+Program {
+    ConditionCheck {
+        condition: {{ 1 < 2 }}
+        ConsoleOut { text: "yes" }
+    }
+
+    ExecuteAction { action: "announce" }
+
+    SetSession { session: { wizard: { step: 7 } } }
+    Load { from: "session.wizard" into: "wizard" }
+    ConsoleOut { text: {{ str(locals.wizard.step) }} }
+}

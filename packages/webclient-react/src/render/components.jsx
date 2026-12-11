@@ -26,6 +26,9 @@
  * swallowing the subtree. The full list is in docs/webclient.md §9.
  */
 
+import { useMemo, useRef, useState } from 'react'
+import QRCode from 'qrcode'
+
 import { styleToCss } from './style.js'
 import {
   Badge,
@@ -53,6 +56,38 @@ const text = (props, key = 'text') => (props?.[key] == null ? null : String(prop
 /** `true`/absent both mean visible; Hola writes `visible: false` to hide. */
 function visible(props) {
   return props?.visible !== false
+}
+
+/** Report a form value without pretending the VM has already seen it. */
+function emitValue(onAction, type, props, value) {
+  if (!onAction) return
+  onAction(type, { ...props, value, name: props?.name })
+}
+
+function useTableSort(initial) {
+  const [sort, setSort] = useState(initial ?? null)
+  const toggle = (field) => {
+    setSort((current) => {
+      if (!current || current.field !== field) return { field, direction: 'asc' }
+      if (current.direction === 'asc') return { field, direction: 'desc' }
+      return null
+    })
+  }
+  return [sort, toggle]
+}
+
+function sortedRows(rows, sort) {
+  if (!sort) return rows
+  const factor = sort.direction === 'desc' ? -1 : 1
+  return [...rows].sort((left, right) => {
+    const a = left?.[sort.field]
+    const b = right?.[sort.field]
+    if (a == null && b == null) return 0
+    if (a == null) return 1
+    if (b == null) return -1
+    if (typeof a === 'number' && typeof b === 'number') return (a - b) * factor
+    return String(a).localeCompare(String(b)) * factor
+  })
 }
 
 function layout(direction) {
@@ -220,7 +255,7 @@ function Tag({ props }) {
   )
 }
 
-function HolaInput({ props }) {
+function HolaInput({ props, onAction }) {
   if (!visible(props)) return null
   const id = props?.name ? `ho-field-${props.name}` : undefined
 
@@ -232,12 +267,13 @@ function HolaInput({ props }) {
         type={props?.password ? 'password' : 'text'}
         defaultValue={props?.value ?? props?.default ?? ''}
         placeholder={text(props, 'placeholder')}
+        onChange={(event) => emitValue(onAction, 'Input', props, event.target.value)}
       />
     </Field>
   )
 }
 
-function Textarea({ props }) {
+function Textarea({ props, onAction }) {
   if (!visible(props)) return null
   const id = props?.name ? `ho-field-${props.name}` : undefined
 
@@ -249,6 +285,7 @@ function Textarea({ props }) {
         className="ho-input"
         rows={Number(props?.rows) || 3}
         defaultValue={props?.value ?? props?.default ?? ''}
+        onChange={(event) => emitValue(onAction, 'Textarea', props, event.target.value)}
       />
     </Field>
   )
@@ -258,7 +295,7 @@ function Textarea({ props }) {
  * `Dropdown` reads its options from `TextOption` children when the tree was
  * built that way, and from an `options` array when the host flattened it.
  */
-function Dropdown({ props, nodes }) {
+function Dropdown({ props, nodes, onAction }) {
   if (!visible(props)) return null
   const id = props?.name ? `ho-field-${props.name}` : undefined
   const fromNodes = (nodes ?? [])
@@ -268,7 +305,12 @@ function Dropdown({ props, nodes }) {
 
   return (
     <Field label={text(props, 'label')} htmlFor={id} style={css(props)}>
-      <Select id={id} name={props?.name} defaultValue={props?.value ?? ''}>
+      <Select
+        id={id}
+        name={props?.name}
+        defaultValue={props?.value ?? ''}
+        onChange={(event) => emitValue(onAction, 'Dropdown', props, event.target.value)}
+      >
         {options.map((option, index) => (
           <option key={String(option.value ?? index)} value={option.value ?? ''}>
             {option.label ?? String(option.value ?? '')}
@@ -283,13 +325,19 @@ function TextOption({ props }) {
   return <option value={props?.value ?? props?.name ?? ''}>{props?.label ?? props?.text}</option>
 }
 
-function Checkbox({ props }) {
+function Checkbox({ props, onAction }) {
   if (!visible(props)) return null
   const id = props?.name ? `ho-check-${props.name}` : undefined
 
   return (
     <label className="ho-check" htmlFor={id} style={css(props)}>
-      <input id={id} name={props?.name} type="checkbox" defaultChecked={props?.value === true} />
+      <input
+        id={id}
+        name={props?.name}
+        type="checkbox"
+        defaultChecked={props?.value === true}
+        onChange={(event) => emitValue(onAction, 'Checkbox', props, event.target.checked)}
+      />
       <span>{text(props)}</span>
     </label>
   )
@@ -359,42 +407,124 @@ function Avatar({ props }) {
  * the rows arrive as `props.rows`. Until that exists this renders the columns
  * and an honest empty state.
  */
-function DataTable({ props, nodes }) {
+function DataTable({ props, nodes, onAction }) {
   if (!visible(props)) return null
 
   const columns = (nodes ?? [])
     .filter((node) => node.kind === 'element' && node.type === 'TableColumn')
-    .map((node) => ({ field: node.props?.field, label: node.props?.label ?? node.props?.field }))
+    .map((node) => ({
+      field: node.props?.field,
+      label: node.props?.label ?? node.props?.field,
+      sortable: node.props?.sortable === true || node.props?.sort === true,
+    }))
   const rows = Array.isArray(props?.rows) ? props.rows : []
+  const pageSize = Math.max(0, Number(props?.page_size ?? props?.pageSize) || 0)
+  const [sort, toggleSort] = useTableSort(props?.sort ?? null)
+  const [page, setPage] = useState(0)
+  const [selected, setSelected] = useState(() => new Set())
+
+  const ordered = sortedRows(rows, sort)
+  const pageCount = pageSize > 0 ? Math.max(1, Math.ceil(ordered.length / pageSize)) : 1
+  const currentPage = Math.min(page, pageCount - 1)
+  const visibleRows = pageSize > 0
+    ? ordered.slice(currentPage * pageSize, currentPage * pageSize + pageSize)
+    : ordered
+
+  const selectable = props?.selectable === true
+  const toggleRow = (row, index) => {
+    const key = row?.id ?? row?._id ?? index
+    setSelected((current) => {
+      const next = new Set(current)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      onAction?.('DataTable', { ...props, selected: [...next], row })
+      return next
+    })
+  }
 
   return (
     <div className="ho-table-wrap" style={css(props)} data-ho="DataTable">
       <table className="ho-table">
         <thead>
           <tr>
+            {selectable ? <th className="ho-table__select" aria-label="select" /> : null}
             {columns.map((column) => (
-              <th key={column.field}>{column.label}</th>
+              <th
+                key={column.field}
+                aria-sort={
+                  sort?.field === column.field
+                    ? sort.direction === 'asc'
+                      ? 'ascending'
+                      : 'descending'
+                    : undefined
+                }
+              >
+                {column.sortable ? (
+                  <button
+                    type="button"
+                    className="ho-table__sort"
+                    onClick={() => {
+                      toggleSort(column.field)
+                      onAction?.('DataTable.sort', { ...props, field: column.field })
+                    }}
+                  >
+                    {column.label}
+                    {sort?.field === column.field ? (sort.direction === 'asc' ? ' ▲' : ' ▼') : ''}
+                  </button>
+                ) : (
+                  column.label
+                )}
+              </th>
             ))}
           </tr>
         </thead>
         <tbody>
-          {rows.length === 0 ? (
+          {visibleRows.length === 0 ? (
             <tr>
-              <td className="ho-table__empty" colSpan={Math.max(columns.length, 1)}>
+              <td className="ho-table__empty" colSpan={Math.max(columns.length + (selectable ? 1 : 0), 1)}>
                 no rows
               </td>
             </tr>
           ) : (
-            rows.map((row, index) => (
-              <tr key={row.id ?? index}>
-                {columns.map((column) => (
-                  <td key={column.field}>{String(row[column.field] ?? '')}</td>
-                ))}
-              </tr>
-            ))
+            visibleRows.map((row, index) => {
+              const key = row?.id ?? row?._id ?? index
+              return (
+                <tr key={key} data-selected={selected.has(key) ? 'true' : undefined}>
+                  {selectable ? (
+                    <td className="ho-table__select">
+                      <input
+                        type="checkbox"
+                        checked={selected.has(key)}
+                        onChange={() => toggleRow(row, index)}
+                      />
+                    </td>
+                  ) : null}
+                  {columns.map((column) => (
+                    <td key={column.field}>{String(row[column.field] ?? '')}</td>
+                  ))}
+                </tr>
+              )
+            })
           )}
         </tbody>
       </table>
+      {pageSize > 0 && ordered.length > pageSize ? (
+        <div className="ho-table__pages">
+          <button type="button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>
+            ‹
+          </button>
+          <span>
+            {currentPage + 1} / {pageCount}
+          </span>
+          <button
+            type="button"
+            disabled={currentPage >= pageCount - 1}
+            onClick={() => setPage(currentPage + 1)}
+          >
+            ›
+          </button>
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -509,19 +639,40 @@ function Footer({ props, children }) {
 
 function Navbar({ props, children }) {
   if (!visible(props)) return null
+  const [open, setOpen] = useState(props?.open === true)
+  const collapsible = props?.collapsible !== false
+
   return (
-    <nav className="ho-navbar" style={css(props)} data-ho="Navbar">
-      {text(props, 'title') ? <span className="ho-navbar__title">{text(props, 'title')}</span> : null}
-      {children}
+    <nav className="ho-navbar" style={css(props)} data-ho="Navbar" data-open={open ? 'true' : 'false'}>
+      <div className="ho-navbar__bar">
+        {text(props, 'title') ? <span className="ho-navbar__title">{text(props, 'title')}</span> : null}
+        {collapsible ? (
+          <button
+            type="button"
+            className="ho-navbar__toggle"
+            aria-expanded={open}
+            onClick={() => setOpen((value) => !value)}
+          >
+            ☰
+          </button>
+        ) : null}
+      </div>
+      <div className="ho-navbar__items">{children}</div>
     </nav>
   )
 }
 
 function SideBar({ props, children }) {
   if (!visible(props)) return null
+  const [open, setOpen] = useState(props?.open === true)
   return (
-    <aside className="ho-sidebar" style={css(props)} data-ho="SideBar">
-      {children}
+    <aside className="ho-sidebar" style={css(props)} data-ho="SideBar" data-open={open ? 'true' : 'false'}>
+      {props?.collapsible ? (
+        <button type="button" className="ho-sidebar__toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? '×' : '☰'}
+        </button>
+      ) : null}
+      <div className="ho-sidebar__items">{children}</div>
     </aside>
   )
 }
@@ -546,9 +697,23 @@ function ActionBar({ props, children }) {
 
 function CardSwiper({ props, children }) {
   if (!visible(props)) return null
+  const track = useRef(null)
+  const move = (direction) => {
+    const node = track.current
+    if (!node) return
+    node.scrollBy({ left: direction * Math.max(240, node.clientWidth * 0.8), behavior: 'smooth' })
+  }
   return (
     <div className="ho-swiper" style={css(props)} data-ho="CardSwiper">
-      {children}
+      <button type="button" className="ho-swiper__arrow" onClick={() => move(-1)} aria-label="previous">
+        ‹
+      </button>
+      <div className="ho-swiper__track" ref={track}>
+        {children}
+      </div>
+      <button type="button" className="ho-swiper__arrow" onClick={() => move(1)} aria-label="next">
+        ›
+      </button>
     </div>
   )
 }
@@ -692,19 +857,26 @@ function StarRating({ props }) {
   )
 }
 
-function InputSwitch({ props }) {
+function InputSwitch({ props, onAction }) {
   if (!visible(props)) return null
   const id = props?.name ? `ho-switch-${props.name}` : undefined
 
   return (
     <label className="ho-switch" htmlFor={id} style={css(props)} data-ho="InputSwitch">
-      <input id={id} name={props?.name} type="checkbox" role="switch" defaultChecked={props?.value === true} />
+      <input
+        id={id}
+        name={props?.name}
+        type="checkbox"
+        role="switch"
+        defaultChecked={props?.value === true}
+        onChange={(event) => emitValue(onAction, 'InputSwitch', props, event.target.checked)}
+      />
       <span>{text(props)}</span>
     </label>
   )
 }
 
-function MultiSelect({ props }) {
+function MultiSelect({ props, onAction }) {
   if (!visible(props)) return null
   const values = Array.isArray(props?.values) ? props.values : []
   const options = (Array.isArray(props?.options) ? props.options : []).map((option) =>
@@ -722,6 +894,12 @@ function MultiSelect({ props }) {
               name={props?.name}
               value={option.value ?? ''}
               defaultChecked={values.includes(option.value)}
+              onChange={(event) => {
+                const current = new Set(values)
+                if (event.target.checked) current.add(option.value)
+                else current.delete(option.value)
+                emitValue(onAction, 'MultiSelect', props, [...current])
+              }}
             />
             <span>{option.label ?? String(option.value ?? '')}</span>
           </label>
@@ -731,7 +909,7 @@ function MultiSelect({ props }) {
   )
 }
 
-function Calendar({ props }) {
+function Calendar({ props, onAction }) {
   if (!visible(props)) return null
   const id = props?.name ? `ho-calendar-${props.name}` : undefined
 
@@ -744,6 +922,7 @@ function Calendar({ props }) {
         className="ho-input"
         defaultValue={props?.value ?? props?.default ?? ''}
         data-ho="Calendar"
+        onChange={(event) => emitValue(onAction, 'Calendar', props, event.target.value)}
       />
     </Field>
   )
@@ -751,9 +930,43 @@ function Calendar({ props }) {
 
 function Qrcode({ props }) {
   if (!visible(props)) return null
+  const value = text(props, 'code') ?? text(props) ?? ''
+  const qr = useMemo(() => {
+    if (!value) return null
+    try {
+      return QRCode.create(value, { errorCorrectionLevel: props?.level ?? props?.error_correction ?? 'M' })
+    } catch {
+      return null
+    }
+  }, [value, props?.level, props?.error_correction])
+
+  if (!qr) {
+    return (
+      <div className="ho-qrcode" style={css(props)} data-ho="Qrcode" data-code={value}>
+        {value}
+      </div>
+    )
+  }
+
+  const size = qr.modules.size
+  let path = ''
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      if (qr.modules.get(x, y)) path += `M${x},${y}h1v1h-1z`
+    }
+  }
+
   return (
-    <div className="ho-qrcode" style={css(props)} data-ho="Qrcode" data-code={text(props, 'code') ?? ''}>
-      {text(props, 'text') ?? text(props, 'code') ?? ''}
+    <div className="ho-qrcode" style={css(props)} data-ho="Qrcode" data-code={value}>
+      <svg
+        viewBox={`0 0 ${size} ${size}`}
+        role="img"
+        aria-label={text(props, 'label') ?? value}
+        shapeRendering="crispEdges"
+      >
+        <rect width={size} height={size} fill="var(--ho-surface, #fff)" />
+        <path d={path} fill="var(--ho-ink, #000)" />
+      </svg>
     </div>
   )
 }
@@ -782,9 +995,24 @@ function Logo({ props }) {
 
 function Clock({ props }) {
   if (!visible(props)) return null
+  const supplied = props?.time ?? props?.now ?? text(props)
+  let display = supplied == null ? '' : String(supplied)
+  if (supplied == null) {
+    display = new Intl.DateTimeFormat(props?.locale ?? undefined, {
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone: props?.timezone ?? props?.time_zone ?? undefined,
+    }).format(new Date())
+  }
   return (
-    <time className="ho-clock" style={css(props)} data-ho="Clock">
-      {text(props, 'time') ?? text(props)}
+    <time
+      className="ho-clock"
+      style={css(props)}
+      data-ho="Clock"
+      dateTime={supplied == null ? undefined : String(supplied)}
+      data-timezone={props?.timezone ?? props?.time_zone ?? undefined}
+    >
+      {display}
     </time>
   )
 }

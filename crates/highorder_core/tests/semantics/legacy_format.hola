@@ -1,0 +1,17 @@
+// spec: query-objects.md §1.5
+// tags: format expr compatibility template
+// output:
+// Hello Ada, you have 3 items
+// Ada!
+// 4
+// {literal}
+Program {
+    locals: { name: "Ada" count: 3 }
+
+    ConsoleOut {
+        text: Format { format: "Hello {locals.name}, you have {locals.count} items" }
+    }
+    ConsoleOut { text: Expr { expr: "locals.name + \"!\"" } }
+    ConsoleOut { text: {{ str(locals.count + 1) }} }
+    ConsoleOut { text: Format { format: "{{literal}}" } }
+}

@@ -1,0 +1,22 @@
+// spec: types.md §9.5
+// tags: date datetime cast arithmetic format
+// output:
+// 2024-05-06
+// 2024-05-07
+// 5
+// 06/05/2024
+// 60
+// true
+Program {
+    locals: {
+        day: {{ "2024-05-06" as date }}
+        start: {{ "2024-05-06T07:08:09Z" as datetime }}
+    }
+
+    ConsoleOut { text: {{ str(locals.day) }} }
+    ConsoleOut { text: {{ str(locals.day + 1) }} }
+    ConsoleOut { text: {{ str(locals.day - ("2024-05-01" as date)) }} }
+    ConsoleOut { text: {{ format_date(locals.day, "dd/MM/yyyy") }} }
+    ConsoleOut { text: {{ str(locals.start - ("2024-05-06T07:07:09Z" as datetime)) }} }
+    ConsoleOut { text: {{ str(locals.day is date) }} }
+}

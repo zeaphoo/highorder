@@ -2,10 +2,10 @@
 
 本文定义**值上的常用操作**：调什么函数、边界怎么算、哪些不做。
 
-> 状态：**字符串、集合、数字显示、正则已实现**（§2、§3、§5、§7；语料在
-> `crates/highorder_core/tests/values.rs`、`regexes.rs` 与 `compile_errors/`）。
-> 日期（§6）与高阶函数（§4）仍未实现；高阶函数要等 `Function` 落地
-> （[flow.md](./flow.md) §4.1）。
+> 状态：**已实现**：字符串、集合（含 `lookup`）、高阶函数、数字与显示、
+> 日期/时间、正则。语料在 `crates/highorder_core/tests/values.rs`、
+> `regexes.rs`、`semantics/` 与 `compile_errors/`。日期类型见
+> [types.md](./types.md) §9.5；`divide` 的舍入模式见 §5。
 >
 > 相关：[types.md](./types.md)（值类型与相等）、[expressions.md](./expressions.md) §5（运算与调用）、
 > [data-model.md](./data-model.md) §2（`Property` 上的约束）、
@@ -56,6 +56,8 @@
 
 | 函数 | 语义 |
 |---|---|
+| `lookup(list, key)` | 按 `_id` 找第一行；没有得 `null` |
+| `lookup(list, field, value)` | 按字段找第一行；没有得 `null` |
 | `sort(list)` | 按值排序；元素必须同类型且可比，否则错误 |
 | `sort(list, "-created")` | 对象列表按字段；`-` 前缀倒序；字段缺失视为 `null`（排在最前，与 `order_by` 一致） |
 | `unique(list)` | 保序去重，按深度相等 |
@@ -125,15 +127,16 @@ Program {
 
 ## 6. 日期与时间
 
-名字、存储形态与比较规则在 [types.md](./types.md) §9.5（保留，未实现）。这里只列函数：
+名字、存储形态与比较规则在 [types.md](./types.md) §9.5。这里只列函数：
 
 | 函数 | 返回 | 说明 |
 |---|---|---|
-| `fn.today()` | `date` | 今天（按宿主配置的时区换算成日历日期） |
-| `fn.now()` | `datetime` | 当前瞬时；**会变**：现在是毫秒整数 |
 | `format_date(v, "yyyy-MM-dd")` | `string` | token 集只有 `yyyy` `MM` `dd` `HH` `mm` `ss`；**不做** `strftime` 的 `%` 语法 |
-| `diff_days(a, b)` | `int` | `a - b` 的日历天数 |
-| `add_days(d, n)` | `date` | 也可写 `d + n`（§9.5） |
+| `format_datetime(v, "yyyy-MM-dd HH:mm:ss")` | `string` | 同上；输入必须是 `datetime` |
+
+日期算术用表达式运算符：`d + n` / `d - n`（天）、`d1 - d2`（天数）、
+`dt + n` / `dt - n`（秒）、`dt1 - dt2`（秒数）。当前时间不进入值层：
+`fn.now()` / `fn.today()` 需要宿主时钟，CLI 与 HTTP 都不注入它，所以没有这两个函数。
 
 时区：`date` 不带时区，`datetime` 一律 UTC。**不提供本地时区**——那会把"同一份数据在不同
 机器上算不同结果"引进来，与 §1 第 3 条冲突。
@@ -287,9 +290,9 @@ Program {
 2. **`Validate` + 错误码 + 客户端 i18n 映射**（§8）——解锁表单；
 3. **`format` 命名格式**（封闭清单 + 跨端语料）——这才让"不要写正则"成立；
 4. **正则**（§7）✅ ——线性时间引擎、子集检查、字面量编译期校验已落地；
-5. **日期 / 时间类型**（§6 + `types.md` §9.5）——要动类型、比较、算术、`data_type`，
-   一次解锁 `DatetimeFormat` / `Calendar` / `Clock` / `fn.age`；
-6. **高阶函数**（§4）——依赖 `Function` 已实现。
+5. **日期 / 时间类型**（§6 + `types.md` §9.5）✅ —— 解析、比较、算术、
+   `data_type` 与格式化已落地；`fn.now` / `fn.today` 仍留给宿主时钟；
+6. **高阶函数**（§4）✅ —— 依赖 `Function`，已实现。
 
 ## 11. 相关文档
 

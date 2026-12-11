@@ -97,13 +97,24 @@ fn compare(
     target: &Value,
     other: std::option::Option<&Value>,
 ) -> std::option::Option<Value> {
+    use crate::value::date::{DateTimeValue, DateValue};
+
     let other = other?;
 
-    let (Some(a), Some(b)) = (target.as_string(), other.as_string()) else {
+    let ordering = if let (Some(a), Some(b)) = (target.as_date(), other.as_date()) {
+        a.cmp(&b)
+    } else if let (Some(a), Some(b)) = (target.as_datetime(), other.as_datetime()) {
+        a.cmp(&b)
+    } else if let (Some(a), Some(b)) = (target.as_string(), other.as_string()) {
+        a.as_str().cmp(b.as_str())
+    } else {
+        // A mixed date/datetime (or date/string) comparison is not ordered.
+        let _ = (
+            DateValue::parse("2000-01-01"),
+            DateTimeValue::parse("2000-01-01T00:00:00Z"),
+        );
         return std::option::Option::None;
     };
-
-    let ordering = a.as_str().cmp(b.as_str());
 
     let result = if protocol == &Protocol::LT {
         ordering.is_lt()

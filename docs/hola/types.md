@@ -263,10 +263,9 @@ iterator
 
 语言层**没有**、也没有对应表示的类型，写不了也转不出来：
 
-- **日期/时间**：`fn.now()`/`fn.today()`/`DatetimeFormat` 是设计稿，没有时钟
-  能力接入 `hola_system`；形状与边界见 §9.5（保留名：`date` / `datetime`）；
-- **定点小数（`decimal`）**：没有；金额这类需要十进制精度的值只能用浮点
-  （有精度问题）或整数按最小单位计。见 §9.1；
+- **日期/时间**：`date` / `datetime` 已实现（§9.5），但 `fn.now()` / `fn.today()`
+  需要宿主时钟，语言层不注入了；`DatetimeFormat` 仍是兼容名，新代码用 `format_date`。
+- **定点小数（`decimal`）**：已实现（§9.1）；
 - **二进制/字节串**：`Fetch as "bytes"` 也没有；
 - **枚举/联合**：没有；
 - **`null` 之外的空值**：没有 `undefined`；
@@ -387,7 +386,7 @@ iterator
 `1.5f` 这种写法**不采用**：`as float` 已经够用，多一种面量就多一条要在每个解析器里
 重复的规则。
 
-### 9.5 日期与时间（保留，未实现）
+### 9.5 日期与时间（已实现）
 
 两个类型，不是三个：`date`（日历日期）和 `datetime`（瞬时）。`time`（一天中的时刻）、
 `duration`（时长）、时区都**没有**，需要它们的对象先停在那里。
@@ -402,7 +401,7 @@ iterator
 | 解析 | `"2024-05-06" as date`；不合法是**错误**，不是 `null` | `"2024-05-06T07:08:09Z" as datetime` |
 | `is` | `d is date` 为真 | `dt is datetime` 为真 |
 | `str` | `2024-05-06` | `2024-05-06T07:08:09Z` |
-| 显示格式化 | `format_date(d, "yyyy-MM-dd")`（[values.md](./values.md) §6） | 同左 |
+| 显示格式化 | `format_date(d, "yyyy-MM-dd")`；`format_datetime(dt, "yyyy-MM-dd HH:mm:ss")`（[values.md](./values.md) §6） | 同左 |
 | `data_type` | `"date"` | `"datetime"` |
 
 三条规则，都是为了避免环境依赖：
@@ -410,11 +409,11 @@ iterator
 1. **没有隐式转换**：字符串不会自动变 `date`，要写 `as date`；`date` 不会悄悄变
    `datetime`（时区一补，"同一天"就会变）；
 2. **解析失败是错误**，不是 `null`：`"2024-13-01" as date` 报错，与 `"1" as int` 报错一致；
-3. **不提供当前时区**：`fn.today()` 按宿主配置的时区把"现在"换算成日历日期，
-   其余一律 UTC；值本身不带时区，所以同一份数据在任何机器上都算出同一个结果。
+3. **不提供当前时区，也不注入当前时钟**：`fn.now()` / `fn.today()` 仍没有实现；
+   值本身不带时区，所以同一份数据在任何机器上都算出同一个结果。
 
-`DatetimeFormat`、`Calendar`、`Clock`、`fn.age` 都卡在
-这两个类型上，所以它们排在 `values.md` 落地顺序的第 5 位。
+`DatetimeFormat` 仍列为兼容/未实现对象；`Calendar` 与 `Clock` 已能在客户端渲染，
+但它们显示的值仍由页面属性（`time`）提供，不从机器时钟读取。
 
 ## 10. 怎么改这份文档
 

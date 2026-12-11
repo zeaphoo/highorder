@@ -3,8 +3,9 @@
 应用要占 URL（页面路由、入口 HTML），框架也要占 URL（端点、构建产物）。两者抢同一个
 空间，就必须先约定谁占哪一块。本文只定这一件事：**请求进来到谁手里**。
 
-> 状态：**规范草案**。`/_ho/` 前缀现在是设计，不是实现：服务端目前是 `/health`、
-> `POST /run`、`/api/{*rest}`（`crates/highorder_core/src/router.rs`）。
+> 状态：**已实现**。`/_ho` 保留前缀、`/_ho/api/call`、`/_ho/api/health`、
+> `/_ho/api/ws`、Page、Service、`Serve.website/static`、SPA fallback、缓存头与
+> 请求限额都已在 `crates/highorder_core/src/router.rs` 落地。
 
 ## 1. 一个保留前缀：`/_ho/`
 
@@ -71,24 +72,38 @@
 服务端要跟着改的：`POST /run` 改名到 `/_ho/api/call`（同一件事，路径对齐），
 `/health` 移到 `/_ho/api/health`。
 
-## 3.1 现状与缺口
+## 3.1 现状
 
-服务端现在支持：`Page` GET/POST、`Service` HTTP 与 `/_ho/api/call`、`Serve.website/static`、
-`/_ho/api/health`。WebSocket、`auth`、`fallback:false` 与缓存策略仍未接入。
+| 请求 | 行为 |
+|---|---|
+| `GET /health`、`/_ho/api/health` | `{ "status": "ok" }` |
+| `POST /_ho/api/call` | `{ v, operation, payload }` → `{ v, ok, data }` / 错误信封 |
+| `POST /run` | 兼容入口，执行配置的 `Program` |
+| `GET /inbox`（`Accept: text/html`） | 有 `Page` 时返回入口 HTML；否则 SPA/JSON |
+| `GET /inbox`（`Accept: application/json`） | 执行 `Page`，返回渲染树 |
+| `POST /inbox` | 执行 Page `events`，返回新树 + `effects` |
+| `Service` 的 method + path | 直接执行；`auth: "required"` 检查身份 |
+| `/_ho/api/ws` | WebSocket call/reply + topic 推送（`Serve.websocket: true`） |
+| 未知 `/_ho/*`、`/api/*` | JSON 404，不落 SPA |
+| 深链接 | SPA fallback 返回 `index.html`（`fallback: false` 时 404） |
 
-| 请求 | 今天 | 将来（Page 可执行之后） |
+## 3.2 请求加固
+
+| 防线 | 默认 | 配置 |
 |---|---|---|
-| `GET /inbox`（`Accept: text/html`） | 入口 HTML（客户端路由） | 若存在 `Page { route: "/inbox" }`：入口 HTML（页面由客户端按 §1 再取） |
-| `GET /inbox`（`Accept: application/json`） | 入口 HTML | 执行那个 `Page`，返回渲染树（[page.md](./page.md) §1） |
-| `POST /inbox` | —— | 执行那个 `Page` 的 `events`，返回新树 + `effects` |
-| `/anything/missed` | 入口 HTML | 一样，或者由 `Page` 的通配路由接管 |
-| `/_ho/*` | 现在是 `/health`、`/run`、`/api/*` | 全套搬到前缀下 |
+| 请求体上限 | 1 MiB | `--max-body` |
+| Header 总字节 | 32 KiB | `--max-header` |
+| Header 数量 | 100 | `--max-headers` |
+| 跨源请求 | 仅同源；浏览器 `Origin`/`Sec-Fetch-Site` 不符即 403 | `--allow-origin https://…`（可重复） |
+| 身份头信任 | 需要 `X-HighOrder-Auth` 时才信任 | `--auth-token TOKEN` |
+| 静态路径 | 拒绝 `..`、编码后的 `..`、反斜杠、NUL | 固定行为 |
+| 响应头 | `nosniff`、`Referrer-Policy: same-origin`、`X-Frame-Options: DENY` | 固定行为 |
+| 错误泄露 | 宿主错误只返回 `internal host failure`，源码位置只保留文件名 | 固定行为 |
+| 并发 | 每个执行取 permit，超限 429 | `AppState::with_concurrency` |
 
-注意 SPA fallback 的边界因此变小了：**它只负责“不是 `Page` 的路径”**（静态资源以外的深链接），
-页面的 URL 由路由表接管。
-
-这条不影响本文的结论：**先定前缀，再定谁执行路由**。前缀定错，路由实现出来也要返工；
-前缀定对，服务端执行只是把 `/inbox` 从"返回 HTML"换成"执行后返回"。
+CORS 默认关闭是设计选择：页面与 API 同源。确实需要跨源调用时，显式
+`--allow-origin`，客户端仍需处理 preflight；凭据请求带
+`Access-Control-Allow-Credentials: true`。
 
 ## 4. 为什么应用占顶层、框架占前缀
 

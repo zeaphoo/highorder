@@ -2,9 +2,9 @@
 
 本文定义**从表里读一批行**这件事：`Query` 与 `Aggregate`。
 
-> 状态：**部分实现**：`Query.from` + `filter` + `order_by`/`limit`/`offset`/
-> `Query` 与 `Aggregate` 已在 `Memory` 上落地；`Schema.index` 可写但当前实现忽略
-> （只影响性能）。
+> 状态：**已实现**：`Query` / `Aggregate` 在 Memory、Session、Store 上共用同一份
+> 实现；`filter` 是表达式；`Schema.index` 的字段引用在编译期检查，索引本身只影响
+> 性能（当前内存实现不建索引）。
 >
 > 相关：[data-objects.md](./data-objects.md)（读写的动词）、[data-model.md](./data-model.md)
 > （地址与三个容器）、[expressions.md](./expressions.md)（表达式与根变量）、
@@ -206,7 +206,7 @@ Schema {
 - **多表 / join**：语言层没有表达，`filter` 里的跨表引用现在是错误；
 - **`memory.` / `session.` 作为源**：它们没有索引，下推会退化成扫描——语义不变，但
   "可下推"在这两个容器上等于"必定要扫全表"，要不要在文档里提示；
-- **`Aggregate` 的 `group_by` 多字段**：结果行的键怎么命名（现在是字段名，多字段会撞）。
+- **`Aggregate` 的 `group_by` 多字段**：结果行直接使用字段名作为键；多字段组合不额外拼接，调用方按字段读取。
 
 ## 11. 相关文档
 

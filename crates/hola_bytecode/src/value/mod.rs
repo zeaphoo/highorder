@@ -23,6 +23,7 @@ use crate::inst::InstValue;
 use crate::shared::{Mut, Ref};
 
 use self::bigint::BigIntValue;
+use self::date::{DateTimeValue, DateValue};
 use self::decimal::DecimalValue;
 
 /// `Value` has to be `Send`: one machine is driven inside a `tokio` task, and
@@ -35,6 +36,7 @@ const _: () = {
 };
 
 pub mod bigint;
+pub mod date;
 pub mod decimal;
 pub mod iter;
 pub mod object;
@@ -137,6 +139,14 @@ fn bigint_info() -> TypeInfo {
 
 fn decimal_info() -> TypeInfo {
     TypeInfo::new(Hash::type_hash(["decimal"]), "decimal")
+}
+
+fn date_info() -> TypeInfo {
+    TypeInfo::new(Hash::type_hash(["date"]), "date")
+}
+
+fn datetime_info() -> TypeInfo {
+    TypeInfo::new(Hash::type_hash(["datetime"]), "datetime")
 }
 
 /// A value.
@@ -293,6 +303,26 @@ impl Value {
         Self::any(AnyObj::with_type_info(decimal_info(), value))
     }
 
+    /// A calendar date, already validated by the compiler or a cast.
+    pub fn date(text: &str) -> Self {
+        Self::date_value(DateValue::parse(text).unwrap_or_else(|| panic!("invalid date `{text}`")))
+    }
+
+    pub fn date_value(value: DateValue) -> Self {
+        Self::any(AnyObj::with_type_info(date_info(), value))
+    }
+
+    /// A UTC instant, already validated by the compiler or a cast.
+    pub fn datetime(text: &str) -> Self {
+        Self::datetime_value(
+            DateTimeValue::parse(text).unwrap_or_else(|| panic!("invalid datetime `{text}`")),
+        )
+    }
+
+    pub fn datetime_value(value: DateTimeValue) -> Self {
+        Self::any(AnyObj::with_type_info(datetime_info(), value))
+    }
+
     /// An optional value.
     pub fn option(value: std::option::Option<Value>) -> Self {
         Self::any(AnyObj::new(Opt::new(value)))
@@ -406,6 +436,18 @@ impl Value {
         self.is_integer() || self.is_float() || self.is_bigint() || self.is_decimal()
     }
 
+    /// Test if the value is a calendar date.
+    pub fn is_date(&self) -> bool {
+        self.as_any().map(AnyObj::is::<DateValue>).unwrap_or(false)
+    }
+
+    /// Test if the value is a UTC instant.
+    pub fn is_datetime(&self) -> bool {
+        self.as_any()
+            .map(AnyObj::is::<DateTimeValue>)
+            .unwrap_or(false)
+    }
+
     /// Test if the value is a string.
     pub fn is_string(&self) -> bool {
         self.as_any().map(AnyObj::is::<String>).unwrap_or(false)
@@ -498,6 +540,16 @@ impl Value {
     /// Borrow the value as a `decimal`, if it is one.
     pub fn as_decimal(&self) -> Option<Ref<'_, DecimalValue>> {
         self.as_any()?.borrow_ref::<DecimalValue>().ok()
+    }
+
+    /// Borrow the value as a calendar date.
+    pub fn as_date(&self) -> Option<Ref<'_, DateValue>> {
+        self.as_any()?.borrow_ref::<DateValue>().ok()
+    }
+
+    /// Borrow the value as a UTC instant.
+    pub fn as_datetime(&self) -> Option<Ref<'_, DateTimeValue>> {
+        self.as_any()?.borrow_ref::<DateTimeValue>().ok()
     }
 
     /// Borrow the value as an interner string handle, if it is a string.
@@ -638,6 +690,17 @@ fn any_try_equal(a: &AnyObj, b: &AnyObj, depth: usize) -> Result<bool, VmError> 
     }
 
     if let (Ok(a), Ok(b)) = (a.borrow_ref::<String>(), b.borrow_ref::<String>()) {
+        return Ok(*a == *b);
+    }
+
+    if let (Ok(a), Ok(b)) = (a.borrow_ref::<DateValue>(), b.borrow_ref::<DateValue>()) {
+        return Ok(*a == *b);
+    }
+
+    if let (Ok(a), Ok(b)) = (
+        a.borrow_ref::<DateTimeValue>(),
+        b.borrow_ref::<DateTimeValue>(),
+    ) {
         return Ok(*a == *b);
     }
 
@@ -883,6 +946,14 @@ impl fmt::Display for Displayer<'_> {
                 }
 
                 if let Some(value) = this.as_decimal() {
+                    return value.fmt(f);
+                }
+
+                if let Some(value) = this.as_date() {
+                    return value.fmt(f);
+                }
+
+                if let Some(value) = this.as_datetime() {
                     return value.fmt(f);
                 }
 

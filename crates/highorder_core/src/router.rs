@@ -16,15 +16,17 @@
 //! drops the execution — that is `tokio`'s cancellation, and the machine is
 //! built to be dropped at any suspension point.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use axum::{
     body::Bytes,
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
-        OriginalUri, State,
+        DefaultBodyLimit, OriginalUri, Request, State,
     },
     http::{header, HeaderMap, HeaderValue, Method, StatusCode},
+    middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{any, get, post},
     Json, Router,
@@ -36,10 +38,12 @@ use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::TraceLayer;
 
+use crate::auth::Identity;
 use crate::execute::{
-    execute_with_data_status, execute_with_effects_status, execute_with_event_status, ExecError,
+    execute_with_data_status_user, execute_with_effects_status_user,
+    execute_with_event_status_user, ExecError,
 };
-use crate::failure::execution_error;
+use crate::failure::execution_error_public;
 use crate::state::AppState;
 
 /// Builds the HighOrder application router.
@@ -107,7 +111,15 @@ pub fn router(state: AppState) -> Router {
         router = router.route("/_ho/api/ws", get(page_ws));
     }
 
-    let mut router = router.with_state(state).layer(TraceLayer::new_for_http());
+    // Request limits and the same-origin gate run before routing, so a huge
+    // body, an oversized header block, a traversal path or a foreign Origin is
+    // refused the same way for every endpoint.
+    let max_body = state.max_body_bytes();
+    let mut router = router
+        .with_state(state.clone())
+        .layer(DefaultBodyLimit::max(max_body))
+        .layer(middleware::from_fn_with_state(state.clone(), request_guard))
+        .layer(TraceLayer::new_for_http());
 
     match assets {
         Some(dir) => {
@@ -128,6 +140,187 @@ pub fn router(state: AppState) -> Router {
     }
 
     router
+}
+
+/// The final response headers shared by API and app routes.
+async fn request_guard(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    let headers = request.headers();
+
+    if headers.len() > state.max_headers() {
+        return security_error(
+            StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE,
+            "too many request headers",
+            "header_limit",
+        );
+    }
+
+    let mut header_bytes = 0usize;
+    for (name, value) in headers {
+        header_bytes = header_bytes
+            .saturating_add(name.as_str().len())
+            .saturating_add(value.as_bytes().len());
+    }
+    if header_bytes > state.max_header_bytes() {
+        return security_error(
+            StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE,
+            "request headers are too large",
+            "header_limit",
+        );
+    }
+
+    if !safe_path(request.uri().path()) {
+        return security_error(
+            StatusCode::BAD_REQUEST,
+            "invalid request path",
+            "invalid_path",
+        );
+    }
+
+    let origin = headers
+        .get(header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
+
+    let allowed_origin = origin.as_deref().filter(|origin| {
+        origin == &same_origin(headers) || state.allowed_origins().iter().any(|item| item == origin)
+    });
+
+    if origin.is_some() && allowed_origin.is_none() {
+        return security_error(
+            StatusCode::FORBIDDEN,
+            "origin is not allowed",
+            "origin_not_allowed",
+        );
+    }
+
+    if let Some(site) = headers
+        .get("sec-fetch-site")
+        .and_then(|value| value.to_str().ok())
+    {
+        if site.eq_ignore_ascii_case("cross-site") && allowed_origin.is_none() {
+            return security_error(
+                StatusCode::FORBIDDEN,
+                "cross-site request is not allowed",
+                "origin_not_allowed",
+            );
+        }
+    }
+
+    // A browser preflight never reaches a route: answer it from the guard.
+    if request.method() == Method::OPTIONS
+        && headers.contains_key(header::ACCESS_CONTROL_REQUEST_METHOD)
+    {
+        let mut response = StatusCode::NO_CONTENT.into_response();
+        if let Some(origin) = allowed_origin {
+            apply_cors(response.headers_mut(), origin);
+            response.headers_mut().insert(
+                header::ACCESS_CONTROL_ALLOW_METHODS,
+                HeaderValue::from_static("GET, POST, PUT, PATCH, DELETE, OPTIONS"),
+            );
+            response.headers_mut().insert(
+                header::ACCESS_CONTROL_ALLOW_HEADERS,
+                HeaderValue::from_static(
+                    "content-type, authorization, x-highorder-auth, x-highorder-user, x-highorder-name, x-highorder-roles",
+                ),
+            );
+            response.headers_mut().insert(
+                header::ACCESS_CONTROL_MAX_AGE,
+                HeaderValue::from_static("600"),
+            );
+        }
+        return response;
+    }
+
+    let mut response = next.run(request).await;
+    if let Some(origin) = allowed_origin {
+        apply_cors(response.headers_mut(), origin);
+    }
+    response.headers_mut().insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    response.headers_mut().insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("same-origin"),
+    );
+    response
+        .headers_mut()
+        .insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    response
+}
+
+fn security_error(status: StatusCode, message: &str, code: &str) -> Response {
+    (
+        status,
+        Json(json!({ "error": { "code": code, "message": message } })),
+    )
+        .into_response()
+}
+
+fn same_origin(headers: &HeaderMap) -> String {
+    let host = headers
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("localhost");
+    let scheme = headers
+        .get("x-forwarded-proto")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(',').next())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("http");
+    format!("{scheme}://{host}")
+}
+
+fn apply_cors(headers: &mut HeaderMap, origin: &str) {
+    if let Ok(value) = HeaderValue::from_str(origin) {
+        headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, value);
+        headers.insert(
+            header::ACCESS_CONTROL_ALLOW_CREDENTIALS,
+            HeaderValue::from_static("true"),
+        );
+        headers.insert(header::VARY, HeaderValue::from_static("Origin"));
+    }
+}
+
+/// Reject traversal before `ServeDir` ever sees it.
+///
+/// Percent-decoding is deliberately small: only path separators, dots and NUL
+/// matter here, and rejecting a malformed escape is safer than guessing.
+fn safe_path(path: &str) -> bool {
+    if path.len() > 8192 || path.contains('\\') || path.contains('\0') {
+        return false;
+    }
+
+    let mut decoded = String::with_capacity(path.len());
+    let bytes = path.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            if index + 2 >= bytes.len() {
+                return false;
+            }
+            let high = (bytes[index + 1] as char).to_digit(16);
+            let low = (bytes[index + 2] as char).to_digit(16);
+            let (Some(high), Some(low)) = (high, low) else {
+                return false;
+            };
+            let byte = ((high << 4) | low) as u8;
+            decoded.push(byte as char);
+            index += 3;
+        } else {
+            decoded.push(bytes[index] as char);
+            index += 1;
+        }
+    }
+
+    if decoded.contains('\0') {
+        return false;
+    }
+
+    decoded
+        .split(['/', '\\'])
+        .all(|segment| segment.is_empty() || (segment != ".." && segment != "."))
 }
 
 async fn root() -> &'static str {
@@ -182,15 +375,20 @@ async fn run(State(state): State<AppState>, headers: HeaderMap) -> Response {
 
     // The host owns session identity (`session.md` §2): a cookie names the
     // session, and the language only sees the resulting `session.*` values.
-    let session_id = session_cookie(&headers).unwrap_or_else(|| state.next_session_id());
-    let session = state.session(&session_id).await;
+    let (session_id, session, identity, user) = request_session(&state, &headers).await;
     let _store_guard = state.lock_store().await;
     let store = state.store().await;
 
     // A machine of its own per request: its own stack, globals, budget and
     // cancellation flag (`App` only shares the unit and the context).
-    let execution =
-        execute_with_data_status(app, hola_vm::CancelFlag::new(), budget, &session, &store);
+    let execution = execute_with_data_status_user(
+        app,
+        hola_vm::CancelFlag::new(),
+        budget,
+        &session,
+        &store,
+        Some(&user),
+    );
 
     let outcome = match tokio::time::timeout(deadline, execution).await {
         Ok(outcome) => outcome,
@@ -209,10 +407,12 @@ async fn run(State(state): State<AppState>, headers: HeaderMap) -> Response {
 
             let cookie = if logged_out {
                 state.remove_session(&session_id).await;
-                expired_session_cookie()
+                expired_session_cookie(&state)
             } else {
-                state.save_session(session_id.clone(), session).await;
-                session_cookie_header(&session_id)
+                state
+                    .save_session_for(session_id.clone(), session, identity.id.clone())
+                    .await;
+                session_cookie_header(&state, &session_id)
             };
 
             reply(
@@ -233,21 +433,18 @@ async fn run(State(state): State<AppState>, headers: HeaderMap) -> Response {
         ),
         Err(error) => reply(
             StatusCode::INTERNAL_SERVER_ERROR,
-            json!({ "error": execution_error(&error) }),
+            json!({ "error": execution_error_public(&error) }),
             None,
         ),
     }
 }
 
-fn service_authorized(service: &crate::state::ServiceApp, headers: &HeaderMap) -> bool {
+fn service_authorized(service: &crate::state::ServiceApp, identity: &Identity) -> bool {
     if service.auth != "required" {
         return true;
     }
 
-    headers
-        .get("x-highorder-user")
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| !value.trim().is_empty())
+    !identity.is_anonymous()
 }
 
 /// The `/_ho/api/call` envelope (`serve.md` §3).
@@ -267,7 +464,8 @@ async fn call_envelope(
             None,
         );
     };
-    if !service_authorized(&service, &headers) {
+    let identity = state.identity(&headers);
+    if !service_authorized(&service, &identity) {
         return reply(
             StatusCode::FORBIDDEN,
             json!({ "v": 1, "ok": false, "error": { "code": "permission_denied", "message": "authentication required" } }),
@@ -292,20 +490,20 @@ async fn call_envelope(
         _ => hola_bytecode::value::Value::object(hola_bytecode::value::Object::new()),
     };
 
-    let session_id = session_cookie(&headers).unwrap_or_else(|| state.next_session_id());
-    let session = state.session(&session_id).await;
+    let (session_id, session, identity, user) = request_session(&state, &headers).await;
     let _store_guard = state.lock_store().await;
     let store = state.store().await;
     let budget = state.limits();
     let deadline = state.deadline();
 
-    let execution = execute_with_event_status(
+    let execution = execute_with_event_status_user(
         service.app.clone(),
         hola_vm::CancelFlag::new(),
         budget,
         &session,
         &store,
         Some(&event),
+        Some(&user),
     );
 
     let outcome = match tokio::time::timeout(deadline, execution).await {
@@ -324,10 +522,12 @@ async fn call_envelope(
             state.save_store(store).await;
             let cookie = if logged_out {
                 state.remove_session(&session_id).await;
-                expired_session_cookie()
+                expired_session_cookie(&state)
             } else {
-                state.save_session(session_id.clone(), session).await;
-                session_cookie_header(&session_id)
+                state
+                    .save_session_for(session_id.clone(), session, identity.id.clone())
+                    .await;
+                session_cookie_header(&state, &session_id)
             };
 
             reply(
@@ -348,7 +548,7 @@ async fn call_envelope(
         ),
         Err(error) => reply(
             StatusCode::INTERNAL_SERVER_ERROR,
-            json!({ "v": 1, "ok": false, "error": execution_error(&error) }),
+            json!({ "v": 1, "ok": false, "error": execution_error_public(&error) }),
             None,
         ),
     }
@@ -365,7 +565,8 @@ async fn call_service(
     let Some(service) = state.service_for(method.as_str(), uri.path()) else {
         return reply(StatusCode::NOT_FOUND, json!({ "error": "no_route" }), None);
     };
-    if !service_authorized(&service, &headers) {
+    let identity = state.identity(&headers);
+    if !service_authorized(&service, &identity) {
         return reply(
             StatusCode::FORBIDDEN,
             json!({ "error": "permission_denied" }),
@@ -381,8 +582,7 @@ async fn call_service(
         );
     };
 
-    let session_id = session_cookie(&headers).unwrap_or_else(|| state.next_session_id());
-    let session = state.session(&session_id).await;
+    let (session_id, session, identity, user) = request_session(&state, &headers).await;
     let _store_guard = state.lock_store().await;
     let store = state.store().await;
     let payload = if body.is_empty() {
@@ -415,13 +615,14 @@ async fn call_service(
 
     let budget = state.limits();
     let deadline = state.deadline();
-    let execution = execute_with_event_status(
+    let execution = execute_with_event_status_user(
         service.app.clone(),
         hola_vm::CancelFlag::new(),
         budget,
         &session,
         &store,
         Some(&event),
+        Some(&user),
     );
 
     let outcome = match tokio::time::timeout(deadline, execution).await {
@@ -440,10 +641,12 @@ async fn call_service(
             state.save_store(store).await;
             let cookie = if logged_out {
                 state.remove_session(&session_id).await;
-                expired_session_cookie()
+                expired_session_cookie(&state)
             } else {
-                state.save_session(session_id.clone(), session).await;
-                session_cookie_header(&session_id)
+                state
+                    .save_session_for(session_id.clone(), session, identity.id.clone())
+                    .await;
+                session_cookie_header(&state, &session_id)
             };
 
             reply(
@@ -464,7 +667,7 @@ async fn call_service(
         ),
         Err(error) => reply(
             StatusCode::INTERNAL_SERVER_ERROR,
-            json!({ "error": execution_error(&error) }),
+            json!({ "error": execution_error_public(&error) }),
             None,
         ),
     }
@@ -476,12 +679,17 @@ async fn page_ws(
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
-    let session_id = session_cookie(&headers).unwrap_or_else(|| state.next_session_id());
-    let headers = headers.clone();
-    ws.on_upgrade(move |socket| ws_loop(state, socket, session_id, headers))
+    let (session_id, _, identity, user) = request_session(&state, &headers).await;
+    ws.on_upgrade(move |socket| ws_loop(state, socket, session_id, identity, user))
 }
 
-async fn ws_loop(state: AppState, socket: WebSocket, session_id: String, headers: HeaderMap) {
+async fn ws_loop(
+    state: AppState,
+    socket: WebSocket,
+    session_id: String,
+    identity: Identity,
+    user: hola_bytecode::value::Value,
+) {
     let connection = state.next_connection_id();
     let (mut sink, mut stream) = socket.split();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
@@ -503,7 +711,7 @@ async fn ws_loop(state: AppState, socket: WebSocket, session_id: String, headers
                     let _ = sink.send(Message::Text(reply.to_string().into())).await;
                     continue;
                 };
-                if !service_authorized(&service, &headers) {
+                if !service_authorized(&service, &identity) {
                     let reply = json!({ "v": 1, "ok": false, "error": { "code": "permission_denied", "message": "authentication required" } });
                     let _ = sink.send(Message::Text(reply.to_string().into())).await;
                     continue;
@@ -520,13 +728,14 @@ async fn ws_loop(state: AppState, socket: WebSocket, session_id: String, headers
                 let mut session = state.session(&session_id).await;
                 let mut store = state.store().await;
 
-                let execution = execute_with_effects_status(
+                let execution = execute_with_effects_status_user(
                     service.app,
                     hola_vm::CancelFlag::new(),
                     state.limits(),
                     &session,
                     &store,
                     Some(&event),
+                    Some(&user),
                 );
 
                 match tokio::time::timeout(state.deadline(), execution).await {
@@ -534,7 +743,13 @@ async fn ws_loop(state: AppState, socket: WebSocket, session_id: String, headers
                         session = next_session;
                         store = next_store;
                         state.save_store(store.clone()).await;
-                        state.save_session(session_id.clone(), session.clone()).await;
+                        state
+                            .save_session_for(
+                                session_id.clone(),
+                                session.clone(),
+                                identity.id.clone(),
+                            )
+                            .await;
                         // Topic fan-out and the socket write can wait on another
                         // peer; neither needs the store lock.
                         drop(_store_guard);
@@ -575,7 +790,7 @@ async fn ws_loop(state: AppState, socket: WebSocket, session_id: String, headers
                         let _ = sink.send(Message::Text(reply.to_string().into())).await;
                     }
                     Ok(Err(error)) => {
-                        let reply = json!({ "v": 1, "ok": false, "error": execution_error(&error) });
+                        let reply = json!({ "v": 1, "ok": false, "error": execution_error_public(&error) });
                         let _ = sink.send(Message::Text(reply.to_string().into())).await;
                     }
                     Err(_) => {
@@ -654,19 +869,19 @@ async fn render_page(
         );
     };
 
-    let session_id = session_cookie(&headers).unwrap_or_else(|| state.next_session_id());
-    let session = state.session(&session_id).await;
+    let (session_id, session, identity, user) = request_session(&state, &headers).await;
     let _store_guard = state.lock_store().await;
     let store = state.store().await;
     let budget = state.limits();
     let deadline = state.deadline();
 
-    let execution = execute_with_data_status(
+    let execution = execute_with_data_status_user(
         page.app.clone(),
         hola_vm::CancelFlag::new(),
         budget,
         &session,
         &store,
+        Some(&user),
     );
 
     let outcome = match tokio::time::timeout(deadline, execution).await {
@@ -686,10 +901,12 @@ async fn render_page(
 
             let cookie = if logged_out {
                 state.remove_session(&session_id).await;
-                expired_session_cookie()
+                expired_session_cookie(&state)
             } else {
-                state.save_session(session_id.clone(), session).await;
-                session_cookie_header(&session_id)
+                state
+                    .save_session_for(session_id.clone(), session, identity.id.clone())
+                    .await;
+                session_cookie_header(&state, &session_id)
             };
 
             let revision = state.next_revision(&session_id, &page.name).await;
@@ -719,7 +936,7 @@ async fn render_page(
         ),
         Err(error) => reply(
             StatusCode::INTERNAL_SERVER_ERROR,
-            json!({ "error": execution_error(&error) }),
+            json!({ "error": execution_error_public(&error) }),
             None,
         ),
     }
@@ -757,8 +974,7 @@ async fn page_event(
         );
     };
 
-    let session_id = session_cookie(&headers).unwrap_or_else(|| state.next_session_id());
-    let mut session = state.session(&session_id).await;
+    let (session_id, mut session, identity, user) = request_session(&state, &headers).await;
     let _store_guard = state.lock_store().await;
     let mut store = state.store().await;
 
@@ -786,13 +1002,14 @@ async fn page_event(
     let budget = state.limits();
     let deadline = state.deadline();
 
-    let execution = execute_with_event_status(
+    let execution = execute_with_event_status_user(
         handler.app.clone(),
         hola_vm::CancelFlag::new(),
         budget,
         &session,
         &store,
         Some(&event),
+        Some(&user),
     );
 
     let outcome = match tokio::time::timeout(deadline, execution).await {
@@ -829,7 +1046,7 @@ async fn page_event(
         Err(error) => {
             return reply(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                json!({ "error": execution_error(&error) }),
+                json!({ "error": execution_error_public(&error) }),
                 None,
             )
         }
@@ -857,12 +1074,13 @@ async fn page_event(
                 .and_then(|value| value.as_string().map(|value| value.as_str().to_owned()))
             {
                 if let Some(modal) = state.modal_for(&name) {
-                    let execution = execute_with_data_status(
+                    let execution = execute_with_data_status_user(
                         modal.app,
                         hola_vm::CancelFlag::new(),
                         budget,
                         &session,
                         &store,
+                        Some(&user),
                     );
 
                     if let Ok(Ok((tree, next_session, next_store, _))) =
@@ -880,12 +1098,13 @@ async fn page_event(
     }
     let effects = hola_bytecode::value::Value::vec(enriched);
 
-    let execution = execute_with_data_status(
+    let execution = execute_with_data_status_user(
         page.app.clone(),
         hola_vm::CancelFlag::new(),
         budget,
         &session,
         &store,
+        Some(&user),
     );
 
     let outcome = match tokio::time::timeout(deadline, execution).await {
@@ -906,10 +1125,12 @@ async fn page_event(
             let logged_out = logged_out || render_logout;
             let cookie = if logged_out {
                 state.remove_session(&session_id).await;
-                expired_session_cookie()
+                expired_session_cookie(&state)
             } else {
-                state.save_session(session_id.clone(), session).await;
-                session_cookie_header(&session_id)
+                state
+                    .save_session_for(session_id.clone(), session, identity.id.clone())
+                    .await;
+                session_cookie_header(&state, &session_id)
             };
 
             let revision = state.next_revision(&session_id, &page.name).await;
@@ -948,7 +1169,7 @@ async fn page_event(
         ),
         Err(error) => reply(
             StatusCode::INTERNAL_SERVER_ERROR,
-            json!({ "error": execution_error(&error) }),
+            json!({ "error": execution_error_public(&error) }),
             None,
         ),
     }
@@ -966,6 +1187,27 @@ fn reply(status: StatusCode, body: Value, cookie: Option<String>) -> Response {
     response
 }
 
+/// Resolve the request identity and its session, rotating a pre-login cookie
+/// when the caller is authenticated for the first time (`session.md` §2.1).
+async fn request_session(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> (
+    String,
+    BTreeMap<String, hola_bytecode::value::Value>,
+    Identity,
+    hola_bytecode::value::Value,
+) {
+    let identity = state.identity(headers);
+    let initial = session_cookie(headers).unwrap_or_else(|| state.next_session_id());
+    let session_id = state
+        .rotate_on_login(&initial, identity.id.as_deref())
+        .await;
+    let session = state.session(&session_id).await;
+    let user = identity.to_value();
+    (session_id, session, identity, user)
+}
+
 fn session_cookie(headers: &HeaderMap) -> Option<String> {
     headers
         .get(header::COOKIE)?
@@ -978,12 +1220,22 @@ fn session_cookie(headers: &HeaderMap) -> Option<String> {
         })
 }
 
-fn session_cookie_header(id: &str) -> String {
-    format!("ho_session={id}; Path=/; HttpOnly; SameSite=Lax")
+fn session_cookie_header(state: &AppState, id: &str) -> String {
+    let secure = if state.cookie_secure() {
+        "; Secure"
+    } else {
+        ""
+    };
+    format!("ho_session={id}; Path=/; HttpOnly; SameSite=Lax{secure}")
 }
 
-fn expired_session_cookie() -> String {
-    "ho_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax".to_owned()
+fn expired_session_cookie(state: &AppState) -> String {
+    let secure = if state.cookie_secure() {
+        "; Secure"
+    } else {
+        ""
+    };
+    format!("ho_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax{secure}")
 }
 
 /// How a value is reported to a client.
@@ -1973,5 +2225,274 @@ Program {
             1,
             "load/save never overlap"
         );
+    }
+    fn service_with(source: &str) -> AppState {
+        let compiled = compile_source(source).expect("the service should compile");
+        let program = compiled.services[0].program.clone();
+        let app = Arc::new(
+            App::from_file(compiled, Some(&program), |context: &mut RuntimeContext| {
+                ConsoleHost::new(Shared::new(MemoryConsole::new())).install(context);
+            })
+            .expect("the service app should assemble"),
+        );
+
+        AppState::empty().with_services(vec![ServiceApp {
+            method: "POST".to_owned(),
+            path: "/api/who".to_owned(),
+            auth: "required".to_owned(),
+            app,
+        }])
+    }
+
+    #[tokio::test]
+    async fn a_foreign_origin_is_refused_but_the_same_origin_is_not() {
+        let response = router(AppState::empty())
+            .oneshot(
+                Request::builder()
+                    .uri("/health")
+                    .header(header::HOST, "app.test")
+                    .header(header::ORIGIN, "https://evil.test")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+        let response = router(AppState::empty())
+            .oneshot(
+                Request::builder()
+                    .uri("/health")
+                    .header(header::HOST, "app.test")
+                    .header("x-forwarded-proto", "https")
+                    .header(header::ORIGIN, "https://app.test")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn an_allowed_origin_gets_cors_and_a_preflight_is_answered() {
+        let state = AppState::empty().with_allowed_origins(vec!["https://app.example".to_owned()]);
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri("/health")
+                    .header(header::ORIGIN, "https://app.example")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response
+                .headers()
+                .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .unwrap(),
+            "https://app.example"
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get(header::X_CONTENT_TYPE_OPTIONS)
+                .unwrap(),
+            "nosniff"
+        );
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .method("OPTIONS")
+                    .uri("/_ho/api/call")
+                    .header(header::ORIGIN, "https://app.example")
+                    .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        assert!(response
+            .headers()
+            .get(header::ACCESS_CONTROL_ALLOW_METHODS)
+            .is_some());
+    }
+
+    #[tokio::test]
+    async fn header_and_body_limits_are_enforced() {
+        let state = AppState::empty().with_http_limits(8, 64, 2);
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/_ho/api/call")
+                    .header("x-one", "1")
+                    .header("x-two", "2")
+                    .header("x-three", "3")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            response.status(),
+            StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE
+        );
+
+        let state = AppState::empty().with_http_limits(4, 4096, 100);
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/_ho/api/call")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from("{\"too\":\"large\"}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    }
+
+    #[tokio::test]
+    async fn traversal_is_refused_before_static_serving() {
+        assert!(!safe_path("/../secret"));
+        assert!(!safe_path("/%2e%2e/secret"));
+        assert!(!safe_path("/a/%2e%2e%2fsecret"));
+        assert!(!safe_path("/a\\..\\secret"));
+        assert!(!safe_path("/%zz"));
+        assert!(safe_path("/a/b"));
+        assert!(safe_path("/a/%20b"));
+    }
+
+    #[tokio::test]
+    async fn identity_headers_reach_the_user_global() {
+        let state = service_with(
+            r#"Service {
+                method: "POST"
+                path: "/api/who"
+                auth: "required"
+                result: {{ user.id + ":" + user.name }}
+            }"#,
+        )
+        .with_auth_token(Some("secret".to_owned()));
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/who")
+                    .header("x-highorder-user", "u_1")
+                    .header("x-highorder-name", "Ada")
+                    .header("x-highorder-auth", "secret")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["value"], "u_1:Ada");
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/who")
+                    .header("x-highorder-user", "u_1")
+                    .header("x-highorder-auth", "wrong")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        // Without the token, the identity is anonymous and `required` refuses.
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn a_configured_auth_token_gates_identity() {
+        let state = service_with(
+            r#"Service {
+                method: "POST"
+                path: "/api/who"
+                auth: "required"
+                result: {{ user.id }}
+            }"#,
+        )
+        .with_auth_token(Some("secret".to_owned()));
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/who")
+                    .header("x-highorder-user", "u_1")
+                    .header("x-highorder-auth", "secret")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn login_rotates_the_cookie_and_marks_it_secure() {
+        let state = AppState::empty()
+            .with_app(app_with_console(Shared::new(MemoryConsole::new())))
+            .with_cookie_secure(true);
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/run")
+                    .header(header::COOKIE, "ho_session=old")
+                    .header("x-highorder-user", "u_1")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let cookie = response
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned();
+        assert!(!cookie.starts_with("ho_session=old"), "{cookie}");
+        assert!(cookie.contains("Secure"), "{cookie}");
+
+        let session = cookie.split(';').next().unwrap().to_owned();
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/run")
+                    .header(header::COOKIE, &session)
+                    .header("x-highorder-user", "u_1")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let second = response
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(second.starts_with(&session), "{second}");
     }
 }

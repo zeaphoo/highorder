@@ -7,7 +7,7 @@
 
 use serde::Serialize;
 
-use hola_bytecode::error::VmError;
+use hola_bytecode::error::{VmError, VmErrorKind};
 
 use crate::execute::ExecError;
 
@@ -108,6 +108,41 @@ pub fn execution_error(error: &ExecError) -> serde_json::Value {
     }
 }
 
+/// The same report with host internals removed.
+///
+/// A browser should see the stable code and a source location, not the absolute
+/// path of the file which happened to fail or the text of an OS error. A user
+/// who wrote `Assert`/`Raise` still gets their own code and message; only the
+/// default host failure becomes opaque.
+pub fn execution_error_public(error: &ExecError) -> serde_json::Value {
+    let ExecError::Vm(error) = error else {
+        return execution_error(error);
+    };
+
+    let mut report = FailureReport::from_vm(error);
+    if let Some(location) = &mut report.location {
+        location.file = public_file(&location.file);
+    }
+
+    if error.code() == "host" && matches!(error.kind(), VmErrorKind::Host { .. }) {
+        report.message = "internal host failure".to_owned();
+        report.details = None;
+    }
+
+    report.to_json()
+}
+
+/// Drop directories from a source name; the file name is enough to locate it.
+fn public_file(file: &str) -> String {
+    let normalized = file.replace('\\', "/");
+    normalized
+        .rsplit('/')
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or("<source>")
+        .to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,6 +185,33 @@ mod tests {
         assert_eq!(json["location"]["column"], 5);
         assert_eq!(json["details"]["count"], 0);
         assert_eq!(json["trace"][0], "InvokeAction.checkout");
+    }
+
+    #[test]
+    fn a_public_report_hides_host_text_and_directories() {
+        let error = VmError::host("cannot read /srv/private/store.json");
+        let json = execution_error_public(&ExecError::Vm(error));
+        assert_eq!(json["code"], "host");
+        assert_eq!(json["message"], "internal host failure");
+
+        let mut error = VmError::host_code("teapot", "boom").with_source(
+            hola_bytecode::error::SourceLocation {
+                file: 0,
+                name: "/srv/app/pages/cart.hola".to_owned(),
+                line: 7,
+                column: 2,
+                span: Span::new(1, 2),
+            },
+        );
+        error.push_frame(TraceFrame {
+            ip: 0,
+            span: None,
+            location: Some("Program.shop.ConsoleOut.text".to_owned()),
+        });
+        let json = execution_error_public(&ExecError::Vm(error));
+        assert_eq!(json["code"], "teapot");
+        assert_eq!(json["message"], "boom");
+        assert_eq!(json["location"]["file"], "cart.hola");
     }
 
     #[test]

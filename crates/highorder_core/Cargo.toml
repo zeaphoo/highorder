@@ -12,6 +12,7 @@ getrandom.workspace = true
 libc = "0.2"
 serde.workspace = true
 serde_json.workspace = true
+rusqlite = { version = "0.39", features = ["bundled"] }
 tokio.workspace = true
 tower.workspace = true
 tracing.workspace = true

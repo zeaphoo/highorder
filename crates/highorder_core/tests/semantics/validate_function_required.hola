@@ -1,0 +1,22 @@
+// spec: builtin-objects.md §5.3
+// tags: validate function property required
+// output:
+// required
+Function {
+    name: "is_valid_code"
+    locals: { value: null }
+    result: {{ len(locals.value) == 3 }}
+}
+
+Memory {
+    Shape {
+        name: "signup"
+            Property { name: "code" data_type: "string" required: true validate: "is_valid_code" }
+    }
+}
+
+Program {
+    locals: { code: null }
+    Validate { into: "errors" shape: "signup" }
+    ConsoleOut { text: {{ locals.errors.code }} }
+}

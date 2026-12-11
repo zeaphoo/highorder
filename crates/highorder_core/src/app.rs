@@ -58,6 +58,8 @@ pub struct App {
     event_slot: Option<usize>,
     /// Effects appended by UI/topic commands.
     effects_slot: Option<usize>,
+    /// Committed `Transaction.idempotency_key` results.
+    idempotency_slot: Option<usize>,
 }
 
 impl App {
@@ -76,6 +78,9 @@ impl App {
         let user_slot = program.unit.global_slot(&Hash::type_hash(["user"]));
         let event_slot = program.unit.global_slot(&Hash::type_hash(["event"]));
         let effects_slot = program.unit.global_slot(&Hash::type_hash(["_ho_effects"]));
+        let idempotency_slot = program
+            .unit
+            .global_slot(&Hash::type_hash(["_ho_idempotency"]));
         let unit = Arc::new(program.unit);
 
         let hash = entry_hash(&unit, &name).ok_or(AppError::MissingEntry { hash: name })?;
@@ -91,6 +96,7 @@ impl App {
             user_slot,
             event_slot,
             effects_slot,
+            idempotency_slot,
         })
     }
 
@@ -144,6 +150,12 @@ impl App {
         self.logout_slot
     }
 
+    /// The read-only `user` global.
+    #[inline]
+    pub fn user_slot(&self) -> Option<usize> {
+        self.user_slot
+    }
+
     /// The global an event handler reads through `event`/`meta`/`values`.
     #[inline]
     pub fn event_slot(&self) -> Option<usize> {
@@ -155,6 +167,15 @@ impl App {
     pub fn effects_slot(&self) -> Option<usize> {
         self.effects_slot
     }
+
+    /// The slot holding committed transaction idempotency results.
+    #[inline]
+    pub fn idempotency_slot(&self) -> Option<usize> {
+        self.idempotency_slot
+    }
+
+    /// The store key which carries the idempotency table between executions.
+    pub const IDEMPOTENCY_KEY: &'static str = "_ho_idempotency";
 
     /// A machine for one execution.
     ///
@@ -205,6 +226,11 @@ impl App {
             vm.globals().set(slot, user.clone())?;
         }
 
+        if let (Some(slot), Some(value)) = (self.idempotency_slot, store.get(Self::IDEMPOTENCY_KEY))
+        {
+            vm.globals().set(slot, value.clone())?;
+        }
+
         for decl in &self.data {
             let seed = match decl.container {
                 DataContainer::Session => session.get(&decl.address),
@@ -231,6 +257,12 @@ impl App {
                     next_store.insert(decl.address.clone(), value);
                 }
                 DataContainer::Memory => {}
+            }
+        }
+        if let Some(slot) = self.idempotency_slot {
+            let value = vm.globals().get(slot)?;
+            if value.as_object().is_some_and(|object| !object.is_empty()) {
+                next_store.insert(Self::IDEMPOTENCY_KEY.to_owned(), value);
             }
         }
 

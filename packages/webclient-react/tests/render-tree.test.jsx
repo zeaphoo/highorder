@@ -138,6 +138,114 @@ describe('objects', () => {
   })
 })
 
+describe('interaction and fidelity', () => {
+  function mount(node, onAction) {
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    act(() => root.render(<RenderTree node={node} onAction={onAction} />))
+    return { host, root }
+  }
+
+  const cleanup = ({ host, root }) => {
+    act(() => root.unmount())
+    host.remove()
+  }
+
+  it('draws a real QR matrix, not just the payload text', () => {
+    const markup = html(el('Qrcode', { code: 'https://example.test/order/42', label: 'order' }))
+    expect(markup).toContain('<svg')
+    expect(markup).toContain('<path')
+    expect(markup).toContain('data-code="https://example.test/order/42"')
+  })
+
+  it('injects the clock value and timezone instead of reading the wall clock', () => {
+    const markup = html(el('Clock', { time: '09:41', timezone: 'Asia/Tokyo' }))
+    expect(markup).toContain('09:41')
+    expect(markup).toContain('data-timezone="Asia/Tokyo"')
+  })
+
+  it('sorts a DataTable by a sortable column', () => {
+    const { host, root } = mount(
+      el('DataTable', { rows: [{ title: 'b' }, { title: 'a' }] }, [
+        el('TableColumn', { field: 'title', label: 'Title', sortable: true }),
+      ]),
+    )
+
+    const before = [...host.querySelectorAll('tbody td')].map((cell) => cell.textContent)
+    expect(before).toEqual(['b', 'a'])
+
+    act(() => host.querySelector('.ho-table__sort').dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    const after = [...host.querySelectorAll('tbody td')].map((cell) => cell.textContent)
+    expect(after).toEqual(['a', 'b'])
+    expect(host.querySelector('th').getAttribute('aria-sort')).toBe('ascending')
+
+    cleanup({ host, root })
+  })
+
+  it('pages and selects rows, reporting both through onAction', () => {
+    const seen = []
+    const { host, root } = mount(
+      el(
+        'DataTable',
+        { page_size: 2, selectable: true, rows: [{ id: 1, title: 'a' }, { id: 2, title: 'b' }, { id: 3, title: 'c' }] },
+        [el('TableColumn', { field: 'title', label: 'Title' })],
+      ),
+      (type, props) => seen.push([type, props]),
+    )
+
+    expect(host.querySelectorAll('tbody tr')).toHaveLength(2)
+    act(() => host.querySelector('.ho-table__pages button:last-child').dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    expect(host.querySelectorAll('tbody tr')).toHaveLength(1)
+    expect(host.textContent).toContain('c')
+
+    const checkbox = host.querySelector('tbody input[type="checkbox"]')
+    act(() => checkbox.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    expect(host.querySelector('tbody tr').dataset.selected).toBe('true')
+    expect(seen.some(([type]) => type === 'DataTable')).toBe(true)
+
+    cleanup({ host, root })
+  })
+
+  it('reports form values with their field name', () => {
+    const seen = []
+    const { host, root } = mount(
+      el('Column', {}, [
+        el('Input', { name: 'email', label: 'Email' }),
+        el('Checkbox', { name: 'agree', text: 'Agree' }),
+      ]),
+      (type, props) => seen.push([type, props.name, props.value]),
+    )
+
+    const input = host.querySelector('input[type="text"]')
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+    act(() => {
+      setter.call(input, 'ada@example.test')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    act(() => host.querySelector('input[type="checkbox"]').dispatchEvent(new MouseEvent('click', { bubbles: true })))
+
+    expect(seen).toContainEqual(['Input', 'email', 'ada@example.test'])
+    expect(seen).toContainEqual(['Checkbox', 'agree', true])
+
+    cleanup({ host, root })
+  })
+
+  it('gives the mobile containers a real toggle and a swipe track', () => {
+    const { host, root } = mount(
+      el('Navbar', { title: 'Shop' }, [el('Link', { text: 'Home', target_url: '/' })]),
+    )
+    expect(host.querySelector('.ho-navbar__toggle')).not.toBeNull()
+    act(() => host.querySelector('.ho-navbar__toggle').dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    expect(host.querySelector('.ho-navbar').dataset.open).toBe('true')
+    cleanup({ host, root })
+
+    const markup = html(el('CardSwiper', {}, [el('Card', { title: 'One' })]))
+    expect(markup).toContain('ho-swiper__track')
+    expect(markup).toContain('aria-label="next"')
+  })
+})
+
 describe('component set', () => {
   it('replaces one object without touching the rest', () => {
     const set = createComponentSet({ Card: ({ props }) => <b>custom {props.title}</b> })

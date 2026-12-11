@@ -3,17 +3,12 @@
 界面与服务端来回交互，必须有两样东西是**跨请求**的：**这个请求是谁发的**（`user`），
 以及**这次会话里已经知道了什么**（`session`）。本文定义这两件事。
 
-> 状态：**部分实现**。`Session` 声明、`session.` 地址与 P4 的数据动词已接通；
-> 跨执行快照由 `highorder_core::App::execute_with_session` / `execute_with_data`
-> 负责（传入上一份 `session.*` 映射，取回更新后的映射）；`highorder --session
-> FILE` 用 JSON 文件保存这份映射；HTTP `/run` 用 `ho_session` cookie 选择请求级
-> 会话，并把更新后的快照存回进程内。`ClearSession` / `Logout` 的语言层已接通
-> （把每个 `session.*` 槽重置为声明初值）；`Logout` 还会让 `/run` 返回过期 cookie
-> 并丢弃服务端快照。服务端会话有 TTL 与容量上限（`AppState::with_session_ttl` /
-> `with_session_capacity`，默认 1024 条、无 TTL），过期或超限时最旧会话被淘汰。
-> `user` 已有只读根变量与默认匿名对象，宿主可用
-> `App::execute_with_context` 注入 `{ anonymous, id, name, roles }`；HTTP 认证接线、
-> 身份清理与登录重签尚未接入。
+> 状态：**已实现**。`Session` 声明、`session.` 地址、跨执行快照、
+> HTTP `ho_session` cookie、TTL/容量、`ClearSession`/`Logout` 均已接通。
+> 服务端身份由可信宿主的 `X-HighOrder-User` / `-Name` / `-Roles` 头解析；
+> 配置 `--auth-token` 时还必须带匹配的 `X-HighOrder-Auth`。首次从匿名变为
+> 已认证时会重签 cookie（防会话固定）；cookie 支持 `Secure`（`--cookie-secure`）。
+> 会话表可持久化到 JSON（`--session-store PATH`，与 Store 一样有排它 `.lock`）。
 >
 > 相关：[data-model.md](./data-model.md)（`Shape` / `Schema` / 容器）、
 > [data-objects.md](./data-objects.md)（动词）、[failure.md](./failure.md)（失败）、
@@ -160,10 +155,13 @@ Branch {
 | `Validate` / `on_error` | 与其它命令一致：校验失败是值，写入失败是命令失败 |
 | `Page` 的 `locals` | 本次渲染的局部值，**每次请求重算**；要跨请求就从 `session` 显式 `Load`，要存回去就显式 `Save`（[page.md](./page.md) §2） |
 
-## 7. 未定
+## 7. 后端与未定
 
-- **会话后端**：宿主内存 / `Store` / 外部（Redis）。语言不规定，但要求"过期与会话内唯一"
-  两条语义不变；
+- **会话后端**：默认进程内；`JsonSessionBackend`（`--session-store`）提供单节点持久化；
+  外部 Redis 等实现同一 `SessionBackend` trait 即可。语言不规定位置，只要求
+  "过期与会话内唯一"两条语义不变；
+- **身份头**：`X-HighOrder-User` 是登录名，`X-HighOrder-Name` 是显示名，
+  `X-HighOrder-Roles` 是逗号分隔角色；没有 `X-HighOrder-User` 即匿名。
 - **`session.` 与 `memory.` / `object.` 的重名检查**：现在规定"跨容器唯一"（三个前缀一起），
   是否过严要看实际使用；
 - **`user` 的完整契约**：`roles` 的语义、头像这类扩展字段；

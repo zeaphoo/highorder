@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use hola_bytecode::value::Value;
 use tokio::sync::{mpsc::UnboundedSender, Mutex, Semaphore};
 
+use crate::sessions::{SessionBackend, SessionRecord};
 use crate::store::{MemoryStore, StoreBackend};
 
 use crate::app::App;
@@ -22,6 +23,9 @@ use crate::execute::Limits;
 struct SessionEntry {
     data: BTreeMap<String, Value>,
     touched: Instant,
+    /// The identity this session was last saved for, if any. A change from
+    /// anonymous to authenticated rotates the id (`session.md` §2.1).
+    identity: Option<String>,
 }
 
 /// One compiled event handler on a Page.
@@ -166,6 +170,20 @@ pub struct AppState {
     next_connection: Arc<AtomicU64>,
     /// Per-session, per-page render revisions.
     revisions: Arc<Mutex<BTreeMap<String, u64>>>,
+    /// Maximum request body in bytes.
+    max_body_bytes: usize,
+    /// Maximum summed header bytes.
+    max_header_bytes: usize,
+    /// Maximum header count.
+    max_headers: usize,
+    /// Whether the session cookie carries `Secure`.
+    cookie_secure: bool,
+    /// Origins allowed to call the API cross-origin.
+    allowed_origins: Arc<Vec<String>>,
+    /// Shared secret required before identity headers are trusted.
+    auth_token: Option<Arc<str>>,
+    /// Optional persistence for the session table.
+    session_backend: Option<Arc<dyn SessionBackend>>,
 }
 
 impl AppState {
@@ -197,7 +215,21 @@ impl AppState {
             topics: Arc::new(Mutex::new(BTreeMap::new())),
             next_connection: Arc::new(AtomicU64::new(1)),
             revisions: Arc::new(Mutex::new(BTreeMap::new())),
+            max_body_bytes: 1024 * 1024,
+            max_header_bytes: 32 * 1024,
+            max_headers: 100,
+            cookie_secure: false,
+            allowed_origins: Arc::new(Vec::new()),
+            auth_token: None,
+            session_backend: None,
         }
+    }
+
+    /// Attach the program `/run` executes.
+    #[must_use]
+    pub fn with_app(mut self, app: Arc<App>) -> Self {
+        self.app = Some(app);
+        self
     }
 
     /// Set how many executions may run at once.
@@ -245,6 +277,121 @@ impl AppState {
     pub fn with_deadline(mut self, deadline: Duration) -> Self {
         self.deadline = deadline;
         self
+    }
+
+    /// Configure the request surface limits.
+    #[must_use]
+    pub fn with_http_limits(
+        mut self,
+        max_body_bytes: usize,
+        max_header_bytes: usize,
+        max_headers: usize,
+    ) -> Self {
+        self.max_body_bytes = max_body_bytes.max(1);
+        self.max_header_bytes = max_header_bytes.max(1);
+        self.max_headers = max_headers.max(1);
+        self
+    }
+
+    #[inline]
+    pub fn max_body_bytes(&self) -> usize {
+        self.max_body_bytes
+    }
+
+    #[inline]
+    pub fn max_header_bytes(&self) -> usize {
+        self.max_header_bytes
+    }
+
+    #[inline]
+    pub fn max_headers(&self) -> usize {
+        self.max_headers
+    }
+
+    /// Set whether session cookies carry `Secure`.
+    #[must_use]
+    pub fn with_cookie_secure(mut self, secure: bool) -> Self {
+        self.cookie_secure = secure;
+        self
+    }
+
+    #[inline]
+    pub fn cookie_secure(&self) -> bool {
+        self.cookie_secure
+    }
+
+    /// Allow cross-origin API calls from these origins.
+    #[must_use]
+    pub fn with_allowed_origins(mut self, origins: Vec<String>) -> Self {
+        self.allowed_origins = Arc::new(origins);
+        self
+    }
+
+    #[inline]
+    pub fn allowed_origins(&self) -> &[String] {
+        &self.allowed_origins
+    }
+
+    /// Require this token in `X-HighOrder-Auth` before trusting identity.
+    #[must_use]
+    pub fn with_auth_token(mut self, token: Option<String>) -> Self {
+        self.auth_token = token.map(Arc::from);
+        self
+    }
+
+    #[inline]
+    pub fn auth_token(&self) -> Option<&str> {
+        self.auth_token.as_deref()
+    }
+
+    /// The caller identity described by the request headers.
+    pub fn identity(&self, headers: &axum::http::HeaderMap) -> crate::auth::Identity {
+        crate::auth::from_headers(headers, self.auth_token())
+    }
+
+    /// Load an existing session table and persist every later change through
+    /// `backend`.
+    pub async fn attach_session_backend(&mut self, backend: Arc<dyn SessionBackend>) {
+        match backend.load() {
+            Ok(records) => {
+                let mut sessions = self.sessions.lock().await;
+                for (id, record) in records {
+                    sessions.insert(
+                        id,
+                        SessionEntry {
+                            data: record.data,
+                            touched: Instant::now(),
+                            identity: record.identity,
+                        },
+                    );
+                }
+            }
+            Err(error) => {
+                tracing::error!("cannot load sessions: {error}");
+            }
+        }
+        self.session_backend = Some(backend);
+    }
+
+    fn persist_sessions(&self, sessions: &BTreeMap<String, SessionEntry>) {
+        let Some(backend) = &self.session_backend else {
+            return;
+        };
+        let records = sessions
+            .iter()
+            .map(|(id, entry)| {
+                (
+                    id.clone(),
+                    SessionRecord {
+                        data: entry.data.clone(),
+                        identity: entry.identity.clone(),
+                    },
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
+        if let Err(error) = backend.save(&records) {
+            tracing::error!("cannot persist sessions: {error}");
+        }
     }
 
     /// The program to run, if the server has one.
@@ -299,6 +446,16 @@ impl AppState {
 
     /// Save a session snapshot, evicting the least recently used if full.
     pub async fn save_session(&self, id: String, snapshot: BTreeMap<String, Value>) {
+        self.save_session_for(id, snapshot, None).await;
+    }
+
+    /// Save a snapshot and remember which authenticated identity owns it.
+    pub async fn save_session_for(
+        &self,
+        id: String,
+        snapshot: BTreeMap<String, Value>,
+        identity: Option<String>,
+    ) {
         let mut sessions = self.sessions.lock().await;
         self.purge_expired(&mut sessions);
 
@@ -312,13 +469,46 @@ impl AppState {
             }
         }
 
+        let previous = sessions.get(&id).and_then(|entry| entry.identity.clone());
         sessions.insert(
             id,
             SessionEntry {
                 data: snapshot,
                 touched: Instant::now(),
+                identity: identity.or(previous),
             },
         );
+        self.persist_sessions(&sessions);
+    }
+
+    /// The identity a session was last saved for.
+    pub async fn session_identity(&self, id: &str) -> Option<String> {
+        let mut sessions = self.sessions.lock().await;
+        self.purge_expired(&mut sessions);
+        sessions.get(id).and_then(|entry| entry.identity.clone())
+    }
+
+    /// Rotate the id of a *newly authenticated* session in place.
+    ///
+    /// Returns `id` unchanged when it is already owned by `identity`, so a
+    /// logged-in client does not get a new cookie on every request.
+    pub async fn rotate_on_login(&self, id: &str, identity: Option<&str>) -> String {
+        let Some(identity) = identity else {
+            return id.to_owned();
+        };
+
+        if self.session_identity(id).await.as_deref() == Some(identity) {
+            return id.to_owned();
+        }
+
+        let next = self.renew_session(id).await;
+        {
+            let mut sessions = self.sessions.lock().await;
+            if let Some(entry) = sessions.get_mut(&next) {
+                entry.identity = Some(identity.to_owned());
+            }
+        }
+        next
     }
 
     /// Rotate a session id, keeping its data (`session.md` §2.1).
@@ -332,15 +522,19 @@ impl AppState {
 
         if let Some(mut entry) = entry {
             entry.touched = Instant::now();
+            entry.identity = None;
             sessions.insert(next.clone(), entry);
         }
+        self.persist_sessions(&sessions);
 
         next
     }
 
     /// Forget a session (logout or expiry).
     pub async fn remove_session(&self, id: &str) {
-        self.sessions.lock().await.remove(id);
+        let mut sessions = self.sessions.lock().await;
+        sessions.remove(id);
+        self.persist_sessions(&sessions);
     }
 
     /// Replace the store backend (JSON file, SQLite adapter, …).
@@ -653,6 +847,66 @@ mod tests {
         assert_ne!(next, "old");
         assert!(state.session("old").await.is_empty());
         assert_eq!(state.session(&next).await, data);
+    }
+
+    #[tokio::test]
+    async fn login_rotates_once_and_then_keeps_the_id() {
+        let state = AppState::new(None);
+        state.save_session("anonymous".to_owned(), empty()).await;
+
+        let authenticated = state.rotate_on_login("anonymous", Some("u_1")).await;
+        assert_ne!(authenticated, "anonymous");
+        assert_eq!(
+            state.session_identity(&authenticated).await.as_deref(),
+            Some("u_1")
+        );
+
+        assert_eq!(
+            state.rotate_on_login(&authenticated, Some("u_1")).await,
+            authenticated
+        );
+        assert_eq!(
+            state.session_identity(&authenticated).await.as_deref(),
+            Some("u_1")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_session_backend_is_hydrated_and_written_through() {
+        let path = std::env::temp_dir().join(format!(
+            "highorder-state-sessions-{}-{}.json",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let backend = std::sync::Arc::new(crate::sessions::JsonSessionBackend::new(&path));
+        let mut state = AppState::new(None);
+        state.attach_session_backend(backend).await;
+
+        let mut data = BTreeMap::new();
+        data.insert("session.step".to_owned(), Value::integer(3));
+        state
+            .save_session_for("s1".to_owned(), data.clone(), Some("u_1".to_owned()))
+            .await;
+
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("s1"));
+        assert!(text.contains("session.step"));
+
+        let mut reopened = AppState::new(None);
+        reopened
+            .attach_session_backend(std::sync::Arc::new(
+                crate::sessions::JsonSessionBackend::new(&path),
+            ))
+            .await;
+        assert_eq!(reopened.session("s1").await, data);
+        assert_eq!(
+            reopened.session_identity("s1").await.as_deref(),
+            Some("u_1")
+        );
+        let _ = std::fs::remove_file(path);
     }
 
     #[tokio::test]

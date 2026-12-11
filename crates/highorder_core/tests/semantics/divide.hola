@@ -1,0 +1,19 @@
+// spec: values.md §5
+// tags: divide decimal rounding precision
+// output:
+// 3.33
+// 3.33
+// 3.33
+// 3.34
+// 3.33
+// 3.34
+// 0.3333333333333333333333333333333333
+Program {
+    ConsoleOut { text: {{ str(divide(10, 3, 2)) }} }
+    ConsoleOut { text: {{ str(divide(10, 3, 2, "half_up")) }} }
+    ConsoleOut { text: {{ str(divide(10, 3, 2, "down")) }} }
+    ConsoleOut { text: {{ str(divide(10, 3, 2, "up")) }} }
+    ConsoleOut { text: {{ str(divide(10, 3, 2, "floor")) }} }
+    ConsoleOut { text: {{ str(divide(10, 3, 2, "ceiling")) }} }
+    ConsoleOut { text: {{ str(divide(1, 3)) }} }
+}

@@ -4,14 +4,13 @@
 （`Query` / `CreateObject` / `UpdateObject` / `DeleteObject` / `Transaction`，
 [data-objects.md](./data-objects.md)）只描述参数；没有这一层，它们无法描述行为。
 
-> 状态：**部分实现**：`Memory`、`Shape`/`Schema` 声明、`Load`/`Save`/`Update`、
-> `_id`/`_version`、写入校验（`required`/类型/`Enum`/`default`/`unique`/
-> `unique_keys`/`min_length`/`max_length`/`min`/`max`/`pattern`/`format`）、
-> 读侧 `default`/`null` 合成已落地。`Session` / `Store` 的声明与三个地址前缀已接通，
-> `Session` / `Store` 已有跨执行快照：`App::execute_with_data`；`highorder`
-> 的 `--session` / `--store` 用 JSON 文件读写快照，HTTP 服务端的 `--store` 也接同一套
-> `StoreBackend`（JSON / 内存可替换）。一个 Store 文件在进程启动时加 `.lock` 排它锁，
-> 第二个进程会直接报错退出。多块同名声明会合并（字段相同则去重，冲突则编译期错误）。
+> 状态：**已实现**。`Memory`/`Session`/`Store`、`Shape`/`Schema`、CRUD/Query/
+> Aggregate/Transaction、`_id`/`_version`、写入校验、读侧合成、迁移、
+> `Transaction.idempotency_key`、`Schema.index` 引用检查均已落地。
+> Store 后端：内存、JSON（原子替换）、SQLite（WAL + 事务 + `integrity_check`
+> 备份/恢复）；`--store *.sqlite/.db` 自动选 SQLite。一个 Store 文件在进程启动时加
+> `.lock` 排它锁，第二个进程直接报错退出。Session 表可持久化（`--session-store`），
+> 外部后端实现同一 trait。多块同名声明会合并（字段相同则去重，冲突则编译期错误）。
 
 ## 1. 一张表看完
 
