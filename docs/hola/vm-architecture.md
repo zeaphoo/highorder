@@ -467,7 +467,7 @@ try_equal_at(&self, other, depth: usize)
 
 async 语法、宏系统、结构体/枚举、模式匹配的字节码级支持（编译期展开）、
 `no_std`、HIR/meta、语言服务器、REPL、字节码二进制编码（先只做
-`ArrayUnit`，序列化另议）。
+`ArrayUnit`；`.hob` v2 已有 JSON 序列化，见 [artifact.md](./artifact.md)）。
 
 另外三项**明确不做**（§0 第 6 条、§6 #31）：
 

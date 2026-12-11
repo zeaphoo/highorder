@@ -40,6 +40,17 @@ pub async fn run_migrations(
     let compiled =
         compile_sources(inputs, &registry).map_err(|error| error.render_sources(inputs))?;
 
+    run_migrations_compiled(&compiled, store).await
+}
+
+/// Run migrations which are already compiled.
+///
+/// This is the `.hob` v2 path: the artifact carries the units, so no source is
+/// recompiled after it was built.
+pub async fn run_migrations_compiled(
+    compiled: &hola_compiler::CompiledFile,
+    store: &mut BTreeMap<String, Value>,
+) -> Result<Vec<MigrationReport>, String> {
     let mut reports = Vec::new();
     let mut book = bookkeeping(store);
     let baseline = book.is_empty()
@@ -77,10 +88,8 @@ pub async fn run_migrations(
             continue;
         }
 
-        let compiled =
-            compile_sources(inputs, &registry).map_err(|error| error.render_sources(inputs))?;
         let console = Shared::new(MemoryConsole::new());
-        let app = App::from_file(compiled, Some(&migration.program), |context| {
+        let app = App::from_file(compiled.clone(), Some(&migration.program), |context| {
             ConsoleHost::new(console).install(context);
         })
         .map_err(|error| format!("{}: {error}", migration.name))?;

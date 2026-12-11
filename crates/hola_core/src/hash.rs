@@ -36,7 +36,20 @@ const ASSOCIATED_FUNCTION_HASH: u64 = 0x5ea77ffbcdf5f302;
 /// `Hash::EMPTY` (zero) means "no hash"; it is never produced by
 /// [`Hash::type_hash`], [`Hash::ident`] or [`Hash::associated_function`] for a
 /// non-empty input path.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug,
+    Default,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+)]
+#[serde(transparent)]
 #[repr(transparent)]
 pub struct Hash(u64);
 
@@ -346,8 +359,19 @@ mod tests {
 ///
 /// Mirrors rune's `Type`, which is what values and instructions carry when they
 /// refer to a type rather than an instance of one.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[repr(transparent)]
+#[derive(
+    Debug,
+    Default,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct Type {
     hash: Hash,
 }

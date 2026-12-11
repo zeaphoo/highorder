@@ -6,9 +6,13 @@ license.workspace = true
 description = "Hola bytecode format: values, instructions, modules and the host contract"
 
 [dependencies]
+serde = { workspace = true, features = ["rc"] }
 hola_core = { path = "../hola_core" }
 num-bigint = "0.5.1"
 num-traits = "0.2.19"
 # SPIKE (R14): compare against std::sync::RwLock; revert if not adopted.
 parking_lot = { version = "0.12", default-features = false }
 regex = "1.13.2"
+
+[dev-dependencies]
+serde_json.workspace = true

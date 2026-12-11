@@ -23,6 +23,8 @@
 
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 use hola_core::{Hash, Type};
 
 use crate::panic::PanicReason;
@@ -33,7 +35,7 @@ use crate::unit::Call;
 /// The offset is relative to the top of the current call frame, which is what
 /// makes recursion and stack slot reuse work: the same instruction addresses
 /// the same slot in every invocation.
-#[derive(Default, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Default, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[repr(transparent)]
 pub struct Address {
     offset: usize,
@@ -91,7 +93,7 @@ impl fmt::Debug for Address {
 }
 
 /// What to do with the output of an instruction.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(transparent)]
 pub struct Output {
     offset: usize,
@@ -153,7 +155,7 @@ impl fmt::Debug for Output {
 }
 
 /// A single instruction.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Inst {
     /// The kind of the instruction.
     pub kind: Kind,
@@ -178,7 +180,7 @@ impl fmt::Display for Inst {
 ///
 /// Everything here is `Copy`; anything else (strings, objects, lists) is either
 /// a slot in the unit's tables or a `Constant` lookup by hash.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum InstValue {
     /// The unit value.
     Unit,
@@ -217,7 +219,7 @@ impl fmt::Display for InstValue {
 }
 
 /// Range limits of a range expression.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum InstRange {
     /// `start..`
     RangeFrom { start: Address },
@@ -247,7 +249,7 @@ impl fmt::Display for InstRange {
 }
 
 /// Binary operations which dispatch through a protocol.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum InstOp {
     /// `a as T`
     As,
@@ -304,7 +306,7 @@ impl fmt::Display for InstOp {
 
 /// Arithmetic operations, each backed by a checked integer path and a float
 /// path (see `hola_vm::vm::ops`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum InstArithmeticOp {
     /// Addition.
     Add,
@@ -342,7 +344,7 @@ impl fmt::Display for InstArithmeticOp {
 }
 
 /// Bitwise operations.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum InstBitwiseOp {
     /// `a & b`
     BitAnd,
@@ -374,7 +376,7 @@ impl fmt::Display for InstBitwiseOp {
 }
 
 /// Shift operations.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum InstShiftOp {
     /// `a << b`
     Shl,
@@ -400,7 +402,7 @@ impl fmt::Display for InstShiftOp {
 }
 
 /// The kind of an instruction.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum Kind {
     /// Make sure the current call frame has `size` slots.
     Allocate { size: usize },

@@ -12,10 +12,12 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::hash::Hash as _;
 
+use serde::{Deserialize, Serialize};
+
 use hola_core::{hash::Hasher, Hash, Type};
 
 /// A value in the unit's constant pool.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ConstValue {
     /// The unit value.
     Unit,

@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use hola_bytecode::shared::Shared;
 use hola_bytecode::value::Value;
-use hola_compiler::compile_sources;
 use hola_system::{Console, ConsoleHost, StdConsole};
 use hola_vm::CancelFlag;
 
@@ -103,12 +102,12 @@ pub async fn run_file_with_console<C: Console + Send + Sync + 'static>(
 ) -> Result<i32, RunError> {
     let display = options.file.display();
 
-    let inputs = crate::source::load_input(options.file).map_err(RunError::compile)?;
-
     // Checked against what this process can actually install, so a command
     // nobody implements fails here rather than when a request reaches it.
-    let compiled = compile_sources(&inputs, &crate::functions::standard())
-        .map_err(|error| RunError::compile(error.render_sources(&inputs)))?;
+    // A v2 artifact already contains the units; source/v1 inputs compile here.
+    let loaded = crate::artifact::load_compiled(options.file, &crate::functions::standard())
+        .map_err(RunError::compile)?;
+    let compiled = loaded.compiled;
 
     if !compiled.has_user_program() {
         if options.program.is_some() {

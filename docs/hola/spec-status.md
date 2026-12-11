@@ -93,8 +93,8 @@ P8 的加固项，按"卡住实现的程度"排序：
    [migration.md](./migration.md) 与 [data-model.md](./data-model.md) §4.4。
 2. **顶层失败报告 JSON**：HTTP/WS 已共用 `highorder_core::failure::FailureReport`；
    CLI 仍按人读文本输出，若要脚本化再加入 `--json`。
-3. **`.hob` 的 `Unit` 序列化**：v1 是源码输入包；字节码版本在 [artifact.md](./artifact.md)
-   §7 预留了 `version`。
+3. ✅ **`.hob` 的 `Unit` 序列化**：v2 已序列化 `CompiledFile`/`Unit`，v1 仍按源码
+   输入包读取；字段见 [artifact.md](./artifact.md) §5、§8。
 4. **进程级全局**（❓）：跨请求的两档已经定义（`Session` 按会话、`Store` 永久），
    "所有会话共享的一份可变状态"先不做。
 5. **编辑器加固**：开放 UI 对象仍不猜属性表；增量解析仍是可选优化。

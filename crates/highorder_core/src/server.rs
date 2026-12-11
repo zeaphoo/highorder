@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use hola_bytecode::handler::RuntimeContext;
 use hola_bytecode::shared::Shared;
-use hola_compiler::compile_sources;
 use hola_system::{ConsoleHost, StdConsole};
 
 use crate::app::App;
@@ -116,10 +115,10 @@ fn assemble(
     Vec<ServiceApp>,
     Option<hola_compiler::ServeDecl>,
 )> {
-    let inputs = crate::source::load_input(path).map_err(|error| anyhow::anyhow!(error))?;
     let registry = crate::functions::standard();
-    let compiled = compile_sources(&inputs, &registry)
-        .map_err(|error| anyhow::anyhow!("{}", error.render_sources(&inputs)))?;
+    let compiled = crate::artifact::load_compiled(path, &registry)
+        .map_err(anyhow::Error::msg)?
+        .compiled;
 
     for warning in &compiled.warnings {
         tracing::warn!(program = %path.display(), "{warning}");
@@ -132,7 +131,7 @@ fn assemble(
     let has_program = compiled.has_user_program();
 
     let app = if has_program {
-        let app = App::from_file(compiled, None, |context: &mut RuntimeContext| {
+        let app = App::from_file(compiled.clone(), None, |context: &mut RuntimeContext| {
             ConsoleHost::new(Shared::new(StdConsole)).install(context);
             hola_http::install(context);
         })
@@ -144,10 +143,8 @@ fn assemble(
 
     let mut page_apps = Vec::with_capacity(pages.len());
     for page in pages {
-        let compiled = compile_sources(&inputs, &registry)
-            .map_err(|error| anyhow::anyhow!("{}", error.render_sources(&inputs)))?;
         let app = App::from_file(
-            compiled,
+            compiled.clone(),
             Some(&page.program),
             |context: &mut RuntimeContext| {
                 ConsoleHost::new(Shared::new(StdConsole)).install(context);
@@ -158,10 +155,8 @@ fn assemble(
 
         let mut events = Vec::with_capacity(page.events.len());
         for handler in page.events {
-            let compiled = compile_sources(&inputs, &registry)
-                .map_err(|error| anyhow::anyhow!("{}", error.render_sources(&inputs)))?;
             let event_app = App::from_file(
-                compiled,
+                compiled.clone(),
                 Some(&handler.program),
                 |context: &mut RuntimeContext| {
                     ConsoleHost::new(Shared::new(StdConsole)).install(context);
@@ -189,10 +184,8 @@ fn assemble(
 
     let mut modal_apps = Vec::with_capacity(modals.len());
     for modal in modals {
-        let compiled = compile_sources(&inputs, &registry)
-            .map_err(|error| anyhow::anyhow!("{}", error.render_sources(&inputs)))?;
         let app = App::from_file(
-            compiled,
+            compiled.clone(),
             Some(&modal.program),
             |context: &mut RuntimeContext| {
                 ConsoleHost::new(Shared::new(StdConsole)).install(context);
@@ -208,10 +201,8 @@ fn assemble(
 
     let mut service_apps = Vec::with_capacity(services.len());
     for service in services {
-        let compiled = compile_sources(&inputs, &registry)
-            .map_err(|error| anyhow::anyhow!("{}", error.render_sources(&inputs)))?;
         let app = App::from_file(
-            compiled,
+            compiled.clone(),
             Some(&service.program),
             |context: &mut RuntimeContext| {
                 ConsoleHost::new(Shared::new(StdConsole)).install(context);
@@ -236,4 +227,53 @@ pub async fn shutdown_signal() {
         tracing::error!("failed to listen for shutdown signal: {err}");
     }
     tracing::info!("shutdown signal received");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_v2_artifact_assembles_pages_and_services_without_sources() {
+        let directory = std::env::temp_dir().join(format!(
+            "highorder-server-artifact-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        let source = directory.join("app.hola");
+        std::fs::write(
+            &source,
+            r#"
+Page { name: "home" route: "/" PlainText { text: "from unit" } }
+Service { method: "GET" path: "/api/hello" result: "ok" }
+"#,
+        )
+        .unwrap();
+        let artifact = directory.join("app.hob");
+        crate::artifact::build(&source, &artifact).expect("artifact should build");
+
+        // Remove the source: assembling the artifact must not need it.
+        std::fs::remove_file(&source).unwrap();
+
+        let (_, pages, _, services, _) = assemble(&artifact).expect("artifact should assemble");
+        assert_eq!(pages.len(), 1);
+        assert_eq!(services.len(), 1);
+
+        let tree = pages[0]
+            .app
+            .execute([])
+            .expect("the serialized page unit should run");
+        assert!(tree.to_string().contains("from unit"), "tree: {tree}");
+        let value = services[0]
+            .app
+            .execute([])
+            .expect("the serialized service unit should run");
+        assert_eq!(value.to_string(), "\"ok\"");
+
+        let _ = std::fs::remove_dir_all(directory);
+    }
 }

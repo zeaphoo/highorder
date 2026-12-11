@@ -123,11 +123,12 @@ async fn main() -> anyhow::Result<()> {
             return Ok(());
         }
         Some(Command::Migrate { file, store }) => {
-            let inputs = highorder_core::load_input(&file).map_err(anyhow::Error::msg)?;
+            let loaded = highorder_core::load_compiled(&file, &highorder_core::standard())
+                .map_err(anyhow::Error::msg)?;
             let mut snapshot = highorder_core::load_snapshot(Some(&store))
                 .map_err(|error| anyhow::anyhow!(error.message))?;
 
-            let reports = highorder_core::run_migrations(&inputs, &mut snapshot)
+            let reports = highorder_core::run_migrations_compiled(&loaded.compiled, &mut snapshot)
                 .await
                 .map_err(anyhow::Error::msg)?;
             print!("{}", highorder_core::render_migrations(&reports));

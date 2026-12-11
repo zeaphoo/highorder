@@ -23,7 +23,7 @@ use crate::source;
 /// The value of `format` in every artifact.
 pub const FORMAT: &str = "highorder-artifact";
 /// The artifact layout this build reads and writes.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 /// The extension used when `--output` is omitted.
 pub const EXTENSION: &str = "hob";
 
@@ -40,6 +40,9 @@ struct Artifact {
     services: Vec<String>,
     migrations: Vec<String>,
     sources: Vec<ArtifactSource>,
+    /// v2: the compiled units and declarations. v1 files have no such field.
+    #[serde(default)]
+    compiled: Option<hola_compiler::CompiledFile>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -109,6 +112,7 @@ pub fn build(input: &Path, output: &Path) -> Result<ArtifactReport, String> {
                 source: source.clone(),
             })
             .collect(),
+        compiled: Some(compiled),
     };
 
     let bytes = serde_json::to_vec_pretty(&artifact).map_err(|error| error.to_string())?;
@@ -122,6 +126,58 @@ pub fn build(input: &Path, output: &Path) -> Result<ArtifactReport, String> {
         migrations: artifact.migrations.len(),
         bytes: bytes.len(),
     })
+}
+
+/// What loading an input produces: sources for diagnostics and the compiled
+/// units the runtime will actually execute.
+pub struct LoadedInput {
+    pub sources: Vec<(String, String)>,
+    pub compiled: hola_compiler::CompiledFile,
+}
+
+/// Load an input, using serialized units when the file is a v2 artifact.
+///
+/// A source file or directory, and a v1 artifact, are compiled here. A v2
+/// artifact is not recompiled: its `compiled` field is authoritative, which is
+/// what makes editing a source after `highorder build` unable to change what
+/// the artifact runs.
+pub fn load_compiled(
+    path: &Path,
+    registry: &hola_compiler::FunctionRegistry,
+) -> Result<LoadedInput, String> {
+    if !is_artifact(path) {
+        let sources = source::load_input(path)?;
+        let compiled = hola_compiler::compile_sources(&sources, registry)
+            .map_err(|error| error.render_sources(&sources))?;
+        return Ok(LoadedInput { sources, compiled });
+    }
+
+    let artifact = read(path)?;
+    let sources = artifact
+        .sources
+        .iter()
+        .map(|source| (source.name.clone(), source.source.clone()))
+        .collect::<Vec<_>>();
+
+    if artifact.version == 1 {
+        let compiled = hola_compiler::compile_sources(&sources, registry)
+            .map_err(|error| error.render_sources(&sources))?;
+        return Ok(LoadedInput { sources, compiled });
+    }
+
+    let Some(mut compiled) = artifact.compiled else {
+        return Err(format!(
+            "{}: artifact version 2 has no compiled units",
+            path.display()
+        ));
+    };
+
+    // Indexes are derived data and are skipped by the unit's serde impl.
+    for program in &mut compiled.programs {
+        program.unit.rebuild_indexes();
+    }
+
+    Ok(LoadedInput { sources, compiled })
 }
 
 /// Read the sources embedded in an artifact.
@@ -170,12 +226,19 @@ fn read(path: &Path) -> Result<Artifact, String> {
         ));
     }
 
-    if artifact.version != VERSION {
+    if !matches!(artifact.version, 1 | VERSION) {
         return Err(format!(
-            "{}: artifact version {} is not supported (expected {})",
+            "{}: artifact version {} is not supported (expected 1 or {})",
             path.display(),
             artifact.version,
             VERSION
+        ));
+    }
+
+    if artifact.version == VERSION && artifact.compiled.is_none() {
+        return Err(format!(
+            "{}: artifact version 2 has no compiled units",
+            path.display()
         ));
     }
 
@@ -291,11 +354,80 @@ mod tests {
         assert_eq!(load_base(&artifact).unwrap(), directory);
 
         let text = std::fs::read_to_string(&artifact).unwrap();
-        let text = text.replace("\"version\": 1", "\"version\": 99");
+        let text = text.replace("\"version\": 2", "\"version\": 99");
         std::fs::write(&artifact, text).unwrap();
 
         let error = load_sources(&artifact).unwrap_err();
         assert!(error.contains("version 99"), "{error}");
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn an_artifact_runs_its_units_after_the_source_changes() {
+        let directory = temp_dir("frozen");
+        let source = directory.join("app.hola");
+        std::fs::write(&source, r#"Program { ConsoleOut { text: "built" } }"#).unwrap();
+        let artifact = default_path(&source);
+        build(&source, &artifact).expect("artifact should build");
+
+        // The artifact is authoritative: editing the source afterwards must not
+        // change what it runs.
+        std::fs::write(&source, r#"Program { ConsoleOut { text: "edited" } }"#).unwrap();
+
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let console = Shared::new(MemoryConsole::new());
+        runtime
+            .block_on(run_file_with_console(
+                RunOptions {
+                    file: &artifact,
+                    program: None,
+                    session: None,
+                    store: None,
+                },
+                console.clone(),
+            ))
+            .expect("artifact should run");
+
+        assert_eq!(console.borrow().unwrap().output(), "built\n");
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn a_version_1_artifact_still_compiles_its_sources() {
+        let directory = temp_dir("v1");
+        let artifact = directory.join("app.hob");
+        let source = r#"Program { ConsoleOut { text: "v1" } }"#;
+        let json = serde_json::json!({
+            "format": FORMAT,
+            "version": 1,
+            "base": directory.display().to_string(),
+            "programs": ["main"],
+            "pages": [],
+            "services": [],
+            "migrations": [],
+            "sources": [{ "name": "app.hola", "source": source }],
+        });
+        std::fs::write(&artifact, serde_json::to_vec(&json).unwrap()).unwrap();
+
+        let loaded = load_compiled(&artifact, &crate::functions::standard()).unwrap();
+        assert_eq!(loaded.sources.len(), 1);
+        assert!(loaded.compiled.has_user_program());
+
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let console = Shared::new(MemoryConsole::new());
+        runtime
+            .block_on(run_file_with_console(
+                RunOptions {
+                    file: &artifact,
+                    program: None,
+                    session: None,
+                    store: None,
+                },
+                console.clone(),
+            ))
+            .expect("v1 artifact should run");
+
+        assert_eq!(console.borrow().unwrap().output(), "v1\n");
         let _ = std::fs::remove_dir_all(directory);
     }
 

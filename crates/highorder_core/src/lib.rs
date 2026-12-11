@@ -19,7 +19,7 @@ pub mod state;
 pub mod store;
 
 pub use app::{App, AppError};
-pub use artifact::{build as build_artifact, ArtifactReport};
+pub use artifact::{build as build_artifact, load_compiled, ArtifactReport, LoadedInput};
 pub use config::ServerConfig;
 pub use execute::{
     execute, execute_with_data, execute_with_data_status, execute_with_effects_status,
@@ -27,7 +27,9 @@ pub use execute::{
 };
 pub use failure::{execution_error, FailureLocation, FailureReport};
 pub use functions::standard;
-pub use migration::{render as render_migrations, run_migrations, MigrationReport};
+pub use migration::{
+    render as render_migrations, run_migrations, run_migrations_compiled, MigrationReport,
+};
 pub use router::router;
 pub use run::{
     load_snapshot, run_file, run_file_with_console, save_snapshot, RunError, RunErrorKind,

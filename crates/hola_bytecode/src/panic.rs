@@ -11,10 +11,12 @@
 
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 use crate::dismantle::{Dismantle, Handover};
 
 /// A statically known panic reason.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum PanicReason {
     /// A pattern did not match where it unconditionally had to.
     UnmatchedPattern,

@@ -9,6 +9,8 @@
 
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 use crate::inst::Inst;
 
 /// Storage for a unit's instruction stream.
@@ -32,7 +34,7 @@ pub trait Storage {
 }
 
 /// The unit's instruction stream, stored as a plain array of instructions.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ArrayUnit {
     instructions: Vec<Inst>,
 }

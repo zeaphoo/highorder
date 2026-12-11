@@ -20,6 +20,8 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
+
 use hola_core::{Hash, Map, Span};
 
 use crate::const_value::ConstValue;
@@ -33,7 +35,7 @@ pub use self::storage::{ArrayUnit, BadInstruction, BadJump, Storage};
 pub type DefaultStorage = ArrayUnit;
 
 /// The calling convention of a function.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum Call {
     /// Called immediately, control handed over to the callee.
@@ -72,7 +74,7 @@ impl fmt::Display for Call {
 }
 
 /// The kind and metadata of a registered function.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum UnitFn {
     /// A function at an instruction offset inside the unit.
     Offset {
@@ -123,7 +125,7 @@ impl UnitFn {
 }
 
 /// A static string, interned once per unit.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct StaticString(Arc<str>);
 
 impl StaticString {
@@ -157,7 +159,7 @@ impl From<&str> for StaticString {
 /// recorded at compile time because a runtime error has the span but not the
 /// text. Multi-file compilation gives each input its own id, which is what
 /// `failure.md` §10 needs for `location.file`.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SourceInfo {
     name: String,
     /// Byte offset of the first character of every line, starting with 0.
@@ -190,7 +192,7 @@ impl SourceInfo {
 ///
 /// Deliberately minimal: HOLA diagnostics want *where in the object tree* and
 /// *which source range*, not full variable-level debug info.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct DebugInfo {
     /// Source files, indexed by the id stored with every span.
     sources: Vec<SourceInfo>,
@@ -297,19 +299,83 @@ impl DebugInfo {
 }
 
 /// The tables and instruction stream of a unit.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Logic<S = DefaultStorage> {
     storage: S,
+    #[serde(with = "hash_map")]
     functions: Map<Hash, UnitFn>,
+    #[serde(with = "hash_map")]
     entries: Map<Hash, Hash>,
     static_strings: Vec<Arc<StaticString>>,
+    #[serde(skip)]
     static_string_index: HashMap<Arc<str>, usize>,
     static_object_keys: Vec<Arc<[String]>>,
+    #[serde(skip)]
     static_object_keys_index: HashMap<Vec<String>, usize>,
     drop_sets: Vec<Arc<[Address]>>,
+    #[serde(with = "hash_map")]
     constants: Map<Hash, ConstValue>,
     globals: Vec<Option<ConstValue>>,
+    #[serde(with = "hash_map")]
     globals_rev: Map<Hash, usize>,
+}
+
+/// JSON has string keys; a `Map<Hash, _>` is encoded as sorted pairs instead.
+/// Sorting keeps an artifact reproducible even though the runtime map is a
+/// `HashMap`.
+mod hash_map {
+    use serde::de::{MapAccess, Visitor};
+    use serde::ser::SerializeMap;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use hola_core::{Hash, Map};
+
+    pub fn serialize<S, V>(map: &Map<Hash, V>, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+        V: Serialize,
+    {
+        let mut entries = map.iter().collect::<Vec<_>>();
+        entries.sort_by_key(|(hash, _)| **hash);
+        let mut out = serializer.serialize_map(Some(entries.len()))?;
+        for (hash, value) in entries {
+            out.serialize_entry(&hash.as_u64().to_string(), value)?;
+        }
+        out.end()
+    }
+
+    pub fn deserialize<'de, D, V>(deserializer: D) -> Result<Map<Hash, V>, D::Error>
+    where
+        D: Deserializer<'de>,
+        V: Deserialize<'de>,
+    {
+        struct Pairs<V>(std::marker::PhantomData<V>);
+
+        impl<'de, V> Visitor<'de> for Pairs<V>
+        where
+            V: Deserialize<'de>,
+        {
+            type Value = Map<Hash, V>;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a map keyed by hash")
+            }
+
+            fn visit_map<A>(self, mut access: A) -> Result<Self::Value, A::Error>
+            where
+                A: MapAccess<'de>,
+            {
+                let mut map = Map::default();
+                while let Some((key, value)) = access.next_entry::<String, V>()? {
+                    let raw = key.parse::<u64>().map_err(serde::de::Error::custom)?;
+                    map.insert(Hash::new(raw), value);
+                }
+                Ok(map)
+            }
+        }
+
+        deserializer.deserialize_map(Pairs(std::marker::PhantomData))
+    }
 }
 
 impl<S> Logic<S> {
@@ -447,7 +513,7 @@ impl InstructionIter for ArrayUnit {
 /// Cloning a unit is cheap for the tables it shares (static strings and key
 /// sets are `Arc`ed) but copies the instruction stream; the VM takes an `Arc`
 /// so this happens once per run.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Unit<S = DefaultStorage> {
     logic: Logic<S>,
     debug: Option<Box<DebugInfo>>,
@@ -644,6 +710,30 @@ impl<S> Unit<S> {
             logic: Logic::empty(storage),
             debug: None,
         }
+    }
+}
+
+impl<S> Unit<S> {
+    /// Rebuild the lookup indexes which are skipped when a unit is deserialized.
+    ///
+    /// The indexes are derived data (`static_string_index`,
+    /// `static_object_keys_index`), so they are not stored in an artifact;
+    /// calling this after loading a serialized unit restores them.
+    pub fn rebuild_indexes(&mut self) {
+        self.logic.static_string_index = self
+            .logic
+            .static_strings
+            .iter()
+            .enumerate()
+            .map(|(slot, string)| (Arc::clone(&string.0), slot))
+            .collect();
+        self.logic.static_object_keys_index = self
+            .logic
+            .static_object_keys
+            .iter()
+            .enumerate()
+            .map(|(slot, keys)| (keys.to_vec(), slot))
+            .collect();
     }
 }
 
@@ -929,5 +1019,71 @@ mod tests {
         assert!(Call::Generator.is_yielding());
         assert!(Call::Stream.is_yielding());
         assert_eq!(Call::Async.to_string(), "async");
+    }
+
+    #[test]
+    fn a_unit_round_trips_through_json_and_rebuilds_indexes() {
+        use crate::inst::{Kind, Output};
+        use crate::unit::Call;
+
+        let mut unit = Unit::new();
+        let string = unit.insert_string("hello");
+        let keys = unit.insert_object_keys(["a".to_owned(), "b".to_owned()]);
+        let global = unit.declare_global(Hash::type_hash(["counter"]), Some(ConstValue::Signed(1)));
+        let function = Hash::type_hash(["main", "run"]);
+        unit.insert_function(
+            function,
+            UnitFn::Offset {
+                offset: 0,
+                call: Call::Immediate,
+                args: 0,
+                captures: None,
+            },
+        );
+        unit.insert_entry(Hash::type_hash(["main"]), function);
+        unit.push_instruction(Inst::new(Kind::String {
+            slot: string,
+            out: Output::discard(),
+        }));
+        unit.push_instruction(Inst::new(Kind::ReturnUnit));
+        unit.add_source("app.hola", vec![0, 10]);
+
+        let json = serde_json::to_string(&unit).expect("serialize");
+        let mut loaded: Unit = serde_json::from_str(&json).expect("deserialize");
+        loaded.rebuild_indexes();
+
+        assert_eq!(
+            loaded.string(string).map(StaticString::as_str),
+            Some("hello")
+        );
+        assert_eq!(
+            loaded.object_keys(keys),
+            Some(&["a".to_owned(), "b".to_owned()][..])
+        );
+        assert_eq!(
+            loaded.global(global),
+            Some(&ConstValue::Signed(1)),
+            "global initializer"
+        );
+        assert_eq!(
+            loaded.global_slot(&Hash::type_hash(["counter"])),
+            Some(global)
+        );
+        assert_eq!(loaded.function(&function).map(UnitFn::offset), Some(0));
+        assert_eq!(
+            loaded.entry(&Hash::type_hash(["main"])),
+            Some(function),
+            "entry"
+        );
+        assert_eq!(loaded.instructions_len(), 2);
+        assert_eq!(
+            loaded.instruction_at(0).unwrap().unwrap().0.kind,
+            Kind::String {
+                slot: string,
+                out: Output::discard()
+            }
+        );
+        assert_eq!(loaded.source_name(0), Some("app.hola"));
+        assert_eq!(loaded.source_position(0, Span::new(10, 12)), Some((2, 1)));
     }
 }

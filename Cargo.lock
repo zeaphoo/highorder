@@ -581,6 +581,8 @@ dependencies = [
  "num-traits",
  "parking_lot",
  "regex",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -591,12 +593,14 @@ dependencies = [
  "hola_bytecode",
  "hola_core",
  "hola_parser",
+ "serde",
 ]
 
 [[package]]
 name = "hola_core"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "twox-hash",
 ]
 

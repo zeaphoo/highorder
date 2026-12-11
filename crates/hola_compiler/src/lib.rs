@@ -24,6 +24,8 @@ pub mod semantic;
 
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 use hola_bytecode::unit::Unit;
 use hola_parser::ast::{AstRoot, Span};
 use hola_parser::error::SyntaxError;
@@ -33,7 +35,7 @@ use hola_parser::position::LineOffsets;
 pub use compiler::{compile, line_starts};
 
 /// Which container a data declaration lives in (`docs/hola/data-model.md` §1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DataContainer {
     Memory,
     Session,
@@ -41,7 +43,7 @@ pub enum DataContainer {
 }
 
 /// One data declaration and the global slot it was compiled into.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DataDecl {
     pub address: String,
     pub container: DataContainer,
@@ -49,7 +51,7 @@ pub struct DataDecl {
 }
 
 /// One compiled `Program` object.
-#[derive(Debug)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompiledProgram {
     pub name: Option<String>,
     pub unit: Unit,
@@ -75,7 +77,7 @@ impl CompiledProgram {
 }
 
 /// One declared `Page`, exposed as a synthetic render `Program`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PageDecl {
     pub name: String,
     pub route: String,
@@ -90,7 +92,7 @@ pub struct PageDecl {
 }
 
 /// One `name`/`event` handler on a Page, exposed as a synthetic Program.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PageEventDecl {
     pub name: String,
     pub event: String,
@@ -98,7 +100,7 @@ pub struct PageEventDecl {
 }
 
 /// A `Serve.website` / `Serve.static` directory.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ServeDirectory {
     pub at: String,
     pub from: Option<String>,
@@ -108,7 +110,7 @@ pub struct ServeDirectory {
 }
 
 /// The single top-level `Serve` declaration.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ServeDecl {
     pub website: Option<ServeDirectory>,
     pub static_dir: Option<ServeDirectory>,
@@ -116,7 +118,7 @@ pub struct ServeDecl {
 }
 
 /// One declared `Service` endpoint, exposed as a synthetic `Program`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ServiceDecl {
     pub method: String,
     pub path: String,
@@ -125,14 +127,14 @@ pub struct ServiceDecl {
 }
 
 /// One declared `Modal`, exposed as a synthetic render `Program`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModalDecl {
     pub name: String,
     pub program: String,
 }
 
 /// One declared `Migration`, exposed as a synthetic batch `Program`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MigrationDecl {
     pub name: String,
     pub pause_ms: u64,
@@ -142,7 +144,7 @@ pub struct MigrationDecl {
 }
 
 /// Result of compiling a Hola file.
-#[derive(Debug)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompiledFile {
     pub programs: Vec<CompiledProgram>,
     pub pages: Vec<PageDecl>,

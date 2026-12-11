@@ -103,3 +103,26 @@ scripts/bench.sh compare local   # 与基线比较
 | `bench` | `scripts/bench.sh check` |
 
 分片按 crate 依赖边界，不按测试文件随机切：每个 job 都能独立解释失败。
+
+## 5. P8 一致性补强
+
+### Store 事务锁
+
+`AppState::lock_store` 覆盖“读快照 → 执行 → 写回”。HTTP 的 `/run`、信封调用、
+Service、Page GET/event 和每个 WebSocket call 都持有它；WS 在 fan-out 前释放。
+没有它，两个并发读-改-写会从同一快照出发并丢掉一次更新。Session 不拿这把锁，
+维持 last-write-wins，但会话表本身有互斥，不同会话不会互相覆盖。
+
+测试：`router.rs` 的探针后端同时记录并发重叠，两个并发 +1 都保留且最大重叠为 1；
+`state.rs` 用 64 路并发检查会话 id 唯一、不同会话写入不丢。
+
+### `.hob` v2：序列化 `Unit`
+
+`highorder build` 现在写 v2：`compiled` 里是 `CompiledFile` 及每个程序的
+`Unit`（指令、函数/入口表、静态表、常量、全局、debug info）。加载 v2 走
+`load_compiled`，不读源码重编译；v1 仍按源码输入包编译。派生索引不落盘，
+反序列化后用 `Unit::rebuild_indexes()` 重建。JSON 的哈希键 map 以排序后的
+字符串键写出，保持可复现。
+
+测试：`artifact.rs` 证明构建后改源码不影响产物、v1 仍可读、v2 Page/Service
+在源码删除后仍能装配；`unit.rs` 证明 `Unit` JSON round-trip 与索引重建。
