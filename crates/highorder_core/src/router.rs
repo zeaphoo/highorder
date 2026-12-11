@@ -19,7 +19,7 @@
 use std::time::Duration;
 
 use axum::{
-    extract::State,
+    extract::{OriginalUri, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{any, get, post},
@@ -40,22 +40,30 @@ use crate::state::AppState;
 /// share an origin, so the client needs no proxy and no CORS.
 pub fn router(state: AppState) -> Router {
     let assets = state.assets().cloned();
+    let pages = state.pages().to_vec();
+    let has_root_page = pages.iter().any(|page| page.route == "/");
 
     let mut router = Router::new()
         .route("/health", get(health))
         .route("/run", post(run))
         // An unknown path under the API prefix is a wrong call, not a client
         // route: answer in JSON instead of handing back index.html.
-        .route("/api/{*rest}", any(api_not_found))
-        .with_state(state)
-        .layer(TraceLayer::new_for_http());
+        .route("/api/{*rest}", any(api_not_found));
+
+    for page in &pages {
+        router = router.route(&axum_path(&page.route), get(render_page));
+    }
+
+    let mut router = router.with_state(state).layer(TraceLayer::new_for_http());
 
     match assets {
         Some(dir) => {
             router = router.fallback_service(client(dir));
         }
         None => {
-            router = router.route("/", get(root));
+            if !has_root_page {
+                router = router.route("/", get(root));
+            }
         }
     }
 
@@ -170,6 +178,109 @@ async fn run(State(state): State<AppState>, headers: HeaderMap) -> Response {
     }
 }
 
+fn axum_path(route: &str) -> String {
+    route
+        .split('/')
+        .map(|segment| {
+            if let Some(name) = segment.strip_prefix(':') {
+                format!("{{{name}}}")
+            } else if let Some(name) = segment.strip_prefix('*') {
+                format!("{{*{name}}}")
+            } else {
+                segment.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// Render one `Page` as JSON (`page.md` §2).
+async fn render_page(
+    State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
+) -> Response {
+    let Some(page) = state.page_for(uri.path()) else {
+        return reply(StatusCode::NOT_FOUND, json!({ "error": "no_route" }), None);
+    };
+
+    let Some(_permit) = state.try_acquire() else {
+        return reply(
+            StatusCode::TOO_MANY_REQUESTS,
+            json!({ "error": "too many executions in flight" }),
+            None,
+        );
+    };
+
+    let session_id = session_cookie(&headers).unwrap_or_else(|| state.next_session_id());
+    let session = state.session(&session_id).await;
+    let store = state.store().await;
+    let budget = state.limits();
+    let deadline = state.deadline();
+
+    let execution = execute_with_data_status(
+        page.app.clone(),
+        hola_vm::CancelFlag::new(),
+        budget,
+        &session,
+        &store,
+    );
+
+    let outcome = match tokio::time::timeout(deadline, execution).await {
+        Ok(outcome) => outcome,
+        Err(_) => {
+            return reply(
+                StatusCode::GATEWAY_TIMEOUT,
+                json!({ "error": format!("no result within {deadline:?}") }),
+                None,
+            )
+        }
+    };
+
+    match outcome {
+        Ok((tree, session, store, logged_out)) => {
+            state.save_store(store).await;
+
+            let cookie = if logged_out {
+                state.remove_session(&session_id).await;
+                expired_session_cookie()
+            } else {
+                state.save_session(session_id.clone(), session).await;
+                session_cookie_header(&session_id)
+            };
+
+            let revision = state.next_revision(&session_id, &page.name).await;
+
+            reply(
+                StatusCode::OK,
+                json!({
+                    "page": page.name,
+                    "url": uri.path(),
+                    "revision": revision,
+                    "tree": hola_http::json::to_json(&tree),
+                    "effects": [],
+                }),
+                Some(cookie),
+            )
+        }
+        Err(ExecError::Budget) => reply(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": "the program ran out of its instruction budget" }),
+            None,
+        ),
+        Err(ExecError::Cancelled) => reply(
+            StatusCode::REQUEST_TIMEOUT,
+            json!({ "error": "the execution was cancelled" }),
+            None,
+        ),
+        Err(error) => reply(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({ "error": error.to_string() }),
+            None,
+        ),
+    }
+}
+
 fn reply(status: StatusCode, body: Value, cookie: Option<String>) -> Response {
     let mut response = (status, Json(body)).into_response();
 
@@ -229,6 +340,7 @@ mod tests {
     use tower::ServiceExt;
 
     use crate::app::App;
+    use crate::state::PageApp;
 
     fn app_with_console(console: Shared<MemoryConsole>) -> Arc<App> {
         let compiled = compile_source(r#"Program { ConsoleOut { text: "hi" } }"#)
@@ -507,6 +619,78 @@ mod tests {
 
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
+    #[tokio::test]
+    async fn a_page_route_renders_json_with_a_revision() {
+        let source = r#"
+Page {
+    name: "home"
+    route: "/"
+    locals: { title: "Hello" }
+    elements: [ Card { text: {{ locals.title }} } ]
+}
+"#;
+        let compiled = compile_source(source).expect("the page should compile");
+        let program = compiled.pages[0].program.clone();
+        let console = Shared::new(MemoryConsole::new());
+        let app = Arc::new(
+            App::from_file(compiled, Some(&program), |context: &mut RuntimeContext| {
+                ConsoleHost::new(console).install(context);
+            })
+            .expect("the page app should assemble"),
+        );
+        let state = AppState::empty().with_pages(vec![PageApp {
+            name: "home".to_owned(),
+            route: "/".to_owned(),
+            app,
+        }]);
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let cookie = response
+            .headers()
+            .get(header::SET_COOKIE)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split(';').next())
+            .expect("a page render sets a session cookie")
+            .to_owned();
+        let body = axum::body::to_bytes(response.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+
+        assert_eq!(body["page"], "home");
+        assert_eq!(body["revision"], 1);
+        assert_eq!(body["tree"]["type"], "Page");
+        assert_eq!(body["tree"]["children"][0]["type"], "Card");
+        assert_eq!(body["tree"]["children"][0]["props"]["text"], "Hello");
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/")
+                    .header(header::COOKIE, cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let body = axum::body::to_bytes(response.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["revision"], 2, "each render bumps the revision");
+    }
+
     #[tokio::test]
     async fn a_session_cookie_carries_state_between_requests() {
         let source = r#"

@@ -3,9 +3,11 @@
 > 本文定一件事：**一个 `Page` 从 `.hola` 文档变成屏幕上像素、再变回数据的整条路径** ——
 > 谁执行、执行出什么、线上传什么、客户端做什么、点一下之后发生什么。
 >
-> 状态：**部分实现**。`Page` 可编译成合成渲染 Program，`elements`/子对象的属性已求值并
-> 输出 `{ kind, type, props, children }` 树；路由、`Foreach` 展开、`events`/`meta`、
-> `hooks`、`DataTable.data` 与服务端 GET/POST 尚未接入。
+> 状态：**部分实现**。`Page` 编译成合成渲染 Program，`elements`/子对象属性求值并输出
+> `{ kind, type, props, children }`；服务端按精确/`:param` 路由注册 GET，返回
+> `{ page, url, revision, tree, effects }`，同会话同页面 revision 递增。
+> `Foreach` 展开、`events`/`meta`/`values`、`hooks`、`DataTable.data`、POST 事件与
+> 客户端资源协商尚未接入。
 
 ## 1. 模型
 

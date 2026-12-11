@@ -24,6 +24,30 @@ struct SessionEntry {
     touched: Instant,
 }
 
+/// One compiled `Page` plus the route it answers.
+#[derive(Clone)]
+pub struct PageApp {
+    pub name: String,
+    pub route: String,
+    pub app: Arc<App>,
+}
+
+impl PageApp {
+    /// Whether `path` matches this page's route (`:id` segments are wildcards).
+    pub fn matches(&self, path: &str) -> bool {
+        let route = self.route.split('/').filter(|part| !part.is_empty());
+        let path = path.split('/').filter(|part| !part.is_empty());
+
+        if route.clone().count() != path.clone().count() {
+            return false;
+        }
+
+        route
+            .zip(path)
+            .all(|(route, path)| route.starts_with(':') || route.starts_with('*') || route == path)
+    }
+}
+
 /// The state an HTTP handler is given.
 #[derive(Clone)]
 pub struct AppState {
@@ -47,6 +71,10 @@ pub struct AppState {
     store: Arc<dyn StoreBackend>,
     /// Monotonic id source; the host owns session identity (`session.md` §2).
     next_session: Arc<AtomicU64>,
+    /// Page routes and their compiled apps.
+    pages: Arc<Vec<PageApp>>,
+    /// Per-session, per-page render revisions.
+    revisions: Arc<Mutex<BTreeMap<String, u64>>>,
 }
 
 impl AppState {
@@ -68,6 +96,8 @@ impl AppState {
             session_capacity: DEFAULT_SESSION_CAPACITY,
             store: Arc::new(MemoryStore::new()),
             next_session: Arc::new(AtomicU64::new(1)),
+            pages: Arc::new(Vec::new()),
+            revisions: Arc::new(Mutex::new(BTreeMap::new())),
         }
     }
 
@@ -243,6 +273,33 @@ impl AppState {
         }
 
         format!("s{}-{counter}", std::process::id())
+    }
+
+    /// Attach compiled Pages to the server.
+    #[must_use]
+    pub fn with_pages(mut self, pages: Vec<PageApp>) -> Self {
+        self.pages = Arc::new(pages);
+        self
+    }
+
+    /// The compiled page routes.
+    #[inline]
+    pub fn pages(&self) -> &[PageApp] {
+        &self.pages
+    }
+
+    /// Find the page for a request path.
+    pub fn page_for(&self, path: &str) -> Option<PageApp> {
+        self.pages.iter().find(|page| page.matches(path)).cloned()
+    }
+
+    /// Increment and return the render revision for one session/page pair.
+    pub async fn next_revision(&self, session: &str, page: &str) -> u64 {
+        let mut revisions = self.revisions.lock().await;
+        let key = format!("{session}|{page}");
+        let value = revisions.entry(key).or_insert(0);
+        *value += 1;
+        *value
     }
 
     /// Take a permit to run an execution.

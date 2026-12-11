@@ -10,7 +10,7 @@ use hola_system::{ConsoleHost, StdConsole};
 use crate::app::App;
 use crate::config::ServerConfig;
 use crate::router::router;
-use crate::state::AppState;
+use crate::state::{AppState, PageApp};
 
 /// Runs the HighOrder HTTP server until a shutdown signal is received.
 ///
@@ -21,9 +21,14 @@ pub async fn serve(config: ServerConfig) -> anyhow::Result<()> {
 
     let mut state = match config.program() {
         Some(path) => {
-            let app = assemble(path)?;
-            tracing::info!(program = %path.display(), "serving a Hola program on /run");
-            AppState::new(Some(app))
+            let (app, pages) = assemble(path)?;
+            if app.is_some() {
+                tracing::info!(program = %path.display(), "serving a Hola program on /run");
+            }
+            if !pages.is_empty() {
+                tracing::info!(program = %path.display(), pages = pages.len(), "serving Pages");
+            }
+            AppState::new(app).with_pages(pages)
         }
         None => {
             tracing::info!("no program configured; only /health answers (use --program <file>)");
@@ -58,24 +63,57 @@ pub async fn serve(config: ServerConfig) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Compile a file into the app every request shares.
-fn assemble(path: &std::path::Path) -> anyhow::Result<Arc<App>> {
+/// Compile a file into the main `Program` app and every `Page` app.
+fn assemble(path: &std::path::Path) -> anyhow::Result<(Option<Arc<App>>, Vec<PageApp>)> {
     let inputs = crate::source::load_input(path).map_err(|error| anyhow::anyhow!(error))?;
-
-    let compiled = compile_sources(&inputs, &crate::functions::standard())
+    let registry = crate::functions::standard();
+    let compiled = compile_sources(&inputs, &registry)
         .map_err(|error| anyhow::anyhow!("{}", error.render_sources(&inputs)))?;
 
     for warning in &compiled.warnings {
         tracing::warn!(program = %path.display(), "{warning}");
     }
 
-    let app = App::from_file(compiled, None, |context: &mut RuntimeContext| {
-        ConsoleHost::new(Shared::new(StdConsole)).install(context);
-        hola_http::install(context);
-    })
-    .map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))?;
+    let pages = compiled.pages.clone();
+    let has_program = compiled.programs.iter().any(|program| {
+        !program
+            .name
+            .as_deref()
+            .is_some_and(|name| name.starts_with("__page__") || name.starts_with("__migration__"))
+    });
 
-    Ok(Arc::new(app))
+    let app = if has_program {
+        let app = App::from_file(compiled, None, |context: &mut RuntimeContext| {
+            ConsoleHost::new(Shared::new(StdConsole)).install(context);
+            hola_http::install(context);
+        })
+        .map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))?;
+        Some(Arc::new(app))
+    } else {
+        None
+    };
+
+    let mut page_apps = Vec::with_capacity(pages.len());
+    for page in pages {
+        let compiled = compile_sources(&inputs, &registry)
+            .map_err(|error| anyhow::anyhow!("{}", error.render_sources(&inputs)))?;
+        let app = App::from_file(
+            compiled,
+            Some(&page.program),
+            |context: &mut RuntimeContext| {
+                ConsoleHost::new(Shared::new(StdConsole)).install(context);
+                hola_http::install(context);
+            },
+        )
+        .map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))?;
+        page_apps.push(PageApp {
+            name: page.name,
+            route: page.route,
+            app: Arc::new(app),
+        });
+    }
+
+    Ok((app, page_apps))
 }
 
 /// Resolves once the process should shut down (Ctrl-C).
