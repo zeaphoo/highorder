@@ -1,5 +1,5 @@
 // spec: design.md §2.1
 // tags: compile locals
-// error: Program.locals must be an object
+// error: Program.locals must be an object or a `{{ }}` expression
 // at: 1:19
 Program { locals: 1 }

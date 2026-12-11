@@ -29,7 +29,7 @@ use serde_json::{json, Value};
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 
-use crate::execute::{execute_with_data_status, ExecError};
+use crate::execute::{execute_with_data_status, execute_with_event_status, ExecError};
 use crate::state::AppState;
 
 /// Builds the HighOrder application router.
@@ -51,7 +51,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/{*rest}", any(api_not_found));
 
     for page in &pages {
-        router = router.route(&axum_path(&page.route), get(render_page));
+        router = router.route(&axum_path(&page.route), get(render_page).post(page_event));
     }
 
     let mut router = router.with_state(state).layer(TraceLayer::new_for_http());
@@ -281,6 +281,183 @@ async fn render_page(
     }
 }
 
+/// Handle a Page event POST (`page.md` §4).
+async fn page_event(
+    State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Response {
+    let Some(page) = state.page_for(uri.path()) else {
+        return reply(StatusCode::NOT_FOUND, json!({ "error": "no_route" }), None);
+    };
+
+    let event_name = payload.get("event").and_then(Value::as_str).unwrap_or("");
+    let owner = payload.get("name").and_then(Value::as_str).unwrap_or("");
+    let Some(handler) = state.event_for(&page, owner, event_name) else {
+        return reply(
+            StatusCode::BAD_REQUEST,
+            json!({ "error": "no_handler" }),
+            None,
+        );
+    };
+
+    let Some(_permit) = state.try_acquire() else {
+        return reply(
+            StatusCode::TOO_MANY_REQUESTS,
+            json!({ "error": "too many executions in flight" }),
+            None,
+        );
+    };
+
+    let session_id = session_cookie(&headers).unwrap_or_else(|| state.next_session_id());
+    let mut session = state.session(&session_id).await;
+    let mut store = state.store().await;
+
+    let mut event = hola_bytecode::value::Object::new();
+    event.insert(
+        "meta",
+        payload
+            .get("meta")
+            .map(hola_http::json::to_value)
+            .unwrap_or_else(hola_bytecode::value::Value::null),
+    );
+    event.insert(
+        "values",
+        payload
+            .get("values")
+            .map(hola_http::json::to_value)
+            .unwrap_or_else(hola_bytecode::value::Value::null),
+    );
+    event.insert("name", hola_bytecode::value::Value::string(owner));
+    event.insert("event", hola_bytecode::value::Value::string(event_name));
+    let event = hola_bytecode::value::Value::object(event);
+
+    let budget = state.limits();
+    let deadline = state.deadline();
+
+    let execution = execute_with_event_status(
+        handler.app.clone(),
+        hola_vm::CancelFlag::new(),
+        budget,
+        &session,
+        &store,
+        Some(&event),
+    );
+
+    let outcome = match tokio::time::timeout(deadline, execution).await {
+        Ok(outcome) => outcome,
+        Err(_) => {
+            return reply(
+                StatusCode::GATEWAY_TIMEOUT,
+                json!({ "error": format!("no result within {deadline:?}") }),
+                None,
+            )
+        }
+    };
+
+    let (effects, logged_out) = match outcome {
+        Ok((effects, next_session, next_store, logged_out)) => {
+            session = next_session;
+            store = next_store;
+            (effects, logged_out)
+        }
+        Err(ExecError::Budget) => {
+            return reply(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({ "error": "the program ran out of its instruction budget" }),
+                None,
+            )
+        }
+        Err(ExecError::Cancelled) => {
+            return reply(
+                StatusCode::REQUEST_TIMEOUT,
+                json!({ "error": "the execution was cancelled" }),
+                None,
+            )
+        }
+        Err(error) => {
+            return reply(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                json!({ "error": error.to_string() }),
+                None,
+            )
+        }
+    };
+
+    let execution = execute_with_data_status(
+        page.app.clone(),
+        hola_vm::CancelFlag::new(),
+        budget,
+        &session,
+        &store,
+    );
+
+    let outcome = match tokio::time::timeout(deadline, execution).await {
+        Ok(outcome) => outcome,
+        Err(_) => {
+            return reply(
+                StatusCode::GATEWAY_TIMEOUT,
+                json!({ "error": format!("no result within {deadline:?}") }),
+                None,
+            )
+        }
+    };
+
+    match outcome {
+        Ok((tree, session, store, render_logout)) => {
+            state.save_store(store).await;
+
+            let logged_out = logged_out || render_logout;
+            let cookie = if logged_out {
+                state.remove_session(&session_id).await;
+                expired_session_cookie()
+            } else {
+                state.save_session(session_id.clone(), session).await;
+                session_cookie_header(&session_id)
+            };
+
+            let revision = state.next_revision(&session_id, &page.name).await;
+            let effects = effects
+                .as_vec()
+                .map(|values| {
+                    values
+                        .iter()
+                        .map(hola_http::json::to_json)
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+
+            reply(
+                StatusCode::OK,
+                json!({
+                    "page": page.name,
+                    "url": uri.path(),
+                    "revision": revision,
+                    "tree": hola_http::json::to_json(&tree),
+                    "effects": effects,
+                }),
+                Some(cookie),
+            )
+        }
+        Err(ExecError::Budget) => reply(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": "the program ran out of its instruction budget" }),
+            None,
+        ),
+        Err(ExecError::Cancelled) => reply(
+            StatusCode::REQUEST_TIMEOUT,
+            json!({ "error": "the execution was cancelled" }),
+            None,
+        ),
+        Err(error) => reply(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({ "error": error.to_string() }),
+            None,
+        ),
+    }
+}
+
 fn reply(status: StatusCode, body: Value, cookie: Option<String>) -> Response {
     let mut response = (status, Json(body)).into_response();
 
@@ -340,7 +517,7 @@ mod tests {
     use tower::ServiceExt;
 
     use crate::app::App;
-    use crate::state::PageApp;
+    use crate::state::{PageApp, PageEventApp};
 
     fn app_with_console(console: Shared<MemoryConsole>) -> Arc<App> {
         let compiled = compile_source(r#"Program { ConsoleOut { text: "hi" } }"#)
@@ -620,6 +797,81 @@ mod tests {
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
     #[tokio::test]
+    async fn a_page_event_returns_effects_and_rerenders() {
+        let source = r#"
+Page {
+    name: "event"
+    route: "/event"
+    elements: [
+        Button {
+            name: "go"
+            meta: { id: "x" }
+            events: {
+                click: ShowAlert { text: {{ meta.id }} }
+            }
+        }
+    ]
+}
+"#;
+        let render = compile_source(source).expect("the page should compile");
+        let program = render.pages[0].program.clone();
+        let event_program = render.pages[0].events[0].program.clone();
+        let console = Shared::new(MemoryConsole::new());
+
+        let render_app = Arc::new(
+            App::from_file(render, Some(&program), |context: &mut RuntimeContext| {
+                ConsoleHost::new(console.clone()).install(context);
+            })
+            .expect("the page app should assemble"),
+        );
+        let event_compiled = compile_source(source).expect("the page should compile again");
+        let event_app = Arc::new(
+            App::from_file(
+                event_compiled,
+                Some(&event_program),
+                |context: &mut RuntimeContext| {
+                    ConsoleHost::new(console.clone()).install(context);
+                },
+            )
+            .expect("the event app should assemble"),
+        );
+        let state = AppState::empty().with_pages(vec![PageApp {
+            name: "event".to_owned(),
+            route: "/event".to_owned(),
+            app: render_app,
+            events: vec![PageEventApp {
+                name: "go".to_owned(),
+                event: "click".to_owned(),
+                app: event_app,
+            }],
+        }]);
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/event")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"event":"click","name":"go","meta":{"id":"x"},"values":{}}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["page"], "event");
+        assert_eq!(body["tree"]["type"], "Page");
+        assert_eq!(body["effects"][0]["op"], "alert");
+        assert_eq!(body["effects"][0]["text"], "x");
+    }
+
+    #[tokio::test]
     async fn a_page_route_renders_json_with_a_revision() {
         let source = r#"
 Page {
@@ -642,6 +894,7 @@ Page {
             name: "home".to_owned(),
             route: "/".to_owned(),
             app,
+            events: Vec::new(),
         }]);
 
         let response = router(state.clone())

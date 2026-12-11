@@ -536,8 +536,8 @@ Page {
 
 ### 6.6 本版状态
 
-事件与钩子**都没有实现**：没有渲染器，也没有 `Page`/`Button` 的 handler。
-上面这些是形状约定，供实现时对照。
+`Page` 的 `events` 已编译成独立事件 Program，POST 返回 `effects` 并重渲染；
+`hooks.load` 已接入，其它 hook、`Page.valid`、Modal 树与客户端资源协商仍在 P6。
 
 ## 7. 内置函数（`fn.*`）
 

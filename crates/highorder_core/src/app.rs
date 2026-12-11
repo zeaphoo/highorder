@@ -54,6 +54,8 @@ pub struct App {
     logout_slot: Option<usize>,
     /// The read-only `user` global.
     user_slot: Option<usize>,
+    /// The event object injected for a Page event handler.
+    event_slot: Option<usize>,
 }
 
 impl App {
@@ -70,6 +72,7 @@ impl App {
         let data = std::mem::take(&mut program.data);
         let logout_slot = program.unit.global_slot(&Hash::type_hash(["_ho_logout"]));
         let user_slot = program.unit.global_slot(&Hash::type_hash(["user"]));
+        let event_slot = program.unit.global_slot(&Hash::type_hash(["event"]));
         let unit = Arc::new(program.unit);
 
         let hash = entry_hash(&unit, &name).ok_or(AppError::MissingEntry { hash: name })?;
@@ -83,6 +86,7 @@ impl App {
             data,
             logout_slot,
             user_slot,
+            event_slot,
         })
     }
 
@@ -134,6 +138,12 @@ impl App {
     #[inline]
     pub fn logout_slot(&self) -> Option<usize> {
         self.logout_slot
+    }
+
+    /// The global an event handler reads through `event`/`meta`/`values`.
+    #[inline]
+    pub fn event_slot(&self) -> Option<usize> {
+        self.event_slot
     }
 
     /// A machine for one execution.

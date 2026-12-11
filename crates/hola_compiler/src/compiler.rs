@@ -20,7 +20,7 @@ use hola_parser::ast::{
 
 use crate::{
     CompileError, CompiledFile, CompiledProgram, DataContainer, DataDecl, FunctionRegistry,
-    MigrationDecl, PageDecl,
+    MigrationDecl, PageDecl, PageEventDecl,
 };
 
 /// The parser's span type: byte offsets, as the AST records them.
@@ -140,6 +140,157 @@ pub fn compile_with(
     registry: &FunctionRegistry,
 ) -> Result<CompiledFile, CompileError> {
     compile_with_source(root, registry, "<ast>", Vec::new())
+}
+
+/// Lower every `events: { click: Cmd }` handler into a synthetic Program.
+fn page_event_programs(
+    page: &ObjectNode,
+    page_name: &str,
+    counter: &mut usize,
+) -> Result<(Vec<ObjectNode>, Vec<PageEventDecl>), CompileError> {
+    let mut programs = Vec::new();
+    let mut events = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    fn visit(
+        object: &ObjectNode,
+        page_name: &str,
+        counter: &mut usize,
+        seen: &mut std::collections::HashSet<(String, String)>,
+        programs: &mut Vec<ObjectNode>,
+        events: &mut Vec<PageEventDecl>,
+    ) -> Result<(), CompileError> {
+        if let Some(handlers) = object.properties.get("events") {
+            let PropertyValueKind::Object(handlers) = &handlers.kind else {
+                return Err(CompileError::new("events must be an object")
+                    .at(handlers.span, handlers.span)
+                    .with_file(object.file));
+            };
+
+            let owner = object
+                .properties
+                .get("name")
+                .and_then(|value| match &value.kind {
+                    PropertyValueKind::Literal(LiteralKind::String(name)) => Some(name.clone()),
+                    _ => None,
+                })
+                .or_else(|| (object.name == "Page").then(|| page_name.to_owned()))
+                .ok_or_else(|| {
+                    CompileError::new("an object with events must have a `name`")
+                        .at(object.name_span_or_whole(), object.span)
+                        .with_file(object.file)
+                })?;
+
+            for handler in &handlers.properties {
+                let commands = match &handler.value.kind {
+                    PropertyValueKind::Object(command) => vec![command.clone()],
+                    PropertyValueKind::List(items) => {
+                        let mut commands = Vec::new();
+                        for item in items {
+                            let PropertyValueKind::Object(command) = &item.kind else {
+                                return Err(CompileError::new("event handlers must be commands")
+                                    .at(item.span, item.span)
+                                    .with_file(object.file));
+                            };
+                            commands.push(command.clone());
+                        }
+                        commands
+                    }
+                    _ => {
+                        return Err(CompileError::new("event handlers must be commands")
+                            .at(handler.value.span, handler.value.span)
+                            .with_file(object.file))
+                    }
+                };
+
+                if !seen.insert((owner.clone(), handler.key.clone())) {
+                    return Err(CompileError::new(format!(
+                        "duplicate event handler `{}` on `{owner}`",
+                        handler.key
+                    ))
+                    .at(handler.key_span, handler.span)
+                    .with_file(object.file));
+                }
+
+                *counter += 1;
+                let program_name = format!("__page_event__{page_name}__{}", *counter);
+                let span = handler.span;
+                let empty = ParserSpan::empty();
+
+                let mut properties = Properties::new();
+                properties.insert_at(
+                    "name",
+                    empty,
+                    PropertyValue::new(
+                        PropertyValueKind::Literal(LiteralKind::String(program_name.clone())),
+                        span,
+                    ),
+                );
+                properties.insert_at(
+                    "locals",
+                    empty,
+                    PropertyValue::new(
+                        PropertyValueKind::Expression(Expr::new(
+                            ExprKind::Variable("event".to_owned()),
+                            span,
+                        )),
+                        span,
+                    ),
+                );
+                properties.insert_at(
+                    "result",
+                    empty,
+                    PropertyValue::new(
+                        PropertyValueKind::Expression(Expr::new(
+                            ExprKind::Variable("effects".to_owned()),
+                            span,
+                        )),
+                        span,
+                    ),
+                );
+
+                programs.push(ObjectNode {
+                    file: object.file,
+                    name: "Program".to_owned(),
+                    name_span: Some(empty),
+                    span,
+                    properties,
+                    children: commands,
+                });
+                events.push(PageEventDecl {
+                    name: owner.clone(),
+                    event: handler.key.clone(),
+                    program: program_name,
+                });
+            }
+        }
+
+        if let Some(elements) = object.properties.get("elements") {
+            if let PropertyValueKind::List(items) = &elements.kind {
+                for item in items {
+                    if let PropertyValueKind::Object(child) = &item.kind {
+                        visit(child, page_name, counter, seen, programs, events)?;
+                    }
+                }
+            }
+        }
+
+        for child in &object.children {
+            visit(child, page_name, counter, seen, programs, events)?;
+        }
+
+        Ok(())
+    }
+
+    visit(
+        page,
+        page_name,
+        counter,
+        &mut seen,
+        &mut programs,
+        &mut events,
+    )?;
+    Ok((programs, events))
 }
 
 /// The `hooks.load.handlers` commands, which run before a Page renders.
@@ -270,6 +421,8 @@ fn collect_pages(root: &AstRoot) -> Result<(Vec<ObjectNode>, Vec<PageDecl>), Com
             PropertyValue::new(PropertyValueKind::Object(page.clone()), span),
         );
 
+        let (event_programs, events) = page_event_programs(page, &name, &mut programs.len())?;
+
         programs.push(ObjectNode {
             file: page.file,
             name: "Program".to_owned(),
@@ -278,10 +431,12 @@ fn collect_pages(root: &AstRoot) -> Result<(Vec<ObjectNode>, Vec<PageDecl>), Com
             properties,
             children: page_load_commands(page)?,
         });
+        programs.extend(event_programs);
         declarations.push(PageDecl {
             name,
             route,
             program: program_name,
+            events,
         });
     }
 
@@ -1370,6 +1525,10 @@ struct Compiler<'r> {
     logout_slot: usize,
     /// The read-only `user` context injected by the host.
     user_slot: usize,
+    /// The event object injected for a Page event handler.
+    event_slot: usize,
+    /// Effect objects appended by UI commands.
+    effects_slot: usize,
 }
 
 impl<'r> Compiler<'r> {
@@ -1419,6 +1578,8 @@ impl<'r> Compiler<'r> {
             id_slot: 0,
             logout_slot: 0,
             user_slot: 0,
+            event_slot: 0,
+            effects_slot: 0,
         }
     }
 
@@ -1500,9 +1661,14 @@ impl<'r> Compiler<'r> {
                 PropertyValueKind::Object(locals) => {
                     self.compile_object(&locals.properties, locals.span, &[], LOCALS_SLOT)?;
                 }
+                PropertyValueKind::Expression(expression) => {
+                    self.compile_expr(expression, LOCALS_SLOT)?;
+                }
                 _ => {
-                    return Err(CompileError::new("Program.locals must be an object")
-                        .at(value.span, value.span))
+                    return Err(CompileError::new(
+                        "Program.locals must be an object or a `{{ }}` expression",
+                    )
+                    .at(value.span, value.span))
                 }
             },
             None => self.compile_object(&Properties::new(), program.span, &[], LOCALS_SLOT)?,
@@ -1873,6 +2039,20 @@ impl<'r> Compiler<'r> {
         self.user_slot = self
             .unit
             .declare_global(Hash::type_hash(["user"]), Some(ConstValue::Object(user)));
+
+        let mut event = std::collections::BTreeMap::new();
+        event.insert("meta".to_owned(), ConstValue::Null);
+        event.insert("values".to_owned(), ConstValue::Null);
+        event.insert("name".to_owned(), ConstValue::Null);
+        event.insert("event".to_owned(), ConstValue::Null);
+        self.event_slot = self
+            .unit
+            .declare_global(Hash::type_hash(["event"]), Some(ConstValue::Object(event)));
+
+        self.effects_slot = self.unit.declare_global(
+            Hash::type_hash(["_ho_effects"]),
+            Some(ConstValue::Vec(Vec::new())),
+        );
     }
 
     fn compile_function(&mut self, function: &FunctionDef) -> Result<(), CompileError> {
@@ -2104,6 +2284,9 @@ impl<'r> Compiler<'r> {
                 let out = self.alloc();
                 self.compile_local_value(node, out)?;
                 return Ok(Some(out));
+            }
+            "ShowAlert" | "RouteTo" | "Refresh" | "ShowModal" | "CloseModal" => {
+                return self.compile_effect(node);
             }
             "Transaction" => return self.compile_transaction(node),
             "InvokeFunction" => return self.compile_invoke_function(node),
@@ -3010,6 +3193,52 @@ impl<'r> Compiler<'r> {
             index: Address::new(key_slot),
             value: Address::new(code_slot),
         });
+    }
+
+    /// UI commands become entries in the response's `effects` list
+    /// (`page.md` §6); the client performs them, the server never does.
+    fn compile_effect(&mut self, node: &ObjectNode) -> Result<Option<usize>, CompileError> {
+        let when = self.compile_condition(node)?;
+        let end = self.fresh_label();
+
+        if let Some(condition) = when {
+            self.jump_if_not_to(condition, end);
+        }
+
+        let op = match node.name.as_str() {
+            "ShowAlert" => "alert",
+            "RouteTo" => "navigate",
+            "Refresh" => "refresh",
+            "ShowModal" => "open_modal",
+            "CloseModal" => "close_modal",
+            _ => unreachable!(),
+        };
+
+        let mut properties = node.properties.clone();
+        properties.insert_at(
+            "op",
+            ParserSpan::empty(),
+            PropertyValue::new(
+                PropertyValueKind::Literal(LiteralKind::String(op.to_owned())),
+                node.span,
+            ),
+        );
+
+        let effect = self.alloc();
+        self.compile_object(&properties, node.span, COMMAND_RESERVED_KEYS, effect)?;
+
+        let effects = self.alloc();
+        self.emit(Kind::GlobalGet {
+            slot: self.effects_slot,
+            out: Output::keep(Address::new(effects)),
+        });
+        self.emit(Kind::VecPush {
+            target: Address::new(effects),
+            value: Address::new(effect),
+        });
+
+        self.place_label(end);
+        Ok(Some(effect))
     }
 
     /// `ClearSession` / `Logout`: reset every `Session` slot to its declared
@@ -4605,6 +4834,35 @@ impl<'r> Compiler<'r> {
                 "user" => {
                     self.emit(Kind::GlobalGet {
                         slot: self.user_slot,
+                        out,
+                    });
+                    Ok(())
+                }
+                "event" => {
+                    self.emit(Kind::GlobalGet {
+                        slot: self.event_slot,
+                        out,
+                    });
+                    Ok(())
+                }
+                "effects" => {
+                    self.emit(Kind::GlobalGet {
+                        slot: self.effects_slot,
+                        out,
+                    });
+                    Ok(())
+                }
+                "meta" | "values" => {
+                    let event = self.alloc();
+                    self.emit(Kind::GlobalGet {
+                        slot: self.event_slot,
+                        out: Output::keep(Address::new(event)),
+                    });
+                    let keys = self.unit.insert_object_keys(vec![name.to_owned()]);
+                    self.emit(Kind::ObjectIndexGetAt {
+                        addr: Address::new(event),
+                        slot: keys,
+                        index: 0,
                         out,
                     });
                     Ok(())

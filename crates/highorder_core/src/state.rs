@@ -24,12 +24,21 @@ struct SessionEntry {
     touched: Instant,
 }
 
+/// One compiled event handler on a Page.
+#[derive(Clone)]
+pub struct PageEventApp {
+    pub name: String,
+    pub event: String,
+    pub app: Arc<App>,
+}
+
 /// One compiled `Page` plus the route it answers.
 #[derive(Clone)]
 pub struct PageApp {
     pub name: String,
     pub route: String,
     pub app: Arc<App>,
+    pub events: Vec<PageEventApp>,
 }
 
 impl PageApp {
@@ -291,6 +300,14 @@ impl AppState {
     /// Find the page for a request path.
     pub fn page_for(&self, path: &str) -> Option<PageApp> {
         self.pages.iter().find(|page| page.matches(path)).cloned()
+    }
+
+    /// Find an event handler on a page.
+    pub fn event_for(&self, page: &PageApp, name: &str, event: &str) -> Option<PageEventApp> {
+        page.events
+            .iter()
+            .find(|handler| handler.name == name && handler.event == event)
+            .cloned()
     }
 
     /// Increment and return the render revision for one session/page pair.

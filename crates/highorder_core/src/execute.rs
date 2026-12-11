@@ -175,6 +175,26 @@ pub async fn execute_with_data_status(
     ),
     ExecError,
 > {
+    execute_with_event_status(app, cancel, limits, session, store, None).await
+}
+
+/// Like [`execute_with_data_status`], with an optional Page event object.
+pub async fn execute_with_event_status(
+    app: Arc<App>,
+    cancel: CancelFlag,
+    limits: Limits,
+    session: &BTreeMap<String, Value>,
+    store: &BTreeMap<String, Value>,
+    event: Option<&Value>,
+) -> Result<
+    (
+        Value,
+        BTreeMap<String, Value>,
+        BTreeMap<String, Value>,
+        bool,
+    ),
+    ExecError,
+> {
     let mut vm = app
         .vm()
         .with_cancel(cancel)
@@ -182,6 +202,10 @@ pub async fn execute_with_data_status(
 
     if let Some(budget) = limits.budget {
         vm.set_budget(budget);
+    }
+
+    if let (Some(slot), Some(event)) = (app.event_slot(), event) {
+        vm.globals().set(slot, event.clone())?;
     }
 
     for decl in app.data() {

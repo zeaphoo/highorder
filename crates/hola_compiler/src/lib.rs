@@ -67,6 +67,15 @@ pub struct PageDecl {
     pub name: String,
     pub route: String,
     pub program: String,
+    pub events: Vec<PageEventDecl>,
+}
+
+/// One `name`/`event` handler on a Page, exposed as a synthetic Program.
+#[derive(Debug, Clone)]
+pub struct PageEventDecl {
+    pub name: String,
+    pub event: String,
+    pub program: String,
 }
 
 /// One declared `Migration`, exposed as a synthetic batch `Program`.

@@ -10,7 +10,7 @@ use hola_system::{ConsoleHost, StdConsole};
 use crate::app::App;
 use crate::config::ServerConfig;
 use crate::router::router;
-use crate::state::{AppState, PageApp};
+use crate::state::{AppState, PageApp, PageEventApp};
 
 /// Runs the HighOrder HTTP server until a shutdown signal is received.
 ///
@@ -106,10 +106,32 @@ fn assemble(path: &std::path::Path) -> anyhow::Result<(Option<Arc<App>>, Vec<Pag
             },
         )
         .map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))?;
+
+        let mut events = Vec::with_capacity(page.events.len());
+        for handler in page.events {
+            let compiled = compile_sources(&inputs, &registry)
+                .map_err(|error| anyhow::anyhow!("{}", error.render_sources(&inputs)))?;
+            let event_app = App::from_file(
+                compiled,
+                Some(&handler.program),
+                |context: &mut RuntimeContext| {
+                    ConsoleHost::new(Shared::new(StdConsole)).install(context);
+                    hola_http::install(context);
+                },
+            )
+            .map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))?;
+            events.push(PageEventApp {
+                name: handler.name,
+                event: handler.event,
+                app: Arc::new(event_app),
+            });
+        }
+
         page_apps.push(PageApp {
             name: page.name,
             route: page.route,
             app: Arc::new(app),
+            events,
         });
     }
 

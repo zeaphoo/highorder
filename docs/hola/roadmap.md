@@ -258,7 +258,7 @@ Session TTL/容量（LRU 淘汰）已接入 `AppState`。
 `{ kind, type, props, children }` 协议树；`Page.name`/`Page.route` 唯一性检查；
 `serve` 为每个 Page 建独立 App，按路由返回 JSON，同会话 revision 递增；
 `Foreach` 展开、`it`/`it_index`、`meta` 求值、`visible` 隐藏、`hooks.load` 与
-`DataTable.data → props.rows` 已接入。
+`DataTable.data → props.rows`、`events` POST、`meta`/`values` 与 `effects` 已接入。
 
 **范围**：`Page` 编译与路由、一次渲染、`events`/`meta`/`values`/`revision`、`effects`、
 `hooks`；`/_ho/` 端点；`Serve`/`Service`/WebSocket；剩余 UI 对象。
