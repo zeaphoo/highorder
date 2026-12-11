@@ -53,9 +53,10 @@ Program {
 ```
 
 - `Program` 正常结束时退出码为 `0`。
-- 一个文件可以只有 `Program`（命令行程序），也可以只有 `Page`（界面程序）；
-  两者都有时，`highorder` 执行 `Program`，`highorder --serve` 使用 `Page`。
-- 没有 `Program` 时，`highorder` 自动起服务；`--serve` 可以强制这个选择。
+- 一个文件可以只有 `Program`（命令行程序），也可以只有 `Page`（界面程序）。
+- 默认执行方式看**是不是应用**：只有 `Program` 才到控制台；声明了 `Page`、
+  `Service`、`Modal` 或 `Serve` 就起服务，即使同时有 `Program` 也以服务为准。
+- `--serve` 可以强制起服务，包括只有 `Program` 的输入。
 
 ### 3.1 多个 Program 与入口选择
 
@@ -69,7 +70,8 @@ Program {
 | 有多个 `Program` | 每个都必须有唯一 `name`，用 `--program <name>` 选择 |
 | 多个 `Program` 中有缺名 | 编译期错误 |
 | 多个 `Program` 中有重名 | 编译期错误 |
-| 没有 `Program` | 自动起服务；没有 `Page` 时编译期报错 |
+| 有 `Page` / `Service` / `Modal` / `Serve` | 默认起服务；`Program` 不作为控制台入口 |
+| 没有 `Program` 且不是应用 | 编译期报错 |
 
 ```bash
 # 唯一 Program：直接运行
@@ -92,7 +94,7 @@ highorder examples/multi.hola
 - 指定不存在的名字 → 报错并列出可用名字。
 - `Program.name` 只在 `Program` 之间要求唯一，不与 `Page`、`Action` 等冲突。
 - 唯一 `Program` 没有 `name` 时，显式传 `--program` 视为错误，提示去掉该参数。
-- `--serve` 沿用现有的 `Page` 路由匹配，不增加入口选择参数。
+- `--serve` 沿用现有的 `Page` 路由匹配，不增加入口选择参数；它强制服务模式。
 - 入口选择发生在执行前；选不中时不执行任何命令。
 
 编译期诊断：

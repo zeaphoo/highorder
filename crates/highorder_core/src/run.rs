@@ -30,8 +30,8 @@ pub struct RunOptions<'a> {
 pub enum RunErrorKind {
     /// Parse, compile, entry-selection or usage errors.
     Compile,
-    /// The input has Pages/Services but no user-facing `Program`.
-    NoProgram,
+    /// The input describes an application, so it should be served.
+    Application,
     /// The program failed while executing.
     Runtime,
 }
@@ -54,12 +54,12 @@ impl RunError {
         }
     }
 
-    /// The input is an application (Pages/Services) rather than a `Program`.
-    pub fn no_program(message: impl Into<String>) -> Self {
+    /// The input is an application, so serving it is the useful action.
+    pub fn application(message: impl Into<String>) -> Self {
         Self {
             code: 2,
             message: message.into(),
-            kind: RunErrorKind::NoProgram,
+            kind: RunErrorKind::Application,
         }
     }
 
@@ -74,8 +74,8 @@ impl RunError {
 
     /// Whether the input should be served instead of run on the console.
     #[inline]
-    pub fn missing_program(&self) -> bool {
-        self.kind == RunErrorKind::NoProgram
+    pub fn needs_server(&self) -> bool {
+        self.kind == RunErrorKind::Application
     }
 }
 
@@ -110,13 +110,16 @@ pub async fn run_file_with_console<C: Console + Send + Sync + 'static>(
     let compiled = compile_sources(&inputs, &crate::functions::standard())
         .map_err(|error| RunError::compile(error.render_sources(&inputs)))?;
 
-    if !compiled.has_user_program() {
-        if compiled.has_application() {
-            return Err(RunError::no_program(format!(
-                "{display}: no Program entry found; this input is an application"
-            )));
-        }
+    // A Program is the console entry only when the input is not an
+    // application. Page/Service/Serve inputs are served, even if they also
+    // declare a Program: one input tree, one default execution mode.
+    if compiled.has_application() {
+        return Err(RunError::application(format!(
+            "{display}: this input declares an application; starting the server"
+        )));
+    }
 
+    if !compiled.has_user_program() {
         return Err(RunError::compile(format!(
             "{display}: no Program entry found; use `highorder migrate` for a migration-only input"
         )));
@@ -217,11 +220,93 @@ Page {
         .await
         .expect_err("a Page-only input has no console entry");
 
-        assert_eq!(error.kind, RunErrorKind::NoProgram);
-        assert!(error.missing_program());
+        assert_eq!(error.kind, RunErrorKind::Application);
+        assert!(error.needs_server());
         assert_eq!(error.code, 2);
 
         let _ = fs::remove_file(path);
+    }
+
+    #[tokio::test]
+    async fn a_program_inside_an_application_is_served_not_run() {
+        let path = temp_file(
+            "program-and-page",
+            r#"
+Program { ConsoleOut { text: "console" } }
+
+Page {
+    name: "home"
+    route: "/"
+    elements: [ PlainText { text: "page" } ]
+}
+"#,
+        );
+        let console = Shared::new(MemoryConsole::new());
+
+        let error = run_file_with_console(
+            RunOptions {
+                file: &path,
+                program: None,
+                session: None,
+                store: None,
+            },
+            console,
+        )
+        .await
+        .expect_err("an application is served, not run");
+
+        assert_eq!(error.kind, RunErrorKind::Application);
+        assert!(error.needs_server());
+
+        let _ = fs::remove_file(path);
+    }
+
+    #[tokio::test]
+    async fn a_directory_with_an_application_is_served() {
+        let directory = std::env::temp_dir().join(format!(
+            "highorder-app-dir-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&directory).expect("temp directory");
+
+        fs::write(
+            directory.join("main.hola"),
+            r#"Program { ConsoleOut { text: "console" } }"#,
+        )
+        .expect("program file");
+
+        fs::write(
+            directory.join("page.hola"),
+            r#"
+Page {
+    name: "home"
+    route: "/"
+    elements: [ PlainText { text: "page" } ]
+}
+"#,
+        )
+        .expect("page file");
+
+        let console = Shared::new(MemoryConsole::new());
+        let error = run_file_with_console(
+            RunOptions {
+                file: &directory,
+                program: None,
+                session: None,
+                store: None,
+            },
+            console,
+        )
+        .await
+        .expect_err("one Page in the directory makes the input an application");
+
+        assert_eq!(error.kind, RunErrorKind::Application);
+
+        let _ = fs::remove_dir_all(directory);
     }
 
     #[tokio::test]

@@ -337,48 +337,59 @@ impl CompiledFile {
     /// The index the selection rules pick, which both selectors share so the
     /// borrowed and the owned form can never disagree.
     fn select_index(&self, requested: Option<&str>) -> Result<usize, CompileError> {
-        if self.programs.is_empty() {
+        // Synthetic programs exist for Pages, Services, Modals, events and
+        // migrations. They are selectable by their internal name, but an
+        // unrequested selection means "the user's Program" and must ignore them.
+        let user = self
+            .programs
+            .iter()
+            .enumerate()
+            .filter_map(|(index, program)| (!program.is_synthetic()).then_some(index))
+            .collect::<Vec<_>>();
+
+        let available = user
+            .iter()
+            .filter_map(|&index| self.programs[index].name.as_deref())
+            .collect::<Vec<_>>()
+            .join(", ");
+
+        let Some(requested) = requested else {
+            return match user.as_slice() {
+                [] => Err(CompileError::new(
+                    "no Program entry found; serve the application instead",
+                )),
+                [index] => Ok(*index),
+                _ => Err(CompileError::new(format!(
+                    "multiple programs; use --program <name>. available: {available}"
+                ))),
+            };
+        };
+
+        if let Some(index) = self
+            .programs
+            .iter()
+            .position(|program| program.name.as_deref() == Some(requested))
+        {
+            return Ok(index);
+        }
+
+        if user.is_empty() {
             return Err(CompileError::new(
                 "no Program entry found; serve the application instead",
             ));
         }
 
-        if self.programs.len() == 1 {
-            let program = &self.programs[0];
-
-            return match (requested, program.name.as_deref()) {
-                (Some(requested), Some(name)) if requested == name => Ok(0),
-                (Some(requested), Some(name)) => Err(CompileError::new(format!(
-                    "program `{requested}` not found; available: {name}"
-                ))),
-                (Some(requested), None) => Err(CompileError::new(format!(
+        if let [index] = user.as_slice() {
+            if self.programs[*index].name.is_none() {
+                return Err(CompileError::new(format!(
                     "this file has a single unnamed Program; run without `--program` (requested `{requested}`)"
-                ))),
-                (None, _) => Ok(0),
-            };
+                )));
+            }
         }
 
-        let available = self
-            .programs
-            .iter()
-            .filter_map(|program| program.name.as_deref())
-            .collect::<Vec<_>>()
-            .join(", ");
-
-        let Some(requested) = requested else {
-            return Err(CompileError::new(format!(
-                "multiple programs; use --program <name>. available: {available}"
-            )));
-        };
-
-        self.programs
-            .iter()
-            .position(|program| program.name.as_deref() == Some(requested))
-            .ok_or_else(|| {
-                CompileError::new(format!(
-                    "program `{requested}` not found; available: {available}"
-                ))
-            })
+        Err(CompileError::new(format!(
+            "program `{requested}` not found; available: {available}"
+        )))
     }
 }
 
@@ -541,6 +552,25 @@ mod tests {
             .message;
 
         assert_eq!(borrowed, owned);
+    }
+
+    #[test]
+    fn an_unrequested_selection_ignores_synthetic_programs() {
+        let mixed = file(&[Some("__page__home"), Some("main")]);
+        let selected = mixed
+            .select(None)
+            .expect("the user Program should be selected");
+
+        assert_eq!(selected.name.as_deref(), Some("main"));
+
+        let error = file(&[Some("__page__home")])
+            .select(None)
+            .expect_err("a synthetic Program is not a console entry");
+        assert!(
+            error.message.contains("no Program entry"),
+            "{}",
+            error.message
+        );
     }
 
     #[test]

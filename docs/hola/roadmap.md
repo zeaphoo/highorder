@@ -282,9 +282,10 @@ native/wasm 同语料。
 **验收**：同一批语法语料在 native 与 wasm 下 AST/诊断一致；未知属性/对象有诊断；
 构建产物 round-trip 后执行结果一致。
 
-已落地：CLI 去掉 `run`/`serve` 子命令，位置参数是唯一编译输入；有 `Program` 时
-到控制台，只有 `Page`/`Service` 时自动起服务，`--serve` 强制服务模式；
-`--program` 只用于选择控制台入口，`migrate` 仍是子命令。
+已落地：CLI 去掉 `run`/`serve` 子命令，位置参数是唯一编译输入；只有
+`Program` 时到控制台，声明了 `Page`/`Service`/`Modal`/`Serve` 就默认起服务
+（即使同时有 `Program`），`--serve` 强制服务模式；`--program` 只用于选择
+控制台入口，`migrate` 仍是子命令。
 
 待做：`highorder build` 产物与 round-trip、`--watch`、编辑器语义诊断
 （对象/属性/函数名/元数）、native/wasm 编译诊断同语料。

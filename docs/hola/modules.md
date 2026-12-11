@@ -123,9 +123,9 @@ shop/
 位置参数是**编译输入**（文件或目录），执行方式由输入决定，`--serve` 可以覆盖：
 
 ```sh
-highorder app.hola               # 有 Program 就到控制台；只有 Page 就起服务
-highorder app.hola --serve       # 强制起服务（Program 也可以走 HTTP）
-highorder shop/                  # 加载目录；没有 Program 时起服务
+highorder app.hola               # 只有 Program 到控制台；有 Page/Service 等则起服务
+highorder app.hola --serve       # 强制起服务（只有 Program 也可以走 HTTP）
+highorder shop/                  # 目录同理：只有 Program 才到控制台
 highorder shop/ --program hello  # 多个 Program 时选一个到控制台
 highorder                        # 起服务，但不加载应用（只有 /health）
 highorder migrate app.hola --store data.json
@@ -134,7 +134,7 @@ highorder migrate app.hola --store data.json
 | 参数 | 含义 |
 |---|---|
 | 位置参数（可选） | 编译输入：`.hola` 文件或目录 |
-| `--serve` | 即使输入有 `Program` 也起 HTTP 服务 |
+| `--serve` | 强制起 HTTP 服务，即使输入只有 `Program` |
 | `--program <name>` | 多个 `Program` 时选一个（只用于控制台执行） |
 | `--session` / `--store` | 控制台执行用的 JSON 快照；`--store` 也给服务端用 |
 | `--host` / `--port` / `--assets` / `--log` | 服务端参数 |

@@ -6,15 +6,16 @@
 //! There is one positional input and one explicit mode switch:
 //!
 //! ```text
-//! highorder app.hola                 # run its Program; serve it when it has only Pages
-//! highorder app.hola --serve         # always start the HTTP server
-//! highorder shop/                    # serve the application in the directory
+//! highorder app.hola                 # only a Program: console; otherwise: server
+//! highorder app.hola --serve         # force the server even for a Program-only input
+//! highorder shop/                    # same rule for every file in the directory
 //! highorder                          # serve, but load no application
 //! highorder migrate app.hola --store data.json
 //! ```
 //!
 //! `run` and `serve` are not subcommands: the input decides, and `--serve`
-//! overrides the decision when a file contains both a `Program` and Pages.
+//! overrides the decision. An application wins over a console Program when a
+//! tree declares both, so one input has exactly one default mode.
 
 use std::path::PathBuf;
 
@@ -33,7 +34,7 @@ struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
 
-    /// Start the HTTP server even when the input declares a Program.
+    /// Start the HTTP server even when the input has only a Program.
     #[arg(long)]
     serve: bool,
 
@@ -130,9 +131,9 @@ async fn main() -> anyhow::Result<()> {
     match highorder_core::run_file(options).await {
         Ok(0) => Ok(()),
         Ok(code) => std::process::exit(code),
-        // A Page/Service application has no console entry. Serving it is the
-        // only useful thing to do, and it is what `highorder shop/` does.
-        Err(error) if error.missing_program() => serve(&cli).await,
+        // Page/Service/Serve inputs are applications. Serving them is the
+        // default even when they also declare a Program.
+        Err(error) if error.needs_server() => serve(&cli).await,
         Err(error) => {
             eprintln!("error: {}", error.message);
             std::process::exit(error.code);
