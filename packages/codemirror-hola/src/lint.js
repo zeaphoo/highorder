@@ -3,7 +3,7 @@
 // This is the one thing a lezer grammar could never do. A grammar knows whether
 // text is well formed; it cannot know that `fn.nope` is not a function or that
 // `1e3` is not a number. The wasm module is the compiler's own front end, so
-// what the editor underlines is what `highorder run` would reject.
+// what the editor underlines is what `highorder` would reject.
 
 import { linter } from '@codemirror/lint'
 

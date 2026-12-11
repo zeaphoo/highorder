@@ -6,7 +6,7 @@ The grammar is not here. There is one Hola parser in this repository
 parser to WebAssembly and hands back a flat node table, which is the shape
 lezer's `Tree.build` reads. Highlighting, folding and indentation come from that
 tree, and diagnostics come from the same parse — so the editor underlines what
-`highorder run` would reject.
+`highorder` would reject.
 
 ```
 crates/hola_parser ──▶ crates/hola_wasm (wasm32) ──▶ this package

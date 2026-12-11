@@ -59,6 +59,17 @@ impl CompiledProgram {
     pub fn entry(&self) -> &str {
         self.name.as_deref().unwrap_or("main")
     }
+
+    /// Whether this program was synthesized by the compiler (Page, Service,
+    /// Modal, event handler or migration) rather than declared by the user.
+    ///
+    /// Synthetic programs are implementation detail: an input with only Pages
+    /// is an application to serve, not a console `Program` to run.
+    pub fn is_synthetic(&self) -> bool {
+        self.name
+            .as_deref()
+            .is_some_and(|name| name.starts_with("__"))
+    }
 }
 
 /// One declared `Page`, exposed as a synthetic render `Program`.
@@ -138,6 +149,28 @@ pub struct CompiledFile {
     pub serve: Option<ServeDecl>,
     pub migrations: Vec<MigrationDecl>,
     pub warnings: Vec<String>,
+}
+
+impl CompiledFile {
+    /// Whether the input declares a user-facing `Program`.
+    ///
+    /// `programs` also holds the synthetic Programs the compiler builds for
+    /// pages, services, modals, events and migrations. A file which only has
+    /// those is an application to serve, not something to run on the console.
+    pub fn has_user_program(&self) -> bool {
+        self.programs.iter().any(|program| !program.is_synthetic())
+    }
+
+    /// Whether the input describes something a server can serve.
+    ///
+    /// A migration-only input compiles (it has synthetic Programs) but is not an
+    /// application; the CLI must tell the author to run `highorder migrate`.
+    pub fn has_application(&self) -> bool {
+        !self.pages.is_empty()
+            || !self.modals.is_empty()
+            || !self.services.is_empty()
+            || self.serve.is_some()
+    }
 }
 
 /// Everything a program is allowed to call.
@@ -306,7 +339,7 @@ impl CompiledFile {
     fn select_index(&self, requested: Option<&str>) -> Result<usize, CompileError> {
         if self.programs.is_empty() {
             return Err(CompileError::new(
-                "no Program entry found; use `highorder serve` for Page-based apps",
+                "no Program entry found; serve the application instead",
             ));
         }
 

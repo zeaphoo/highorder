@@ -8,8 +8,8 @@
 > `_id`/`_version`、写入校验（`required`/类型/`Enum`/`default`/`unique`/
 > `unique_keys`/`min_length`/`max_length`/`min`/`max`/`pattern`/`format`）、
 > 读侧 `default`/`null` 合成已落地。`Session` / `Store` 的声明与三个地址前缀已接通，
-> `Session` / `Store` 已有跨执行快照：`App::execute_with_data`；`highorder run`
-> 的 `--session` / `--store` 用 JSON 文件读写快照，HTTP `serve --store` 也接同一套
+> `Session` / `Store` 已有跨执行快照：`App::execute_with_data`；`highorder`
+> 的 `--session` / `--store` 用 JSON 文件读写快照，HTTP 服务端的 `--store` 也接同一套
 > `StoreBackend`（JSON / 内存可替换）。多块同名声明会合并（字段相同则去重，冲突则
 > 编译期错误）。
 

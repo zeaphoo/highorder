@@ -28,7 +28,7 @@ crates/hola_parser ──▶ crates/hola_wasm (wasm32) ──▶ packages/codemi
 | 能力 | 谁提供 | 说明 |
 |---|---|---|
 | 语法高亮 | wasm 的节点表 + 本包的 `styleTags` | 结构、字面量、注释、运算符、标点都由同一棵树给出 |
-| 语法诊断 | wasm（`SyntaxError` 的 span） | 与 `highorder run` 报的是同一个错 |
+| 语法诊断 | wasm（`SyntaxError` 的 span） | 与 `highorder` 报的是同一个错 |
 | 折叠 / 缩进 / 括号配对 | `@codemirror/language` 的 props | 由节点名驱动（`Object`、`List`、`ExprList`） |
 | 补全 | 本包手写的很小一份 | 只有 `locals` 和 `builtins` 的函数名 |
 | 悬停 / 跳转 | **不做** | 需要语义信息（哪个对象、哪个字段），当前语言层还没有 |

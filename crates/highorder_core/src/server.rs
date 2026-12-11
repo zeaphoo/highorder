@@ -78,7 +78,9 @@ pub async fn serve(config: ServerConfig) -> anyhow::Result<()> {
             state
         }
         None => {
-            tracing::info!("no program configured; only /health answers (use --program <file>)");
+            tracing::info!(
+                "no input configured; only /health answers (pass a .hola file or directory)"
+            );
             AppState::empty()
         }
     };
@@ -133,12 +135,7 @@ fn assemble(
     let modals = compiled.modals.clone();
     let services = compiled.services.clone();
     let serve = compiled.serve.clone();
-    let has_program = compiled.programs.iter().any(|program| {
-        !program
-            .name
-            .as_deref()
-            .is_some_and(|name| name.starts_with("__page__") || name.starts_with("__migration__"))
-    });
+    let has_program = compiled.has_user_program();
 
     let app = if has_program {
         let app = App::from_file(compiled, None, |context: &mut RuntimeContext| {

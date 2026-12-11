@@ -10,7 +10,7 @@
 ## 0. 运行时模型（tokio + 每任务一次执行）
 
 HOLA 与 rune 的根本差异不在 VM 内部，而在**谁驱动它**：rune 被嵌进别人的 Rust
-程序，HOLA 是完整的服务端进程（`highorder run` / `highorder serve`），宿主是
+程序，HOLA 是完整的服务端进程（`highorder` / `highorder --serve`），宿主是
 `tokio` 多线程 runtime，**每个请求或后台处理都是一个 async task**。
 
 ```text

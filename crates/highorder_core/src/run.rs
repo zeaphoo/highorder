@@ -1,4 +1,4 @@
-//! `highorder run`: read, compile, select and execute a Hola file.
+//! Running a Hola input: read, compile, select and execute a `Program`.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -14,7 +14,7 @@ use hola_vm::CancelFlag;
 use crate::app::App;
 use crate::execute::{execute_with_data, Limits};
 
-/// Options for one `highorder run` invocation.
+/// Options for one console execution.
 pub struct RunOptions<'a> {
     pub file: &'a Path,
     /// Value of `--program`, when the file has multiple top-level Programs.
@@ -25,11 +25,23 @@ pub struct RunOptions<'a> {
     pub store: Option<&'a Path>,
 }
 
+/// What a [`RunError`] means, so a caller can fall back without matching text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunErrorKind {
+    /// Parse, compile, entry-selection or usage errors.
+    Compile,
+    /// The input has Pages/Services but no user-facing `Program`.
+    NoProgram,
+    /// The program failed while executing.
+    Runtime,
+}
+
 /// Error with the process exit code it should map to.
 #[derive(Debug, Clone)]
 pub struct RunError {
     pub code: i32,
     pub message: String,
+    pub kind: RunErrorKind,
 }
 
 impl RunError {
@@ -38,6 +50,16 @@ impl RunError {
         Self {
             code: 2,
             message: message.into(),
+            kind: RunErrorKind::Compile,
+        }
+    }
+
+    /// The input is an application (Pages/Services) rather than a `Program`.
+    pub fn no_program(message: impl Into<String>) -> Self {
+        Self {
+            code: 2,
+            message: message.into(),
+            kind: RunErrorKind::NoProgram,
         }
     }
 
@@ -46,7 +68,14 @@ impl RunError {
         Self {
             code: 1,
             message: message.into(),
+            kind: RunErrorKind::Runtime,
         }
+    }
+
+    /// Whether the input should be served instead of run on the console.
+    #[inline]
+    pub fn missing_program(&self) -> bool {
+        self.kind == RunErrorKind::NoProgram
     }
 }
 
@@ -80,6 +109,18 @@ pub async fn run_file_with_console<C: Console + Send + Sync + 'static>(
     // nobody implements fails here rather than when a request reaches it.
     let compiled = compile_sources(&inputs, &crate::functions::standard())
         .map_err(|error| RunError::compile(error.render_sources(&inputs)))?;
+
+    if !compiled.has_user_program() {
+        if compiled.has_application() {
+            return Err(RunError::no_program(format!(
+                "{display}: no Program entry found; this input is an application"
+            )));
+        }
+
+        return Err(RunError::compile(format!(
+            "{display}: no Program entry found; use `highorder migrate` for a migration-only input"
+        )));
+    }
 
     for warning in &compiled.warnings {
         eprintln!("warning: {display}: {warning}");
@@ -148,6 +189,39 @@ mod tests {
             std::env::temp_dir().join(format!("highorder-{name}-{}.hola", std::process::id()));
         fs::write(&path, source).expect("temp file should be written");
         path
+    }
+
+    #[tokio::test]
+    async fn an_application_without_a_program_is_reported_as_such() {
+        let path = temp_file(
+            "page-only",
+            r#"
+Page {
+    name: "home"
+    route: "/"
+    elements: [ PlainText { text: "hello" } ]
+}
+"#,
+        );
+        let console = Shared::new(MemoryConsole::new());
+
+        let error = run_file_with_console(
+            RunOptions {
+                file: &path,
+                program: None,
+                session: None,
+                store: None,
+            },
+            console,
+        )
+        .await
+        .expect_err("a Page-only input has no console entry");
+
+        assert_eq!(error.kind, RunErrorKind::NoProgram);
+        assert!(error.missing_program());
+        assert_eq!(error.code, 2);
+
+        let _ = fs::remove_file(path);
     }
 
     #[tokio::test]

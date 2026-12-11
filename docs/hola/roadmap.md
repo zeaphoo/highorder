@@ -7,7 +7,8 @@
 和 `crates/hola_bytecode/src/registry.rs` 为准。
 
 > 状态：P0（基建）、P3a（值层纯函数）、P3b（`bigint`/`decimal`）、P3c（正则）、
-> P0–P5 已完成；P6 服务端路径已完成（客户端视觉映射与 golden/e2e 语料留到 P8）。
+> P0–P5 已完成；P6 服务端路径已完成（客户端视觉映射与 golden/e2e 语料留到 P8）；
+> P7 进行中（CLI 已统一为位置参数，`build`/编辑器语义诊断待做）。
 
 ## 1. 原则
 
@@ -233,7 +234,7 @@ file id；CLI 位置参数接受文件或目录。
 
 已完成：`Session` / `Store` 声明、`session.` / `object.` 地址、跨容器重名检查、
 多块同名声明合并；P4 数据动词可在三种地址上运行。`Session` / `Store` 已支持跨执行
-快照（`App::execute_with_data`），`highorder run --session/--store FILE` 用 JSON
+快照（`App::execute_with_data`），`highorder --session/--store FILE` 用 JSON
 文件保存；行 `_id` 会跟随已有行继续分配。HTTP `/run` 已用 `ho_session` cookie
 接入请求级会话，并在进程内共享 Store 快照。
 `ClearSession` / `Logout` 已接通（重置每个 `session.*` 槽），`Logout` 会让 `/run`
@@ -273,13 +274,20 @@ HTTP 矩阵与 `serve.md` §6 一致；Service 的 HTTP/WS 同结果；UI 对象
 **新增语料**：Page ≥ 40、HTTP ≥ 30、Service ≥ 20、Serve ≥ 15、WS ≥ 10、客户端 ≥ 40、
 UI 契约 ≥ 30、e2e ≥ 12。
 
-### P7 工具链与编辑器
+### P7 工具链与编辑器（进行中）
 
 **范围**：多文件 CLI、`highorder build`、`--watch`（可选）、编辑器语义诊断、
 native/wasm 同语料。
 
 **验收**：同一批语法语料在 native 与 wasm 下 AST/诊断一致；未知属性/对象有诊断；
 构建产物 round-trip 后执行结果一致。
+
+已落地：CLI 去掉 `run`/`serve` 子命令，位置参数是唯一编译输入；有 `Program` 时
+到控制台，只有 `Page`/`Service` 时自动起服务，`--serve` 强制服务模式；
+`--program` 只用于选择控制台入口，`migrate` 仍是子命令。
+
+待做：`highorder build` 产物与 round-trip、`--watch`、编辑器语义诊断
+（对象/属性/函数名/元数）、native/wasm 编译诊断同语料。
 
 ### P8 一致性与加固
 

@@ -1,7 +1,7 @@
 //! Store snapshots and replaceable backends (`docs/hola/data-model.md` §5.3).
 //!
 //! The language only sees `object.<name>` values. Persisting those values is a
-//! host concern: JSON files for `highorder run`/`migrate`, an in-memory map for
+//! host concern: JSON files for console runs/`migrate`, an in-memory map for
 //! tests and a server without a configured backend, and later SQLite or a
 //! remote store.
 

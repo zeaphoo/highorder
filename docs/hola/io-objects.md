@@ -54,13 +54,13 @@ Program {
 
 - `Program` 正常结束时退出码为 `0`。
 - 一个文件可以只有 `Program`（命令行程序），也可以只有 `Page`（界面程序）；
-  两者都有时，`highorder run` 执行 `Program`，`highorder serve` 使用 `Page`。
-- 没有 `Program` 时，`run` 报错并提示改用 `serve`。
+  两者都有时，`highorder` 执行 `Program`，`highorder --serve` 使用 `Page`。
+- 没有 `Program` 时，`highorder` 自动起服务；`--serve` 可以强制这个选择。
 
 ### 3.1 多个 Program 与入口选择
 
 一个 `.hola` 文件可以有多个顶层对象：`Program`、`Page`、`Component`、`Action` 等。
-只有**顶层 `Program`** 是 `run` 的候选入口；嵌套在其他对象里的 `Program` 不参与选择。
+只有**顶层 `Program`** 是控制台执行的候选入口；嵌套在其他对象里的 `Program` 不参与选择。
 
 | 情况 | 规则 |
 |---|---|
@@ -69,21 +69,21 @@ Program {
 | 有多个 `Program` | 每个都必须有唯一 `name`，用 `--program <name>` 选择 |
 | 多个 `Program` 中有缺名 | 编译期错误 |
 | 多个 `Program` 中有重名 | 编译期错误 |
-| 没有 `Program` | `run` 报错；有 `Page` 时提示改用 `serve` |
+| 没有 `Program` | 自动起服务；没有 `Page` 时编译期报错 |
 
 ```bash
 # 唯一 Program：直接运行
-highorder run examples/hello.hola
+highorder examples/hello.hola
 
 # 多个 Program：必须指定名字
-highorder run examples/multi.hola --program hello
-highorder run examples/multi.hola --program bye
+highorder examples/multi.hola --program hello
+highorder examples/multi.hola --program bye
 
 # 省略 --program：报错并列出可用名字
-highorder run examples/multi.hola
+highorder examples/multi.hola
 # error: multiple programs in examples/multi.hola
 #   available: hello, bye
-#   use: highorder run <file> --program <name>
+#   use: highorder <file> --program <name>
 ```
 
 规则：
@@ -92,7 +92,7 @@ highorder run examples/multi.hola
 - 指定不存在的名字 → 报错并列出可用名字。
 - `Program.name` 只在 `Program` 之间要求唯一，不与 `Page`、`Action` 等冲突。
 - 唯一 `Program` 没有 `name` 时，显式传 `--program` 视为错误，提示去掉该参数。
-- `serve` 沿用现有的 `Page` 路由匹配，不增加入口选择参数。
+- `--serve` 沿用现有的 `Page` 路由匹配，不增加入口选择参数。
 - 入口选择发生在执行前；选不中时不执行任何命令。
 
 编译期诊断：
@@ -189,7 +189,7 @@ Program {
 ```
 
 ```bash
-highorder run examples/hello.hola
+highorder examples/hello.hola
 # Hello, Hola
 ```
 
@@ -205,7 +205,7 @@ Program {
 ```
 
 ```bash
-echo "hi" | highorder run examples/echo.hola
+echo "hi" | highorder examples/echo.hola
 # type something:
 # hi
 ```
@@ -232,7 +232,7 @@ Program {
 v0 的链路是 **编译器 → VM → system host**，执行不经过 AST 遍历：
 
 ```text
-highorder run file.hola
+highorder file.hola
   ├─ 1. 读取文件
   ├─ 2. hola_parser 解析为 AstRoot
   ├─ 3. hola_compiler 编译每个 Program 为 hola_bytecode::Module
@@ -257,7 +257,7 @@ highorder run file.hola
 | 系统对象实现 | `crates/hola_system/src/host.rs` |
 | 控制台抽象 | `crates/hola_system/src/console.rs` |
 | 装配（编译产物 + `RuntimeContext`，一次） | `crates/highorder_core/src/app.rs` |
-| `highorder run` | `crates/highorder_core/src/run.rs`、`crates/highorder/src/main.rs` |
+| `highorder` | `crates/highorder_core/src/run.rs`、`crates/highorder/src/main.rs` |
 | 测试 | `crates/hola_vm/tests/`（按阶段 + 指令级）、各 crate 的 `#[cfg(test)]` |
 
 依赖方向：

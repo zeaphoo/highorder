@@ -26,7 +26,8 @@ pub use functions::standard;
 pub use migration::{render as render_migrations, run_migrations, MigrationReport};
 pub use router::router;
 pub use run::{
-    load_snapshot, run_file, run_file_with_console, save_snapshot, RunError, RunOptions,
+    load_snapshot, run_file, run_file_with_console, save_snapshot, RunError, RunErrorKind,
+    RunOptions,
 };
 pub use server::{serve, shutdown_signal};
 pub use source::load_input;

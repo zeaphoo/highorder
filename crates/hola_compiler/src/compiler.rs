@@ -1105,7 +1105,7 @@ pub fn compile_with_sources(
         && service_programs.is_empty()
     {
         return Err(CompileError::new(
-            "no Program entry found; use `highorder serve` for Page-based apps",
+            "no Program entry found; serve the application instead",
         ));
     }
 

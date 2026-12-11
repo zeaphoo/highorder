@@ -2,6 +2,19 @@
 //!
 //! This binary only handles argument parsing and logging. Everything else is
 //! implemented in `highorder_core`.
+//!
+//! There is one positional input and one explicit mode switch:
+//!
+//! ```text
+//! highorder app.hola                 # run its Program; serve it when it has only Pages
+//! highorder app.hola --serve         # always start the HTTP server
+//! highorder shop/                    # serve the application in the directory
+//! highorder                          # serve, but load no application
+//! highorder migrate app.hola --store data.json
+//! ```
+//!
+//! `run` and `serve` are not subcommands: the input decides, and `--serve`
+//! overrides the decision when a file contains both a `Program` and Pages.
 
 use std::path::PathBuf;
 
@@ -13,9 +26,28 @@ use tracing_subscriber::EnvFilter;
 #[derive(Debug, Clone, Parser)]
 #[command(name = "highorder", version, about = "HighOrder command line tool")]
 struct Cli {
-    /// Run a Hola file instead of starting the HTTP server.
+    /// Compilation input: a `.hola` file or a directory of them.
+    #[arg(value_name = "INPUT")]
+    input: Option<PathBuf>,
+
     #[command(subcommand)]
     command: Option<Command>,
+
+    /// Start the HTTP server even when the input declares a Program.
+    #[arg(long)]
+    serve: bool,
+
+    /// Program name when the input has multiple top-level Programs.
+    #[arg(long, value_name = "NAME")]
+    program: Option<String>,
+
+    /// JSON file for the cross-execution session snapshot.
+    #[arg(long, value_name = "PATH")]
+    session: Option<PathBuf>,
+
+    /// JSON file backing the Store (console runs and the HTTP server).
+    #[arg(long, value_name = "PATH")]
+    store: Option<PathBuf>,
 
     /// Host to bind the HTTP server to (IP address or host name).
     #[arg(long, value_name = "HOST", default_value = "127.0.0.1")]
@@ -29,39 +61,13 @@ struct Cli {
     #[arg(long, value_name = "FILTER", default_value = "info")]
     log: String,
 
-    /// Hola file or directory served by `POST /run`.
-    #[arg(long, value_name = "PATH")]
-    program: Option<PathBuf>,
-
     /// Directory of the built web client, served on `/`.
     #[arg(long, value_name = "DIR")]
     assets: Option<PathBuf>,
-
-    /// JSON file backing the Store for the HTTP server.
-    #[arg(long, value_name = "PATH")]
-    store: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Subcommand)]
 enum Command {
-    /// Read, parse, select and execute a Hola file.
-    Run {
-        /// Path to a `.hola` file or a directory of them.
-        file: PathBuf,
-
-        /// Program name when the file has multiple top-level Programs.
-        #[arg(long, value_name = "NAME")]
-        program: Option<String>,
-
-        /// JSON file for the cross-execution session snapshot.
-        #[arg(long, value_name = "PATH")]
-        session: Option<PathBuf>,
-
-        /// JSON file for the cross-execution store snapshot.
-        #[arg(long, value_name = "PATH")]
-        store: Option<PathBuf>,
-    },
-
     /// Run declared migrations against a JSON store snapshot.
     Migrate {
         /// Path to a `.hola` file or a directory of them.
@@ -78,67 +84,84 @@ async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
 
     tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::new(cli.log))
+        .with_env_filter(EnvFilter::new(cli.log.clone()))
         .init();
 
-    match cli.command {
-        Some(Command::Run {
-            file,
-            program,
-            session,
-            store,
-        }) => {
-            let options = RunOptions {
-                file: &file,
-                program: program.as_deref(),
-                session: session.as_deref(),
-                store: store.as_deref(),
-            };
+    if let Some(Command::Migrate { file, store }) = cli.command {
+        let inputs = highorder_core::load_input(&file).map_err(anyhow::Error::msg)?;
+        let mut snapshot = highorder_core::load_snapshot(Some(&store))
+            .map_err(|error| anyhow::anyhow!(error.message))?;
 
-            match highorder_core::run_file(options).await {
-                Ok(0) => Ok(()),
-                Ok(code) => std::process::exit(code),
-                Err(error) => {
-                    eprintln!("error: {}", error.message);
-                    std::process::exit(error.code);
-                }
-            }
-        }
-        Some(Command::Migrate { file, store }) => {
-            let inputs = highorder_core::load_input(&file).map_err(anyhow::Error::msg)?;
-            let mut snapshot = highorder_core::load_snapshot(Some(&store))
-                .map_err(|error| anyhow::anyhow!(error.message))?;
+        let reports = highorder_core::run_migrations(&inputs, &mut snapshot)
+            .await
+            .map_err(anyhow::Error::msg)?;
+        print!("{}", highorder_core::render_migrations(&reports));
 
-            let reports = highorder_core::run_migrations(&inputs, &mut snapshot)
-                .await
-                .map_err(anyhow::Error::msg)?;
-            print!("{}", highorder_core::render_migrations(&reports));
+        highorder_core::save_snapshot(Some(&store), &snapshot)
+            .map_err(|error| anyhow::anyhow!(error.message))?;
+        return Ok(());
+    }
 
-            highorder_core::save_snapshot(Some(&store), &snapshot)
-                .map_err(|error| anyhow::anyhow!(error.message))?;
-            Ok(())
-        }
-        None => {
-            let config = ServerConfig::new(cli.host, cli.port);
+    if cli.input.is_none() && cli.program.is_some() {
+        anyhow::bail!("--program needs an INPUT file or directory");
+    }
+    if cli.serve && cli.program.is_some() {
+        anyhow::bail!("--program only selects a console Program; do not combine it with --serve");
+    }
+    if cli.serve && cli.session.is_some() {
+        anyhow::bail!("--session only applies to console runs; do not combine it with --serve");
+    }
 
-            let config = match cli.program {
-                Some(program) => config.with_program(program),
-                None => config,
-            };
+    let Some(input) = cli.input.as_deref() else {
+        return serve(&cli).await;
+    };
 
-            let config = match cli.assets {
-                Some(assets) => config.with_assets(assets),
-                None => config,
-            };
+    if cli.serve {
+        return serve(&cli).await;
+    }
 
-            let config = match cli.store {
-                Some(store) => config.with_store(store),
-                None => config,
-            };
+    let options = RunOptions {
+        file: input,
+        program: cli.program.as_deref(),
+        session: cli.session.as_deref(),
+        store: cli.store.as_deref(),
+    };
 
-            highorder_core::serve(config).await
+    match highorder_core::run_file(options).await {
+        Ok(0) => Ok(()),
+        Ok(code) => std::process::exit(code),
+        // A Page/Service application has no console entry. Serving it is the
+        // only useful thing to do, and it is what `highorder shop/` does.
+        Err(error) if error.missing_program() => serve(&cli).await,
+        Err(error) => {
+            eprintln!("error: {}", error.message);
+            std::process::exit(error.code);
         }
     }
+}
+
+/// Start the HTTP server with the input, Store and assets from the CLI.
+async fn serve(cli: &Cli) -> anyhow::Result<()> {
+    if cli.program.is_some() {
+        anyhow::bail!("--program only selects a console Program; do not combine it with serving");
+    }
+    if cli.session.is_some() {
+        anyhow::bail!("--session only applies to console runs; do not combine it with serving");
+    }
+
+    let mut config = ServerConfig::new(cli.host.clone(), cli.port);
+
+    if let Some(input) = cli.input.as_deref() {
+        config = config.with_program(input);
+    }
+    if let Some(assets) = cli.assets.as_deref() {
+        config = config.with_assets(assets);
+    }
+    if let Some(store) = cli.store.as_deref() {
+        config = config.with_store(store);
+    }
+
+    highorder_core::serve(config).await
 }
 
 #[cfg(test)]
@@ -173,60 +196,71 @@ mod tests {
     }
 
     #[test]
-    fn defaults_are_loopback_8080() {
+    fn defaults_are_loopback_8080_and_no_input() {
         let cli = Cli::try_parse_from(["highorder"]).expect("args should parse");
         assert!(cli.command.is_none());
+        assert!(cli.input.is_none());
+        assert!(!cli.serve);
         assert_eq!(cli.host, "127.0.0.1");
         assert_eq!(cli.port, 8080);
         assert_eq!(cli.log, "info");
     }
 
     #[test]
-    fn the_served_program_is_a_flag() {
-        let cli = Cli::try_parse_from(["highorder", "--program", "examples/hello.hola"])
-            .expect("the flag should parse");
+    fn the_input_is_positional() {
+        let cli = Cli::try_parse_from(["highorder", "examples/hello.hola"])
+            .expect("the positional input should parse");
 
-        assert_eq!(cli.program, Some(PathBuf::from("examples/hello.hola")));
-
-        // The `run` subcommand keeps its own `--program <NAME>`; the two must
-        // not be confused, which is why one is a flag and the other belongs to
-        // the subcommand.
-        let cli = Cli::try_parse_from([
-            "highorder",
-            "run",
-            "examples/multi.hola",
-            "--program",
-            "bye",
-        ])
-        .expect("the subcommand flag should parse");
-
-        assert!(cli.program.is_none());
+        assert_eq!(cli.input, Some(PathBuf::from("examples/hello.hola")));
+        assert!(cli.command.is_none());
     }
 
     #[test]
-    fn run_subcommand_parses_file_and_program() {
+    fn program_selects_a_program_by_name() {
+        let cli = Cli::try_parse_from(["highorder", "examples/multi.hola", "--program", "hello"])
+            .expect("the flag should parse");
+
+        assert_eq!(cli.input, Some(PathBuf::from("examples/multi.hola")));
+        assert_eq!(cli.program.as_deref(), Some("hello"));
+    }
+
+    #[test]
+    fn serve_forces_the_http_mode() {
+        let cli = Cli::try_parse_from(["highorder", "examples/hello.hola", "--serve"])
+            .expect("the flag should parse");
+
+        assert_eq!(cli.input, Some(PathBuf::from("examples/hello.hola")));
+        assert!(cli.serve);
+    }
+
+    #[test]
+    fn session_and_store_snapshots_are_flags() {
         let cli = Cli::try_parse_from([
             "highorder",
-            "run",
-            "examples/multi.hola",
-            "--program",
-            "hello",
+            "examples/session.hola",
+            "--session",
+            "session.json",
+            "--store",
+            "store.json",
         ])
-        .expect("args should parse");
+        .expect("the flags should parse");
+
+        assert_eq!(cli.session, Some(PathBuf::from("session.json")));
+        assert_eq!(cli.store, Some(PathBuf::from("store.json")));
+    }
+
+    #[test]
+    fn migrate_is_still_a_subcommand() {
+        let cli =
+            Cli::try_parse_from(["highorder", "migrate", "app.hola", "--store", "store.json"])
+                .expect("the subcommand should parse");
 
         match cli.command {
-            Some(Command::Run {
-                file,
-                program,
-                session,
-                store,
-            }) => {
-                assert_eq!(file, PathBuf::from("examples/multi.hola"));
-                assert_eq!(program.as_deref(), Some("hello"));
-                assert!(session.is_none());
-                assert!(store.is_none());
+            Some(Command::Migrate { file, store }) => {
+                assert_eq!(file, PathBuf::from("app.hola"));
+                assert_eq!(store, PathBuf::from("store.json"));
             }
-            other => panic!("expected run subcommand, got {other:?}"),
+            other => panic!("expected migrate subcommand, got {other:?}"),
         }
     }
 }

@@ -14,7 +14,7 @@
 //! ```
 //!
 //! `App` is the only place that knows how a compiled program becomes something
-//! runnable, which is what lets `highorder run` and the server share one path.
+//! runnable, which is what lets the console driver and the server share one path.
 //! Everything that is *per execution* — `Globals`, the stack, the budget, the
 //! cancellation flag — belongs to the [`Vm`], never to `App`.
 //!
