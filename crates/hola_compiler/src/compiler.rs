@@ -20,7 +20,7 @@ use hola_parser::ast::{
 
 use crate::{
     CompileError, CompiledFile, CompiledProgram, DataContainer, DataDecl, FunctionRegistry,
-    MigrationDecl, ModalDecl, PageDecl, PageEventDecl,
+    MigrationDecl, ModalDecl, PageDecl, PageEventDecl, ServiceDecl,
 };
 
 /// The parser's span type: byte offsets, as the AST records them.
@@ -140,6 +140,122 @@ pub fn compile_with(
     registry: &FunctionRegistry,
 ) -> Result<CompiledFile, CompileError> {
     compile_with_source(root, registry, "<ast>", Vec::new())
+}
+
+/// Collect `Service` declarations into synthetic endpoint Programs.
+fn collect_services(root: &AstRoot) -> Result<(Vec<ObjectNode>, Vec<ServiceDecl>), CompileError> {
+    let mut programs = Vec::new();
+    let mut declarations = Vec::new();
+    let mut paths = std::collections::HashSet::new();
+
+    for (index, service) in root
+        .objects
+        .iter()
+        .filter(|object| object.name == "Service")
+        .enumerate()
+    {
+        let method = service
+            .properties
+            .get("method")
+            .and_then(|value| match &value.kind {
+                PropertyValueKind::Literal(LiteralKind::String(method)) => Some(method.clone()),
+                _ => None,
+            })
+            .ok_or_else(|| {
+                CompileError::new("Service.method must be a string literal")
+                    .at(service.name_span_or_whole(), service.span)
+                    .with_file(service.file)
+            })?;
+        let path = service
+            .properties
+            .get("path")
+            .and_then(|value| match &value.kind {
+                PropertyValueKind::Literal(LiteralKind::String(path)) => Some(path.clone()),
+                _ => None,
+            })
+            .ok_or_else(|| {
+                CompileError::new("Service.path must be a string literal")
+                    .at(service.name_span_or_whole(), service.span)
+                    .with_file(service.file)
+            })?;
+
+        let method = method.to_ascii_uppercase();
+        if !matches!(method.as_str(), "GET" | "POST" | "PUT" | "PATCH" | "DELETE") {
+            return Err(CompileError::new(format!(
+                "Service.method must be GET/POST/PUT/PATCH/DELETE, found `{method}`"
+            ))
+            .at(service.name_span_or_whole(), service.span)
+            .with_file(service.file));
+        }
+        if !paths.insert((method.clone(), path.clone())) {
+            return Err(
+                CompileError::new(format!("duplicate Service endpoint `{method} {path}`"))
+                    .at(service.name_span_or_whole(), service.span)
+                    .with_file(service.file),
+            );
+        }
+        if !path.starts_with('/') {
+            return Err(CompileError::new("Service.path must start with `/`")
+                .at(service.name_span_or_whole(), service.span)
+                .with_file(service.file));
+        }
+        if path.starts_with("/_ho/") || path.starts_with("/.well-known/") {
+            return Err(CompileError::new(format!(
+                "Service.path `{path}` uses a reserved URL prefix"
+            ))
+            .at(service.name_span_or_whole(), service.span)
+            .with_file(service.file));
+        }
+
+        let result = service.properties.get("result");
+        let Some(result) = result else {
+            return Err(CompileError::new("Service.result is required")
+                .at(service.name_span_or_whole(), service.span)
+                .with_file(service.file));
+        };
+
+        let span = service.span;
+        let empty = ParserSpan::empty();
+        let program_name = format!("__service__{index}");
+
+        let mut properties = Properties::new();
+        properties.insert_at(
+            "name",
+            empty,
+            PropertyValue::new(
+                PropertyValueKind::Literal(LiteralKind::String(program_name.clone())),
+                span,
+            ),
+        );
+        properties.insert_at(
+            "locals",
+            empty,
+            PropertyValue::new(
+                PropertyValueKind::Expression(Expr::new(
+                    ExprKind::Variable("event".to_owned()),
+                    span,
+                )),
+                span,
+            ),
+        );
+        properties.insert_at("result", empty, result.clone());
+
+        programs.push(ObjectNode {
+            file: service.file,
+            name: "Program".to_owned(),
+            name_span: Some(empty),
+            span,
+            properties,
+            children: service.children.clone(),
+        });
+        declarations.push(ServiceDecl {
+            method,
+            path,
+            program: program_name,
+        });
+    }
+
+    Ok((programs, declarations))
 }
 
 /// Collect `Modal` declarations into synthetic render Programs.
@@ -468,6 +584,13 @@ fn collect_pages(root: &AstRoot) -> Result<(Vec<ObjectNode>, Vec<PageDecl>), Com
             return Err(CompileError::new(format!("duplicate Page route `{route}`"))
                 .at(page.name_span_or_whole(), page.span)
                 .with_file(page.file));
+        }
+        if route.starts_with("/_ho/") || route.starts_with("/.well-known/") {
+            return Err(CompileError::new(format!(
+                "Page.route `{route}` uses a reserved URL prefix"
+            ))
+            .at(page.name_span_or_whole(), page.span)
+            .with_file(page.file));
         }
 
         let span = page.span;
@@ -806,11 +929,13 @@ pub fn compile_with_sources(
     let (migration_programs, migrations) = collect_migrations(root)?;
     let (page_programs, pages) = collect_pages(root)?;
     let (modal_programs, modals) = collect_modals(root)?;
+    let (service_programs, services) = collect_services(root)?;
 
     if user_programs.is_empty()
         && migration_programs.is_empty()
         && page_programs.is_empty()
         && modal_programs.is_empty()
+        && service_programs.is_empty()
     {
         return Err(CompileError::new(
             "no Program entry found; use `highorder serve` for Page-based apps",
@@ -851,10 +976,12 @@ pub fn compile_with_sources(
         .chain(migration_programs.iter())
         .chain(page_programs.iter())
         .chain(modal_programs.iter())
+        .chain(service_programs.iter())
         .collect();
 
     let (functions, actions) = collect_callables(root, &sources)?;
     let memory = collect_memory(root)?;
+    let components = collect_components(root)?;
     let mut compiled = Vec::with_capacity(programs.len());
 
     for program in programs {
@@ -866,6 +993,7 @@ pub fn compile_with_sources(
             functions.clone(),
             actions.clone(),
             memory.clone(),
+            components.clone(),
         )
         .compile_program(program)?;
 
@@ -896,6 +1024,7 @@ pub fn compile_with_sources(
         programs: compiled,
         pages,
         modals,
+        services,
         migrations,
         warnings,
     })
@@ -924,6 +1053,42 @@ pub fn line_starts(source: &str) -> Vec<usize> {
 /// callable table (`docs/hola/modules.md` §2): a `Program` which calls a
 /// `Function` and a second `Program` which calls the same one must see the
 /// same body.
+fn collect_components(root: &AstRoot) -> Result<Vec<(String, ObjectNode)>, CompileError> {
+    let mut components = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    for object in root
+        .objects
+        .iter()
+        .filter(|object| object.name == "Component")
+    {
+        let name = object
+            .properties
+            .get("name")
+            .and_then(|value| match &value.kind {
+                PropertyValueKind::Literal(LiteralKind::String(name)) => Some(name.clone()),
+                _ => None,
+            })
+            .ok_or_else(|| {
+                CompileError::new("Component.name must be a string literal")
+                    .at(object.name_span_or_whole(), object.span)
+                    .with_file(object.file)
+            })?;
+
+        if !seen.insert(name.clone()) {
+            return Err(
+                CompileError::new(format!("duplicate Component name `{name}`"))
+                    .at(object.name_span_or_whole(), object.span)
+                    .with_file(object.file),
+            );
+        }
+
+        components.push((name, object.clone()));
+    }
+
+    Ok(components)
+}
+
 fn collect_memory(root: &AstRoot) -> Result<Vec<MemoryDef>, CompileError> {
     let mut defs: Vec<MemoryDef> = Vec::new();
     let mut positions: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
@@ -1641,6 +1806,8 @@ struct Compiler<'r> {
     routines: Vec<(String, ObjectNode)>,
     /// Guards `InvokeRoutine` against indirect recursion.
     routine_stack: Vec<String>,
+    /// `Component` declarations by name, inlined by `ComponentUse`.
+    components: Vec<(String, ObjectNode)>,
     /// `Memory` declarations, compiled into globals before any body.
     memory: Vec<MemoryDef>,
     /// Address (`memory.name`) to global slot.
@@ -1665,6 +1832,7 @@ impl<'r> Compiler<'r> {
         functions: Vec<FunctionDef>,
         actions: Vec<ActionDef>,
         memory: Vec<MemoryDef>,
+        components: Vec<(String, ObjectNode)>,
     ) -> Self {
         let mut path = vec!["Program".to_owned()];
 
@@ -1697,6 +1865,7 @@ impl<'r> Compiler<'r> {
             error_slot: None,
             functions,
             actions,
+            components,
             routines: Vec::new(),
             routine_stack: Vec::new(),
             memory,
@@ -1905,6 +2074,32 @@ impl<'r> Compiler<'r> {
     ) -> Result<(), CompileError> {
         if item.name == "Foreach" {
             return self.compile_render_foreach(item, out_list);
+        }
+
+        if item.name == "ComponentUse" {
+            let name = item
+                .properties
+                .get("name")
+                .and_then(|value| match &value.kind {
+                    PropertyValueKind::Literal(LiteralKind::String(name)) => Some(name.clone()),
+                    _ => None,
+                })
+                .ok_or_else(|| {
+                    CompileError::new("ComponentUse.name must be a string literal")
+                        .at(item.name_span_or_whole(), item.span)
+                })?;
+
+            let Some((_, component)) = self
+                .components
+                .iter()
+                .find(|(candidate, _)| candidate == &name)
+                .cloned()
+            else {
+                return Err(CompileError::new(format!("no Component named `{name}`"))
+                    .at(item.name_span_or_whole(), item.span));
+            };
+
+            return self.compile_render_children(&component, out_list);
         }
 
         let visible = match item.properties.get("visible") {

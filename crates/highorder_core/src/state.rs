@@ -32,6 +32,14 @@ pub struct PageEventApp {
     pub app: Arc<App>,
 }
 
+/// One compiled `Service` endpoint.
+#[derive(Clone)]
+pub struct ServiceApp {
+    pub method: String,
+    pub path: String,
+    pub app: Arc<App>,
+}
+
 /// One compiled `Modal` plus its name.
 #[derive(Clone)]
 pub struct ModalApp {
@@ -120,6 +128,8 @@ pub struct AppState {
     pages: Arc<Vec<PageApp>>,
     /// Modal trees compiled once and rendered per open_modal effect.
     modals: Arc<Vec<ModalApp>>,
+    /// HTTP Service endpoints.
+    services: Arc<Vec<ServiceApp>>,
     /// Per-session, per-page render revisions.
     revisions: Arc<Mutex<BTreeMap<String, u64>>>,
 }
@@ -145,6 +155,7 @@ impl AppState {
             next_session: Arc::new(AtomicU64::new(1)),
             pages: Arc::new(Vec::new()),
             modals: Arc::new(Vec::new()),
+            services: Arc::new(Vec::new()),
             revisions: Arc::new(Mutex::new(BTreeMap::new())),
         }
     }
@@ -346,6 +357,27 @@ impl AppState {
     /// Find a compiled Modal by name.
     pub fn modal_for(&self, name: &str) -> Option<ModalApp> {
         self.modals.iter().find(|modal| modal.name == name).cloned()
+    }
+
+    /// Attach Service endpoints.
+    #[must_use]
+    pub fn with_services(mut self, services: Vec<ServiceApp>) -> Self {
+        self.services = Arc::new(services);
+        self
+    }
+
+    /// The compiled Service endpoints.
+    #[inline]
+    pub fn services(&self) -> &[ServiceApp] {
+        &self.services
+    }
+
+    /// Find a Service by method and path.
+    pub fn service_for(&self, method: &str, path: &str) -> Option<ServiceApp> {
+        self.services
+            .iter()
+            .find(|service| service.method.eq_ignore_ascii_case(method) && service.path == path)
+            .cloned()
     }
 
     /// Find the page for a request path.

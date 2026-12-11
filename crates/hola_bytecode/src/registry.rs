@@ -373,7 +373,7 @@ pub static OBJECTS: &[ObjectSpec] = &[
     row("Locals", Container, Specified, "query-objects.md", "§1.6"),
     // -- services --------------------------------------------------------
     row("Serve", Protocol, Specified, "service.md", "§2"),
-    row("Service", Protocol, Specified, "service.md", "§3"),
+    row("Service", Protocol, Implemented, "service.md", "§3"),
     row("Subscribe", Command, Specified, "service.md", "§5.2"),
     row("Unsubscribe", Command, Specified, "service.md", "§5.2"),
     row("Publish", Command, Specified, "service.md", "§5.2"),

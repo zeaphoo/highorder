@@ -82,6 +82,14 @@ pub struct PageEventDecl {
     pub program: String,
 }
 
+/// One declared `Service` endpoint, exposed as a synthetic `Program`.
+#[derive(Debug, Clone)]
+pub struct ServiceDecl {
+    pub method: String,
+    pub path: String,
+    pub program: String,
+}
+
 /// One declared `Modal`, exposed as a synthetic render `Program`.
 #[derive(Debug, Clone)]
 pub struct ModalDecl {
@@ -105,6 +113,7 @@ pub struct CompiledFile {
     pub programs: Vec<CompiledProgram>,
     pub pages: Vec<PageDecl>,
     pub modals: Vec<ModalDecl>,
+    pub services: Vec<ServiceDecl>,
     pub migrations: Vec<MigrationDecl>,
     pub warnings: Vec<String>,
 }
@@ -440,6 +449,7 @@ mod tests {
                 .collect(),
             pages: Vec::new(),
             modals: Vec::new(),
+            services: Vec::new(),
             migrations: Vec::new(),
             warnings: Vec::new(),
         }

@@ -10,7 +10,7 @@ use hola_system::{ConsoleHost, StdConsole};
 use crate::app::App;
 use crate::config::ServerConfig;
 use crate::router::router;
-use crate::state::{AppState, ModalApp, PageApp, PageEventApp};
+use crate::state::{AppState, ModalApp, PageApp, PageEventApp, ServiceApp};
 
 /// Runs the HighOrder HTTP server until a shutdown signal is received.
 ///
@@ -21,14 +21,17 @@ pub async fn serve(config: ServerConfig) -> anyhow::Result<()> {
 
     let mut state = match config.program() {
         Some(path) => {
-            let (app, pages, modals) = assemble(path)?;
+            let (app, pages, modals, services) = assemble(path)?;
             if app.is_some() {
                 tracing::info!(program = %path.display(), "serving a Hola program on /run");
             }
             if !pages.is_empty() {
                 tracing::info!(program = %path.display(), pages = pages.len(), "serving Pages");
             }
-            AppState::new(app).with_pages(pages).with_modals(modals)
+            AppState::new(app)
+                .with_pages(pages)
+                .with_modals(modals)
+                .with_services(services)
         }
         None => {
             tracing::info!("no program configured; only /health answers (use --program <file>)");
@@ -66,7 +69,12 @@ pub async fn serve(config: ServerConfig) -> anyhow::Result<()> {
 /// Compile a file into the main `Program` app and every `Page` app.
 fn assemble(
     path: &std::path::Path,
-) -> anyhow::Result<(Option<Arc<App>>, Vec<PageApp>, Vec<ModalApp>)> {
+) -> anyhow::Result<(
+    Option<Arc<App>>,
+    Vec<PageApp>,
+    Vec<ModalApp>,
+    Vec<ServiceApp>,
+)> {
     let inputs = crate::source::load_input(path).map_err(|error| anyhow::anyhow!(error))?;
     let registry = crate::functions::standard();
     let compiled = compile_sources(&inputs, &registry)
@@ -78,6 +86,7 @@ fn assemble(
 
     let pages = compiled.pages.clone();
     let modals = compiled.modals.clone();
+    let services = compiled.services.clone();
     let has_program = compiled.programs.iter().any(|program| {
         !program
             .name
@@ -159,7 +168,27 @@ fn assemble(
         });
     }
 
-    Ok((app, page_apps, modal_apps))
+    let mut service_apps = Vec::with_capacity(services.len());
+    for service in services {
+        let compiled = compile_sources(&inputs, &registry)
+            .map_err(|error| anyhow::anyhow!("{}", error.render_sources(&inputs)))?;
+        let app = App::from_file(
+            compiled,
+            Some(&service.program),
+            |context: &mut RuntimeContext| {
+                ConsoleHost::new(Shared::new(StdConsole)).install(context);
+                hola_http::install(context);
+            },
+        )
+        .map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))?;
+        service_apps.push(ServiceApp {
+            method: service.method,
+            path: service.path,
+            app: Arc::new(app),
+        });
+    }
+
+    Ok((app, page_apps, modal_apps, service_apps))
 }
 
 /// Resolves once the process should shut down (Ctrl-C).

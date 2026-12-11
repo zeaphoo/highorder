@@ -291,3 +291,38 @@ Page {
     );
     assert_eq!(page.refresh, Some(6));
 }
+#[test]
+fn component_use_inlines_the_component_children() {
+    let source = r#"
+Component {
+    name: "badge"
+    elements: [ PlainText { text: {{ locals.title }} } ]
+}
+
+Page {
+    name: "component"
+    route: "/component"
+    locals: { title: "inline" }
+    elements: [ ComponentUse { name: "badge" } ]
+}
+"#;
+    let compiled = compile_source_with(source, &highorder_core::functions::standard())
+        .expect("the page should compile");
+    let program = compiled.pages[0].program.clone();
+    let console = Shared::new(MemoryConsole::new());
+    let app = App::from_file(compiled, Some(&program), |context| {
+        ConsoleHost::new(console).install(context);
+    })
+    .expect("the page app should assemble");
+
+    let tree = app.execute([]).expect("render");
+    let tree = object(&tree);
+    let children = tree.get("children").expect("children").clone();
+    let first = object(&children.as_vec().expect("a list")[0]);
+    assert_eq!(
+        first
+            .get("type")
+            .and_then(|value| value.as_string().map(|s| s.as_str().to_owned())),
+        Some("PlainText".to_owned())
+    );
+}

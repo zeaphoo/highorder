@@ -19,8 +19,9 @@
 use std::time::Duration;
 
 use axum::{
+    body::Bytes,
     extract::{OriginalUri, State},
-    http::{header, HeaderMap, StatusCode},
+    http::{header, HeaderMap, Method, StatusCode},
     response::{IntoResponse, Response},
     routing::{any, get, post},
     Json, Router,
@@ -52,6 +53,9 @@ pub fn router(state: AppState) -> Router {
 
     for page in &pages {
         router = router.route(&axum_path(&page.route), get(render_page).post(page_event));
+    }
+    for service in state.services() {
+        router = router.route(&axum_path(&service.path), any(call_service));
     }
 
     let mut router = router.with_state(state).layer(TraceLayer::new_for_http());
@@ -178,6 +182,127 @@ async fn run(State(state): State<AppState>, headers: HeaderMap) -> Response {
     }
 }
 
+/// Call one `Service` endpoint (`service.md` §3).
+async fn call_service(
+    State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
+    method: Method,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let Some(service) = state.service_for(method.as_str(), uri.path()) else {
+        return reply(StatusCode::NOT_FOUND, json!({ "error": "no_route" }), None);
+    };
+
+    let Some(_permit) = state.try_acquire() else {
+        return reply(
+            StatusCode::TOO_MANY_REQUESTS,
+            json!({ "error": "too many executions in flight" }),
+            None,
+        );
+    };
+
+    let session_id = session_cookie(&headers).unwrap_or_else(|| state.next_session_id());
+    let session = state.session(&session_id).await;
+    let store = state.store().await;
+    let payload = if body.is_empty() {
+        serde_json::Value::Null
+    } else {
+        match serde_json::from_slice::<serde_json::Value>(&body) {
+            Ok(payload) => payload,
+            Err(_) => {
+                return reply(
+                    StatusCode::BAD_REQUEST,
+                    json!({ "error": "invalid_json" }),
+                    None,
+                )
+            }
+        }
+    };
+    let event = match payload {
+        serde_json::Value::Object(_) => hola_http::json::to_value(&payload),
+        serde_json::Value::Null => {
+            hola_bytecode::value::Value::object(hola_bytecode::value::Object::new())
+        }
+        _ => {
+            return reply(
+                StatusCode::BAD_REQUEST,
+                json!({ "error": "payload must be an object" }),
+                None,
+            )
+        }
+    };
+
+    let budget = state.limits();
+    let deadline = state.deadline();
+    let execution = execute_with_event_status(
+        service.app.clone(),
+        hola_vm::CancelFlag::new(),
+        budget,
+        &session,
+        &store,
+        Some(&event),
+    );
+
+    let outcome = match tokio::time::timeout(deadline, execution).await {
+        Ok(outcome) => outcome,
+        Err(_) => {
+            return reply(
+                StatusCode::GATEWAY_TIMEOUT,
+                json!({ "error": format!("no result within {deadline:?}") }),
+                None,
+            )
+        }
+    };
+
+    match outcome {
+        Ok((value, session, store, logged_out)) => {
+            state.save_store(store).await;
+            let cookie = if logged_out {
+                state.remove_session(&session_id).await;
+                expired_session_cookie()
+            } else {
+                state.save_session(session_id.clone(), session).await;
+                session_cookie_header(&session_id)
+            };
+
+            reply(
+                StatusCode::OK,
+                json!({ "value": hola_http::json::to_json(&value) }),
+                Some(cookie),
+            )
+        }
+        Err(ExecError::Budget) => reply(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": "the program ran out of its instruction budget" }),
+            None,
+        ),
+        Err(ExecError::Cancelled) => reply(
+            StatusCode::REQUEST_TIMEOUT,
+            json!({ "error": "the execution was cancelled" }),
+            None,
+        ),
+        Err(error) => reply(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({ "error": error.to_string() }),
+            None,
+        ),
+    }
+}
+
+fn accepts_html(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::ACCEPT)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.contains("text/html"))
+}
+
+fn page_shell(page: &str, url: &str) -> String {
+    format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><highorder-app data-page=\"{page}\" data-url=\"{url}\"></highorder-app></body></html>"
+    )
+}
+
 fn axum_path(route: &str) -> String {
     route
         .split('/')
@@ -203,6 +328,19 @@ async fn render_page(
     let Some(page) = state.page_for(uri.path()) else {
         return reply(StatusCode::NOT_FOUND, json!({ "error": "no_route" }), None);
     };
+    if !page.valid_for(&headers, uri.query()) {
+        return reply(StatusCode::NOT_FOUND, json!({ "error": "no_route" }), None);
+    }
+
+    if accepts_html(&headers) {
+        let html = page_shell(&page.name, uri.path());
+        return (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+            html,
+        )
+            .into_response();
+    }
 
     let Some(_permit) = state.try_acquire() else {
         return reply(
@@ -567,7 +705,7 @@ mod tests {
     use tower::ServiceExt;
 
     use crate::app::App;
-    use crate::state::{ModalApp, PageApp, PageEventApp};
+    use crate::state::{ModalApp, PageApp, PageEventApp, ServiceApp};
 
     fn app_with_console(console: Shared<MemoryConsole>) -> Arc<App> {
         let compiled = compile_source(r#"Program { ConsoleOut { text: "hi" } }"#)
@@ -847,6 +985,50 @@ mod tests {
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
     #[tokio::test]
+    async fn a_service_endpoint_returns_its_result() {
+        let source = r#"
+Service {
+    method: "POST"
+    path: "/api/echo"
+    result: {{ locals.name }}
+}
+"#;
+        let compiled = compile_source(source).expect("the service should compile");
+        let program = compiled.services[0].program.clone();
+        let console = Shared::new(MemoryConsole::new());
+        let app = Arc::new(
+            App::from_file(compiled, Some(&program), |context: &mut RuntimeContext| {
+                ConsoleHost::new(console).install(context);
+            })
+            .expect("the service app should assemble"),
+        );
+        let state = AppState::empty().with_services(vec![ServiceApp {
+            method: "POST".to_owned(),
+            path: "/api/echo".to_owned(),
+            app,
+        }]);
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/echo")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(r#"{"name":"Ada"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["value"], "Ada");
+    }
+
+    #[tokio::test]
     async fn show_modal_attaches_the_modal_tree() {
         let source = r#"
 Modal {
@@ -1064,7 +1246,7 @@ Page {
         assert_eq!(body["tree"]["children"][0]["type"], "Card");
         assert_eq!(body["tree"]["children"][0]["props"]["text"], "Hello");
 
-        let response = router(state)
+        let response = router(state.clone())
             .oneshot(
                 Request::builder()
                     .method("GET")
@@ -1080,6 +1262,31 @@ Page {
             .unwrap();
         let body: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(body["revision"], 2, "each render bumps the revision");
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/")
+                    .header(header::ACCEPT, "text/html")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok()),
+            Some("text/html; charset=utf-8")
+        );
+        let body = axum::body::to_bytes(response.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        let body = String::from_utf8(body.to_vec()).unwrap();
+        assert!(body.contains("<highorder-app"), "{body}");
     }
 
     #[tokio::test]

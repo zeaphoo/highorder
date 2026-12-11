@@ -259,7 +259,8 @@ Session TTL/容量（LRU 淘汰）已接入 `AppState`。
 `serve` 为每个 Page 建独立 App，按路由返回 JSON，同会话 revision 递增；
 `Foreach` 展开、`it`/`it_index`、`meta` 求值、`visible` 隐藏、`hooks.load` 与
 `DataTable.data → props.rows`、`events` POST、`meta`/`values`、`effects`、
-`Page.valid`/`refresh` 与 `open_modal` 的 Modal 树已接入。
+`Page.valid`/`refresh`、`open_modal` 的 Modal 树、`ComponentUse` 静态内联、
+`Accept: text/html` 入口 shell 与基础 `Service` HTTP 端点已接入。
 
 **范围**：`Page` 编译与路由、一次渲染、`events`/`meta`/`values`/`revision`、`effects`、
 `hooks`；`/_ho/` 端点；`Serve`/`Service`/WebSocket；剩余 UI 对象。
