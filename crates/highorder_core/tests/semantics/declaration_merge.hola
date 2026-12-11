@@ -1,0 +1,35 @@
+// spec: data-model.md §7.1
+// tags: data declaration merge shape schema
+// output:
+// light:0
+// 1:x
+Memory {
+    Shape {
+        name: "prefs"
+        Property { name: "theme" data_type: "string" default: "light" }
+    }
+}
+
+Memory {
+    Shape {
+        name: "prefs"
+        Property { name: "row" data_type: "int" default: 0 }
+        Property { name: "theme" data_type: "string" default: "light" }
+    }
+}
+
+Memory {
+    Schema { name: "rowset" Property { name: "a" data_type: "int" } }
+}
+
+Memory {
+    Schema { name: "rowset" Property { name: "b" data_type: "string" } }
+}
+
+Program {
+    Load { from: "memory.prefs" into: "p" }
+    ConsoleOut { text: {{ locals.p.theme + ":" + str(locals.p.row) }} }
+
+    CreateObject { name: "memory.rowset" value: { a: 1 b: "x" } into: "r" }
+    ConsoleOut { text: {{ str(locals.r.a) + ":" + locals.r.b }} }
+}

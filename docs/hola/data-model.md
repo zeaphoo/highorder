@@ -9,6 +9,7 @@
 > `unique_keys`/`min_length`/`max_length`/`min`/`max`/`pattern`/`format`）、
 > 读侧 `default`/`null` 合成已落地。`Session` / `Store` 的声明与三个地址前缀已接通，
 > 但当前后端仍是**执行内**存储：跨请求会话与持久化尚未接入；`Migration` 未实现。
+> 多块同名声明会合并（字段相同则去重，冲突则编译期错误）。
 
 ## 1. 一张表看完
 

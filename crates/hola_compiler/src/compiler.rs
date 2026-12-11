@@ -82,9 +82,10 @@ struct MemoryDef {
     initial: ConstValue,
     fields: Vec<FieldDef>,
     unique_keys: Vec<Vec<String>>,
+    is_schema: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct FieldDef {
     name: String,
     data_type: Option<String>,
@@ -250,8 +251,8 @@ pub fn line_starts(source: &str) -> Vec<usize> {
 /// `Function` and a second `Program` which calls the same one must see the
 /// same body.
 fn collect_memory(root: &AstRoot) -> Result<Vec<MemoryDef>, CompileError> {
-    let mut defs = Vec::new();
-    let mut seen = std::collections::HashSet::new();
+    let mut defs: Vec<MemoryDef> = Vec::new();
+    let mut positions: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     let mut homes: std::collections::HashMap<String, String> = std::collections::HashMap::new();
 
     for object in &root.objects {
@@ -269,49 +270,89 @@ fn collect_memory(root: &AstRoot) -> Result<Vec<MemoryDef>, CompileError> {
 
             let name = string_property(child, "name", &child.name)?;
             let address = format!("{prefix}.{name}");
+            let is_schema = child.name == "Schema";
 
-            if !seen.insert(address.clone()) {
-                return Err(
-                    CompileError::new(format!("duplicate data declaration `{address}`"))
-                        .at(child.name_span_or_whole(), child.span)
-                        .with_file(child.file),
-                );
-            }
-
-            if let Some(home) = homes.insert(name.to_owned(), address.clone()) {
-                if home != address {
+            if let Some(home) = homes.get(name) {
+                if home != &address {
                     return Err(CompileError::new(format!(
                         "data name `{name}` is declared in both `{home}` and `{address}`; a name has exactly one container"
                     ))
                     .at(child.name_span_or_whole(), child.span)
                     .with_file(child.file));
                 }
+            } else {
+                homes.insert(name.to_owned(), address.clone());
             }
 
             let fields = memory_fields(child)?;
             let unique_keys = memory_unique_keys(child, &fields)?;
-            let initial = if child.name == "Shape" {
-                let mut object = std::collections::BTreeMap::new();
-                for field in &fields {
-                    if let Some(default) = &field.default {
-                        object.insert(field.name.clone(), default.clone());
-                    }
-                }
-                ConstValue::Object(object)
-            } else {
-                ConstValue::Vec(Vec::new())
+
+            let Some(index) = positions.get(&address).copied() else {
+                positions.insert(address.clone(), defs.len());
+                defs.push(MemoryDef {
+                    name: address,
+                    initial: memory_initial(&fields, is_schema),
+                    fields,
+                    unique_keys,
+                    is_schema,
+                });
+                continue;
             };
 
-            defs.push(MemoryDef {
-                name: address,
-                initial,
-                fields,
-                unique_keys,
-            });
+            let def = &mut defs[index];
+
+            if def.is_schema != is_schema {
+                return Err(CompileError::new(format!(
+                    "`{address}` is declared as both a Shape and a Schema"
+                ))
+                .at(child.name_span_or_whole(), child.span)
+                .with_file(child.file));
+            }
+
+            for field in fields {
+                match def
+                    .fields
+                    .iter()
+                    .find(|existing| existing.name == field.name)
+                {
+                    Some(existing) if existing == &field => {}
+                    Some(_) => {
+                        return Err(CompileError::new(format!(
+                            "field `{}` of `{address}` is declared twice with different definitions",
+                            field.name
+                        ))
+                        .at(child.name_span_or_whole(), child.span)
+                        .with_file(child.file));
+                    }
+                    None => def.fields.push(field),
+                }
+            }
+
+            for key in unique_keys {
+                if !def.unique_keys.contains(&key) {
+                    def.unique_keys.push(key);
+                }
+            }
+
+            def.initial = memory_initial(&def.fields, def.is_schema);
         }
     }
 
     Ok(defs)
+}
+
+fn memory_initial(fields: &[FieldDef], is_schema: bool) -> ConstValue {
+    if is_schema {
+        return ConstValue::Vec(Vec::new());
+    }
+
+    let mut object = std::collections::BTreeMap::new();
+    for field in fields {
+        if let Some(default) = &field.default {
+            object.insert(field.name.clone(), default.clone());
+        }
+    }
+    ConstValue::Object(object)
 }
 
 fn memory_unique_keys(

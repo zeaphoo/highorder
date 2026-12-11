@@ -1,0 +1,19 @@
+// spec: data-model.md §7.1
+// tags: data declaration merge compile-error
+// error: field `theme` of `memory.prefs` is declared twice with different definitions
+// at: 9:5
+Memory {
+    Shape {
+        name: "prefs"
+        Property { name: "theme" data_type: "string" default: "light" }
+    }
+}
+
+Memory {
+    Shape {
+        name: "prefs"
+        Property { name: "theme" data_type: "string" default: "dark" }
+    }
+}
+
+Program { ConsoleOut { text: "x" } }
