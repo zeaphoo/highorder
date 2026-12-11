@@ -291,8 +291,13 @@ native/wasm 同语料。
 `.hob` 可直接交给同一个 CLI，round-trip 与源码执行一致；`--watch` 已按内容指纹
 重跑 Program 或重启服务，编译/运行错误不退出监听。
 
-待做：`.hob` 的 `Unit` 序列化格式、编辑器语义诊断
-（对象/属性/函数名/元数）、native/wasm 编译诊断同语料。
+编辑器语义诊断已覆盖 `{{ ... }}` 的调用名：wasm 走
+`hola_compiler::semantic::check_calls`，与编译器共用 `resolve_name`，未声明函数
+和编译器自己 lowering 的 `map`/`filter` 等已分清；`Function.name` 自动允许。
+native 与 wasm 的语法语料本来就共用，调用诊断也有各自测试。
+
+待做：`.hob` 的 `Unit` 序列化格式、对象/属性语义诊断（需要属性表）、函数元数
+与高阶函数第二参数校验、native/wasm 编译诊断的整批同语料。
 
 ### P8 一致性与加固
 

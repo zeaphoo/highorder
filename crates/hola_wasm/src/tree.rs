@@ -24,7 +24,9 @@
 //! alone still give a highlighter something to work with.
 
 use std::collections::HashSet;
+use std::sync::OnceLock;
 
+use hola_compiler::{semantic, FunctionRegistry};
 use hola_parser::ast::{
     AstRoot, Expr, ExprKind, LiteralKind, NumberValue, ObjectNode, Properties, PropertyValue,
     PropertyValueKind, Span,
@@ -191,8 +193,8 @@ pub struct ParseOutput {
 pub fn parse(source: &str) -> ParseOutput {
     let mut diagnostics = Vec::new();
 
-    let mut root = match Parser::new(source).parse() {
-        Ok(ast) => ast_node(source, &ast),
+    let ast = match Parser::new(source).parse() {
+        Ok(ast) => ast,
         Err(error) => {
             diagnostics.push(diagnostic(&error));
 
@@ -203,6 +205,18 @@ pub fn parse(source: &str) -> ParseOutput {
             };
         }
     };
+
+    let mut root = ast_node(source, &ast);
+
+    for error in semantic::check_calls(&ast, semantic_registry()) {
+        if let Some(span) = error.span {
+            diagnostics.push(Diagnostic {
+                start: span.start.0,
+                end: span.end.0,
+                message: error.message,
+            });
+        }
+    }
 
     // The AST is a syntax tree, not a token stream: what it does not cover is
     // filled in from the tokens so operators, braces and comments have a node.
@@ -252,6 +266,19 @@ fn diagnostic(error: &SyntaxError) -> Diagnostic {
         end: error.span.end.0,
         message: error.message.clone(),
     }
+}
+
+/// The installed names, built once per wasm instance.
+///
+/// This is the registry table, not the host installer: the table and the
+/// installed set are asserted equal by `highorder_core::functions`, and the
+/// editor must not link the console/network hosts just to lint a call.
+fn semantic_registry() -> &'static FunctionRegistry {
+    static REGISTRY: OnceLock<FunctionRegistry> = OnceLock::new();
+
+    REGISTRY.get_or_init(|| {
+        FunctionRegistry::new().allow_all(hola_bytecode::registry::implemented_callables())
+    })
 }
 
 /// A tree made of tokens only, for a file which does not parse.
@@ -855,6 +882,23 @@ Program {
             "the tokens still describe the text"
         );
         check(&output.nodes, source.len() as u32, None);
+    }
+
+    #[test]
+    fn an_unknown_call_is_reported_as_a_semantic_diagnostic() {
+        let source = "Program { a: {{ fn.nope(1) }} }\n";
+        let output = parse(source);
+
+        assert_eq!(output.diagnostics.len(), 1, "{:?}", output.diagnostics);
+        assert!(output.diagnostics[0]
+            .message
+            .contains("no function named `fn.nope`"));
+
+        let diagnostic = &output.diagnostics[0];
+        assert_eq!(
+            &source[diagnostic.start as usize..diagnostic.end as usize],
+            "fn.nope(1)"
+        );
     }
 
     #[test]

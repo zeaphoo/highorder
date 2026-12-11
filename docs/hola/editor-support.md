@@ -29,11 +29,12 @@ crates/hola_parser ──▶ crates/hola_wasm (wasm32) ──▶ packages/codemi
 |---|---|---|
 | 语法高亮 | wasm 的节点表 + 本包的 `styleTags` | 结构、字面量、注释、运算符、标点都由同一棵树给出 |
 | 语法诊断 | wasm（`SyntaxError` 的 span） | 与 `highorder` 报的是同一个错 |
+| 调用语义诊断 | wasm（`hola_compiler::semantic::check_calls`） | 未声明的函数名/命令名在编辑器里就报错，消息与编译器同一份 |
 | 折叠 / 缩进 / 括号配对 | `@codemirror/language` 的 props | 由节点名驱动（`Object`、`List`、`ExprList`） |
 | 补全 | 本包手写的很小一份 | 只有 `locals` 和 `builtins` 的函数名 |
 | 悬停 / 跳转 | **不做** | 需要语义信息（哪个对象、哪个字段），当前语言层还没有 |
 | 运行 / 预览 | **不做** | 程序只在 CLI 与服务端跑；编辑器不执行用户代码 |
-| 语义诊断（未知函数等） | **不做** | 需要类型/对象注册表，属于后续工作 |
+| 对象/属性语义诊断 | **部分** | 已检查 `{{ ... }}` 里的调用名；未知属性还需要每个对象的属性表，尚未做 |
 
 编辑器**不产出任何被信任的东西**：即使它的诊断与运行时不符，影响也只是少一条
 红线或多一条红线，不会改变程序的行为。
@@ -69,6 +70,18 @@ Rust 的 span 是 **UTF-8 字节偏移**；CodeMirror 的位置是 **UTF-16 码�
 字符串下标）。所以 JS 侧每次解析都要转换一次（`byteToUtf16`）。这个差异在
 ASCII 上完全看不出来，在任何非 ASCII 文本上都是错的 —— 因此它有一条测试
 （`packages/codemirror-hola/test/parser.test.js`），不是一句注释。
+
+### 3.2 语义诊断走同一个检查
+
+语法树建好后，wasm 调 `hola_compiler::semantic::check_calls`：它遍历所有
+`{{ ... }}` 和对象子节点，复用编译器的 `resolve_name` 检查调用点。因此：
+
+- 编辑器标出的未知调用与 `highorder` 编译错误是同一份消息、同一个 span；
+- 文档里声明的 `Function.name` 自动加入允许集；
+- 编译器自己 lowering 的名字（`map` 等）不会误报；
+- 只检查调用，不检查对象/属性，避免对 UI 树产生假错误。
+
+诊断仍然编码在同一个 blob 的 diagnostic 表里，JS 侧不需要区分“语法”与“语义”。
 
 ## 4. 怎么保持同步
 
@@ -111,6 +124,8 @@ CI 里也有一条 `scripts/build-wasm.sh`。
   注意 wasm 侧现在还是「一次性返回整棵树」，增量需要它按区间返回，ABI 也要扩。
 - **补全很小**：只列 `locals` 与 builtins。宿主对象（`ConsoleOut`、`Fetch`…）
   的名字还没有一份可查询的注册表，编一份假的比不补全更糟。
-- **没有语义诊断**：`{{ fn.nope(1) }}` 只有在运行时才报「no function named」。
-  要提前报错，得先有对象/函数注册表，那是语言层的工作。
+- **语义诊断只覆盖调用名**：`{{ fn.nope(1) }}` 现在会和编译器一样在编辑器里报
+  「no function named」。`Function` 声明的名字也计入；`map` / `filter` /
+  `reduce` / `any` / `all` 这类编译器自己 lowering 的名字由同一个 pass 放行。
+  未知**属性**仍不检查：那需要每个对象的属性表，不能靠函数注册表猜。
 - ~~`packages/hola-compiler`~~：已删除（无调用者）。

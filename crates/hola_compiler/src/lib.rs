@@ -19,6 +19,7 @@
 //! bytecode contract without depending on each other.
 
 mod compiler;
+pub mod semantic;
 
 use std::fmt;
 

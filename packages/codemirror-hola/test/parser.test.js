@@ -53,6 +53,15 @@ describe('the wasm module', () => {
         }
     })
 
+    it('reports a semantic diagnostic for an unknown call', () => {
+        const source = 'Program { a: {{ fn.nope(1) }} }\n'
+        const { diagnostics } = wasm.parse(source)
+
+        expect(diagnostics).toHaveLength(1)
+        expect(diagnostics[0].message).toContain('no function named `fn.nope`')
+        expect(source.slice(diagnostics[0].from, diagnostics[0].to)).toBe('fn.nope(1)')
+    })
+
     it('reports a diagnostic for text the runtime would reject', () => {
         const { diagnostics } = wasm.parse('Program {\n    a: 1e3\n}\n')
 

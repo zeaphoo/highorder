@@ -16,3 +16,5 @@ crate-type = ["cdylib", "rlib"]
 # a `u32` blob rather than `wasm-bindgen`, so this needs no tooling beyond
 # `cargo build --target wasm32-unknown-unknown` and adds no crate to the parser.
 hola_parser = { path = "../hola_parser" }
+hola_compiler = { path = "../hola_compiler" }
+hola_bytecode = { path = "../hola_bytecode" }

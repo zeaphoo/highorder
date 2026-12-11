@@ -642,6 +642,8 @@ dependencies = [
 name = "hola_wasm"
 version = "0.1.0"
 dependencies = [
+ "hola_bytecode",
+ "hola_compiler",
  "hola_parser",
 ]
 

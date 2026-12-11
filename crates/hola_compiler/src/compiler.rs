@@ -5990,52 +5990,7 @@ impl<'r> Compiler<'r> {
     /// command nobody implements is reported here — where it is written, with a
     /// line and a column — instead of the first time that line runs.
     fn resolve(&self, name: &str, span: hola_parser::ast::Span) -> Result<(), CompileError> {
-        if self.registry.allows(name) {
-            return Ok(());
-        }
-
-        // A name the language documents but the host does not install is a
-        // different problem from a typo: say which one it is, and where the
-        // missing half is defined. The registry is the one table both the
-        // compiler and the status document are checked against.
-        if let Some(object) = hola_bytecode::registry::find(name) {
-            match object.status {
-                hola_bytecode::registry::Status::Specified => {
-                    return Err(CompileError::new(format!(
-                        "`{name}` is specified but not implemented yet ({} {})",
-                        object.doc, object.section
-                    ))
-                    .at(span, span));
-                }
-                hola_bytecode::registry::Status::Undecided => {
-                    return Err(CompileError::new(format!(
-                        "`{name}` is named in the design but not defined yet ({} {})",
-                        object.doc, object.section
-                    ))
-                    .at(span, span));
-                }
-                hola_bytecode::registry::Status::Implemented => {}
-            }
-        }
-
-        let known = self.registry.iter().collect::<Vec<_>>();
-
-        // A message which lists everything is unreadable once a host has a
-        // hundred objects; name the neighbours instead.
-        let suggestions = known
-            .iter()
-            .filter(|candidate| candidate.starts_with(name) || name.starts_with(**candidate))
-            .take(3)
-            .copied()
-            .collect::<Vec<_>>();
-
-        let mut message = format!("no function named `{name}`");
-
-        if !suggestions.is_empty() {
-            message.push_str(&format!(" (did you mean {}?)", suggestions.join(", ")));
-        }
-
-        Err(CompileError::new(message).at(span, span))
+        resolve_name(self.registry, name, span)
     }
 
     fn arith(&mut self, op: InstArithmeticOp, a: usize, b: usize, out: Output) {
@@ -6233,6 +6188,62 @@ impl<'r> Compiler<'r> {
 
         self.emit(Kind::Store { value, out });
     }
+}
+
+/// The shared call-site check used by the compiler and the editor's semantic
+/// pass. Keeping one implementation means the squiggle and the compile error
+/// cannot disagree.
+pub(crate) fn resolve_name(
+    registry: &FunctionRegistry,
+    name: &str,
+    span: hola_parser::ast::Span,
+) -> Result<(), CompileError> {
+    if registry.allows(name) {
+        return Ok(());
+    }
+
+    // A name the language documents but the host does not install is a
+    // different problem from a typo: say which one it is, and where the
+    // missing half is defined. The registry is the one table both the
+    // compiler and the status document are checked against.
+    if let Some(object) = hola_bytecode::registry::find(name) {
+        match object.status {
+            hola_bytecode::registry::Status::Specified => {
+                return Err(CompileError::new(format!(
+                    "`{name}` is specified but not implemented yet ({} {})",
+                    object.doc, object.section
+                ))
+                .at(span, span));
+            }
+            hola_bytecode::registry::Status::Undecided => {
+                return Err(CompileError::new(format!(
+                    "`{name}` is named in the design but not defined yet ({} {})",
+                    object.doc, object.section
+                ))
+                .at(span, span));
+            }
+            hola_bytecode::registry::Status::Implemented => {}
+        }
+    }
+
+    let known = registry.iter().collect::<Vec<_>>();
+
+    // A message which lists everything is unreadable once a host has a
+    // hundred objects; name the neighbours instead.
+    let suggestions = known
+        .iter()
+        .filter(|candidate| candidate.starts_with(name) || name.starts_with(**candidate))
+        .take(3)
+        .copied()
+        .collect::<Vec<_>>();
+
+    let mut message = format!("no function named `{name}`");
+
+    if !suggestions.is_empty() {
+        message.push_str(&format!(" (did you mean {}?)", suggestions.join(", ")));
+    }
+
+    Err(CompileError::new(message).at(span, span))
 }
 
 /// The dotted name a call site refers to, e.g. `["fn", "len"]`.
