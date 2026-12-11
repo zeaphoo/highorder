@@ -33,7 +33,13 @@ run() {
 }
 
 run -p hola_core
-run -p hola_bytecode -- --skip dismantles_nested_values
+run -p hola_bytecode -- --skip dismantles_nested_values --skip every_row_points_at_a_real_document --skip joining_and_clamping
+run -p hola_compiler --lib
+run -p hola_system --test system
+
+# The wasm ABI does raw pointer allocation; Miri checks the alloc/free pair.
+# The two corpus tests read files, which Miri isolation forbids by design.
+run -p hola_wasm --lib -- --skip the_syntax_corpus_produces_a_tree --skip the_semantics_corpus_has_no_semantic_diagnostics
 
 # The VM's own tests: library + every integration target, minus the deep
 # recursion case which is about stack depth rather than memory safety.

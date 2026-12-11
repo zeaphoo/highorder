@@ -31,6 +31,7 @@ Hola（HighOrder Language）是 HighOrder 平台的声明式应用描述语言�
 | [data-objects.md](./data-objects.md) | 数据对象：读（`Query`/`Fetch`）、写（`Create`/`Update`/`Delete` + `patch` + `unset`）、原子（`Transaction`） | Memory/Session/Store CRUD 与 Transaction 已实现 |
 | [spec-status.md](./spec-status.md) | **哪些东西已经定义**：✅/📝/❓ 三档，以及"动手前先补哪个定义" | 随文档更新 |
 | [roadmap.md](./roadmap.md) | **按什么顺序实现**：P0–P8 阶段、每阶段验收标准与要新增的语料 | 随实现推进更新 |
+| [hardening.md](./hardening.md) | fuzz、Miri、bench 基线、CI 分片：各自防什么、怎么跑 | 已接入 |
 | [namespace.md](./namespace.md) | 类型名中的命名空间（`System.String`） | 语法已实现，编译转换待完善 |
 | [io-objects.md](./io-objects.md) | `Program` 入口、`ConsoleOut`/`ConsoleInput` 控制台 I/O | v0 已实现 |
 | [net-objects.md](./net-objects.md) | `Fetch`：一次等待内的并发请求、JSON 读取、TLS 信任 | 已实现（HTTP + HTTPS，系统信任库） |

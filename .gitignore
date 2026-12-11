@@ -26,6 +26,11 @@ dist-*/
 .idea/
 .vscode/
 
+# Fuzz crashes and per-run coverage; the corpus is source and stays tracked.
+/fuzz/artifacts/
+/fuzz/coverage/
+/fuzz/target/
+
 # The editor's parser is built from crates/hola_wasm by
 # `scripts/build-wasm.sh --copy`; it is an artifact, not a source file.
 packages/codemirror-hola/src/hola_wasm.wasm

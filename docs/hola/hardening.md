@@ -1,0 +1,105 @@
+# 加固工具：fuzz、Miri、bench、CI 分片
+
+本文说明 P8 的四类工具各自防什么、在本仓库怎么跑，以及哪些不属于门禁。
+
+> 相关：[roadmap.md](./roadmap.md) P8、[vm-testing.md](./vm-testing.md)、
+> [editor-support.md](./editor-support.md)、[artifact.md](./artifact.md)。
+
+## 1. Fuzz
+
+**防什么**：任意字节把 tokenizer/parser/compiler/regex/VM 弄崩、挂死或 panic。
+它不验证业务规则；属性测试负责规则，fuzz 负责“意料之外的输入”。
+
+目录：
+
+```text
+fuzz/
+  Cargo.toml                 # 独立 workspace，不参与 cargo test --workspace
+  fuzz_targets/tokenize.rs   Tokenizer
+  fuzz_targets/parse.rs      Parser
+  fuzz_targets/compile.rs    Parser → compile_root
+  fuzz_targets/regex.rs      validate + is_match（NUL 分隔 pattern/input）
+  fuzz_targets/vm.rs         compile_root → VM，10k 指令预算
+  corpus/                    seed
+```
+
+```bash
+cargo install cargo-fuzz
+scripts/fuzz-smoke.sh                 # 每个 target 15 秒
+FUZZ_SECONDS=60 scripts/fuzz-smoke.sh # 本地长跑
+```
+
+- 崩溃写入 `fuzz/artifacts/<target>/`，该目录不入库；
+- VM target 必须带预算，否则一个死循环会让 fuzz 永不返回；
+- CI 只跑短 smoke；长时间 fuzz 放本地或 nightly。
+
+## 2. Miri
+
+**防什么**：`unsafe` 的 UB——越界、use-after-free、别名违规、未初始化读取、
+非法值、数据竞争，以及 `Waker`/`Pin`/裸指针的假设。
+
+`scripts/miri.sh` 覆盖：
+
+| 目标 | 内容 |
+|---|---|
+| `hola_core` | Hash/Protocol，纯代码 |
+| `hola_bytecode` | `Shared`/`AnyObj`/`AssertSync`/`Dismantle` |
+| `hola_compiler` | 编译期 lowering，新增的语义检查 |
+| `hola_system` | Console handler（`MemoryConsole`，不碰真实终端） |
+| `hola_wasm` | `hola_alloc`/`hola_parse`/`hola_free` 的 ABI；跳过读语料文件的两个测试 |
+| `hola_vm` | lib、`vm_p1..p5`、values、instructions、properties |
+
+不跑：
+
+- `hola_http`（hyper/tokio/网络）
+- `highorder_core`（tokio、文件系统、server）
+- 50k 层嵌套与 300 层递归（栈深度测试，不是 UB 测试）
+
+```bash
+scripts/miri.sh
+```
+
+## 3. Bench 基线
+
+**防什么**：性能悄悄退化。不是“跑得更快”，而是“知道什么时候变慢”。
+
+当前 bench：
+
+| crate | 内容 |
+|---|---|
+| `hola_parser` | 100 / 5000 条命令的解析 |
+| `hola_compiler` | 100 / 1000 条命令的 lowering（AST 只建一次） |
+| `hola_vm` | 算术、对象、索引、调用、迭代、字符串 |
+
+```bash
+scripts/bench.sh check           # 只编译 bench，CI 用
+scripts/bench.sh save local      # 保存本机基线 target/criterion
+scripts/bench.sh compare local   # 与基线比较
+```
+
+- Criterion 基线是本机/本 checkout 的 `target/criterion`，不是可提交的绝对数字；
+- CI runner 噪声大，普通 PR 只做 `check`（保证能编译）；
+- nightly/本地做 `save`/`compare`，超过约 15% 再判断是否回归；
+- 新增 bench 必须使用固定输入，不依赖时钟/网络/随机。
+
+## 4. CI 分片
+
+**防什么**：一个大 `cargo test --workspace` 串行拖慢全部，且一个 crate 失败后
+其他 crate 的结果要等很久。
+
+`.github/workflows/ci.yml` 现在是：
+
+| job | 内容 |
+|---|---|
+| `verify` | fmt、spec coverage、wasm release 构建 |
+| `rust (frontend)` | `hola_core` / `hola_parser` / `hola_bytecode` / `hola_compiler` / `hola_wasm` |
+| `rust (runtime)` | `hola_vm` / `hola_system` / `hola_http` |
+| `rust (platform)` | `highorder_core` / `highorder` |
+| `editor` | wasm + CodeMirror |
+| `webclient` | core/react/element/theme + webapp build |
+| `e2e` | Playwright + 真二进制 |
+| `miri` | `scripts/miri.sh` |
+| `fuzz` | `scripts/fuzz-smoke.sh`（短跑） |
+| `bench` | `scripts/bench.sh check` |
+
+分片按 crate 依赖边界，不按测试文件随机切：每个 job 都能独立解释失败。

@@ -586,6 +586,7 @@ dependencies = [
 name = "hola_compiler"
 version = "0.1.0"
 dependencies = [
+ "criterion",
  "hola_bytecode",
  "hola_core",
  "hola_parser",
@@ -621,6 +622,9 @@ dependencies = [
 [[package]]
 name = "hola_parser"
 version = "0.1.0"
+dependencies = [
+ "criterion",
+]
 
 [[package]]
 name = "hola_system"

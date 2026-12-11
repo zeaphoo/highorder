@@ -308,6 +308,11 @@ native/wasm 有同一输入的消息/span 对照测试。
 - `.hob` 的 `Unit` 序列化版本；
 - fuzz（tokenizer/parser/VM）、Miri、bench、CI 分片。
 
+已落地：`scripts/spec-coverage.required` 门禁、`spec-status`/`registry`/`vm-testing`
+对齐、`fuzz/` 五个 target + `scripts/fuzz-smoke.sh`、Miri 扩到 compiler/system/wasm、
+parser/compiler/VM bench 与 `scripts/bench.sh`、CI 按 crate 分片并加 fuzz/bench job。
+细节见 [hardening.md](./hardening.md)。
+
 ## 4. 测试资源怎么放
 
 ```text

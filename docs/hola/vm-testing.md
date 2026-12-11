@@ -135,13 +135,16 @@ context/预算/异步时用 `run_in`/`run_budgeted`/`run_as_future`。
 | 目标 | 用例数 | 说明 |
 |---|---|---|
 | `hola_core` | 10 | 纯 Hash/Protocol，无 unsafe |
-| `hola_bytecode` | 79 | `Shared`/`AnyObj`/`AssertSync`/`Dismantle`/`depth`（跳过 1 个大用例） |
-| `hola_vm` lib | 20 | `Waker::from_raw`、`Pin::get_unchecked_mut`、`VmResume` |
-| `hola_vm` `vm_p1..p5` | 21 + 6 + 12 + 8 + 11 | 帧/栈/闭包/async 机器 |
-| `hola_vm` `vm_values` | 12 | 相等/格式化/成员判定的值与深度边界 |
-| `hola_vm` `vm_instructions` | 26 | 全部 67 条指令（跳过 1 个大用例） |
+| `hola_bytecode` | 110 | `Shared`/`AnyObj`/`AssertSync`/`Dismantle`/`depth`（跳过大用例、读文档用例与 Miri 浮点差异用例） |
+| `hola_compiler` | 13 | lowering 与语义检查 |
+| `hola_system` | 9 | Console handler（`MemoryConsole`） |
+| `hola_wasm` | 16 | alloc/parse/free ABI（跳过 2 个读语料文件的测试） |
+| `hola_vm` lib | 25 | `Waker::from_raw`、`Pin::get_unchecked_mut`、`VmResume` |
+| `hola_vm` `vm_p1..p5` | 23 + 6 + 12 + 8 + 10 | 帧/栈/闭包/async 机器 |
+| `hola_vm` `vm_values` | 11 | 相等/格式化/成员判定的值与深度边界 |
+| `hola_vm` `vm_instructions` | 29 | 全部 67 条指令（跳过 1 个大用例） |
 | `hola_vm` `vm_properties` | 8 | 属性测试也过一遍 Miri（约 3 分钟） |
-| **合计** | **213** | 全绿，零 UB |
+| **合计** | **290** | 全绿，零 UB |
 
 跳过两个“故意很大”的用例（5 万层 `dismantle`、300 层递归）：它们是栈深度测试，
 不是 UB 测试，Miri 下要跑几小时。CI 的 `miri` job 直接调用该脚本。整轮约 3 分钟

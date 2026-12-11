@@ -8,7 +8,9 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  test:
+  verify:
+    # Formatting, the coverage gate and the wasm artifact are global checks:
+    # they do not belong to one crate shard.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -17,17 +19,33 @@ jobs:
           components: rustfmt
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
-      # Every crate is formatted now, so the check is the whole workspace.
       - run: cargo fmt --all -- --check
-      - run: cargo test --workspace
       # Every corpus case names the spec section it checks, and every section
-      # in spec-coverage.required keeps its minimum count; the report is also
-      # the "how many cases per section" view.
+      # in spec-coverage.required keeps its minimum count.
       - run: scripts/spec-coverage.sh --check
-      # The editor's parser is this workspace compiled to WebAssembly; if it
-      # stops building for wasm32 the editor stops working, and nothing else in
-      # this job would notice.
+      # The editor's parser is this workspace compiled to WebAssembly.
       - run: scripts/build-wasm.sh
+
+  rust:
+    # Split by dependency boundary, not by test file: a failure names the layer
+    # which owns it, and a slow HTTP test cannot block the parser shard.
+    name: rust (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: frontend
+            packages: -p hola_core -p hola_parser -p hola_bytecode -p hola_compiler -p hola_wasm
+          - name: runtime
+            packages: -p hola_vm -p hola_system -p hola_http
+          - name: platform
+            packages: -p highorder_core -p highorder
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test ${{ matrix.packages }}
 
   editor:
     # The editor package is the only consumer of the wasm module. Its tests load
@@ -121,3 +139,25 @@ jobs:
           components: miri, rust-src
       - uses: Swatinem/rust-cache@v2
       - run: scripts/miri.sh
+  fuzz:
+    # Short libFuzzer smoke: parser/compiler/regex/VM must not panic or hang.
+    # Long runs are local/nightly; CI caps each target at 10 seconds.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install cargo-fuzz --locked
+      - run: scripts/fuzz-smoke.sh
+        env:
+          FUZZ_SECONDS: 10
+
+  bench:
+    # Compile every bench so a new one cannot rot unnoticed. Bench numbers are
+    # machine-dependent, so the actual save/compare is local or nightly.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: scripts/bench.sh check

@@ -9,3 +9,10 @@ description = "Compiles Hola AST into hola_bytecode modules"
 hola_core = { path = "../hola_core" }
 hola_parser = { path = "../hola_parser" }
 hola_bytecode = { path = "../hola_bytecode" }
+
+[dev-dependencies]
+criterion = "0.5"
+
+[[bench]]
+name = "compile"
+harness = false
