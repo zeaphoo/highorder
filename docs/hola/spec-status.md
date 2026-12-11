@@ -41,7 +41,7 @@
 | `Load` / `Save` / `Update` | [data-model.md](./data-model.md) §6.1 | ✅ Memory 上实现 |
 | `Transaction` | [data-objects.md](./data-objects.md) §4 | ✅ Memory 快照/回滚、两种步骤写法、白名单、`results`；幂等键与 Store 事务 📝 |
 | 数据模型（`Shape`/`Schema`/`Property`/`data_type`/`_id`/版本/权限）与三个容器（`Memory`/`Session`/`Store`） | [data-model.md](./data-model.md) | `Memory` + Shape/Schema + `_id`/`_version` + 写入校验 + 读侧合成 ✅；`Session`/`Store` 声明与地址 ✅；跨执行快照、JSON/内存可替换后端、HTTP cookie 会话 ✅；引用完整性未定 |
-| 迁移（`Migration`、`pending`、分批/幂等/记账、空库基线） | [migration.md](./migration.md) | ✅ 合成单批 Program、`highorder migrate`、顺序/幂等/记账/基线/暂停；失败逐行 ID 报告 🟡 |
+| 迁移（`Migration`、`pending`、分批/幂等/记账、空库基线） | [migration.md](./migration.md) | ✅ 合成单批 Program、`highorder migrate`、顺序/幂等/记账/基线/暂停、失败行 ID 报告 |
 | `Format` / `Expr` | [query-objects.md](./query-objects.md) §1.5 | 📝 模板语法已定义；`DatetimeFormat` ❓（没有日期类型） |
 | 失败（`on_error` / `OnError` / `error` / `Assert`） | [failure.md](./failure.md) | ✅ 已实现：分类、同形形式、冒泡、`when`/`rethrow`、`Assert` 不可捕获；顶层失败报告 JSON 📝 |
 | 模块与应用（编译输入、全局名字、无 `Import`） | [modules.md](./modules.md) | ✅ 文件/目录输入、递归收集、全局 `Function`/`Action`/`Program` 名字；`Shape`/`Schema` 合并随 P4 |

@@ -22,6 +22,7 @@ pub struct MigrationReport {
     pub name: String,
     pub rows: usize,
     pub failed: usize,
+    pub failed_ids: Vec<String>,
     pub skipped: bool,
     pub baseline: bool,
 }
@@ -54,6 +55,7 @@ pub async fn run_migrations(
                 name: migration.name.clone(),
                 rows: 0,
                 failed: 0,
+                failed_ids: Vec::new(),
                 skipped: true,
                 baseline: true,
             });
@@ -68,6 +70,7 @@ pub async fn run_migrations(
                 name: migration.name.clone(),
                 rows: 0,
                 failed: 0,
+                failed_ids: Vec::new(),
                 skipped: true,
                 baseline: false,
             });
@@ -84,6 +87,7 @@ pub async fn run_migrations(
 
         let mut rows = 0;
         let mut failed = 0;
+        let mut failed_ids = Vec::new();
         loop {
             let before = store.clone();
             let (value, next) = app
@@ -98,6 +102,18 @@ pub async fn run_migrations(
             }
             if *store == before {
                 failed = batch;
+                failed_ids = value
+                    .as_vec()
+                    .map(|rows| {
+                        rows.iter()
+                            .filter_map(|row| {
+                                row.as_object()
+                                    .and_then(|object| object.get("_id").cloned())
+                                    .map(|id| id.to_string())
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
                 break;
             }
 
@@ -112,6 +128,7 @@ pub async fn run_migrations(
             name: migration.name.clone(),
             rows,
             failed,
+            failed_ids,
             skipped: false,
             baseline: false,
         });
@@ -156,6 +173,9 @@ pub fn render(reports: &[MigrationReport]) -> String {
                 "{:<32} done     rows={} failed={}\n",
                 report.name, report.rows, report.failed
             ));
+            for id in &report.failed_ids {
+                output.push_str(&format!("  failed: {id}\n"));
+            }
         } else {
             output.push_str(&format!(
                 "{:<32} done     rows={}\n",
@@ -238,6 +258,46 @@ Migration {
 
         assert!(reports[0].skipped);
         assert!(!reports[0].baseline);
+    }
+
+    #[tokio::test]
+    async fn a_body_failure_is_reported_and_left_pending() {
+        let inputs = vec![(
+            "migrations.hola".to_owned(),
+            r#"
+Store {
+    Schema {
+        name: "todo"
+        Property { name: "assignee" data_type: "string" }
+    }
+}
+
+Migration {
+    name: "001-bad-update"
+    pending: Query { from: "object.todo" filter: {{ it._id == 0 }} }
+    on_error: ConsoleOut { text: "skip" }
+    UpdateObject {
+        name: "object.todo"
+        object_id: 99
+        value: { assignee: "x" }
+    }
+}
+"#
+            .to_owned(),
+        )];
+
+        let mut store = BTreeMap::new();
+        store.insert("object.todo".to_owned(), row("u1"));
+
+        let reports = run_migrations(&inputs, &mut store).await.unwrap();
+
+        assert_eq!(reports[0].failed, 1);
+        assert_eq!(reports[0].failed_ids, vec!["0".to_owned()]);
+        assert!(store.get("object.todo").unwrap().as_vec().unwrap()[0]
+            .as_object()
+            .unwrap()
+            .get("owner")
+            .is_some());
     }
 
     #[tokio::test]
