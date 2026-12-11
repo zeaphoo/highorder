@@ -1,0 +1,12 @@
+// spec: data-model.md §2
+// tags: data property pattern compile-error
+// error: invalid Property.pattern (pattern_syntax)
+// at: 4:59
+Memory {
+    Shape {
+        name: "x"
+        Property { name: "a" data_type: "string" pattern: "(?=x)" }
+    }
+}
+
+Program { ConsoleOut { text: "x" } }

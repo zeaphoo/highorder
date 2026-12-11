@@ -48,25 +48,31 @@ struct ActionDef {
     span: ParserSpan,
 }
 
+fn validate_property(value: &ConstValue) -> Option<PropertyValue> {
+    let literal = match value {
+        ConstValue::Bool(value) => LiteralKind::Bool(*value),
+        ConstValue::String(value) => LiteralKind::String(value.clone()),
+        ConstValue::Signed(value) => LiteralKind::Number(NumberValue::Int(*value)),
+        ConstValue::Unsigned(value) => LiteralKind::Number(NumberValue::BigInt(value.to_string())),
+        ConstValue::Float(value) => LiteralKind::Number(NumberValue::Float(*value)),
+        ConstValue::BigInt(value) => LiteralKind::Number(NumberValue::BigInt(value.clone())),
+        ConstValue::Decimal(value) => LiteralKind::Number(NumberValue::Decimal(value.clone())),
+        ConstValue::Null => return None,
+        _ => return None,
+    };
+
+    Some(PropertyValue::new(
+        PropertyValueKind::Literal(literal),
+        ParserSpan::empty(),
+    ))
+}
+
 fn push_rule(rules: &mut Vec<(String, Vec<ValidateRule>)>, field: &str, rule: ValidateRule) {
     if let Some((_, existing)) = rules.iter_mut().find(|(name, _)| name == field) {
         existing.push(rule);
     } else {
         rules.push((field.to_owned(), vec![rule]));
     }
-}
-
-fn format_pattern(format: &str) -> Option<&'static str> {
-    Some(match format {
-        "email" => r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
-        "url" => r"^[A-Za-z][A-Za-z0-9+.-]*://[^\s]+$",
-        "uuid" => r"^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$",
-        "ipv4" => r"^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$",
-        "date" => r"^\d{4}-\d{2}-\d{2}$",
-        "time" => r"^\d{2}:\d{2}:\d{2}$",
-        "datetime" => r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$",
-        _ => return None,
-    })
 }
 
 /// One `Memory` declaration: a global slot and its initial value.
@@ -85,6 +91,12 @@ struct FieldDef {
     required: bool,
     default: Option<ConstValue>,
     values: Option<Vec<String>>,
+    min_length: Option<ConstValue>,
+    max_length: Option<ConstValue>,
+    min: Option<ConstValue>,
+    max: Option<ConstValue>,
+    pattern: Option<String>,
+    format: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -419,12 +431,66 @@ fn memory_fields(shape: &ObjectNode) -> Result<Vec<FieldDef>, CompileError> {
 
         let default = child.properties.get("default").map(const_value);
 
+        let min_length = child.properties.get("min_length").map(const_value);
+        let max_length = child.properties.get("max_length").map(const_value);
+        let min = child.properties.get("min").map(const_value);
+        let max = child.properties.get("max").map(const_value);
+
+        let pattern = child
+            .properties
+            .get("pattern")
+            .map(|value| match &value.kind {
+                PropertyValueKind::Literal(LiteralKind::String(pattern)) => {
+                    if let Err(error) = hola_bytecode::regex::validate(pattern) {
+                        return Err(CompileError::new(format!(
+                            "invalid Property.pattern ({})",
+                            error.code()
+                        ))
+                        .at(value.span, value.span)
+                        .with_file(shape.file));
+                    }
+                    Ok(pattern.clone())
+                }
+                _ => Err(
+                    CompileError::new("Property.pattern must be a string literal")
+                        .at(value.span, value.span)
+                        .with_file(shape.file),
+                ),
+            })
+            .transpose()?;
+
+        let format = child
+            .properties
+            .get("format")
+            .map(|value| match &value.kind {
+                PropertyValueKind::Literal(LiteralKind::String(format)) => {
+                    if hola_bytecode::regex::format_pattern(format).is_none() {
+                        return Err(CompileError::new(format!(
+                            "unknown Property.format `{format}`; expected email, url, uuid, ipv4, date, time or datetime"
+                        ))
+                        .at(value.span, value.span)
+                        .with_file(shape.file));
+                    }
+                    Ok(format.clone())
+                }
+                _ => Err(CompileError::new("Property.format must be a string literal")
+                    .at(value.span, value.span)
+                    .with_file(shape.file)),
+            })
+            .transpose()?;
+
         fields.push(FieldDef {
             name,
             data_type,
             required,
             default,
             values,
+            min_length,
+            max_length,
+            min,
+            max,
+            pattern,
+            format,
         });
     }
 
@@ -1749,6 +1815,42 @@ impl<'r> Compiler<'r> {
                 if field.required {
                     push_rule(&mut rules, &field.name, ValidateRule::Required);
                 }
+                if let Some(value) = &field.min_length {
+                    if let Some(value) = validate_property(value) {
+                        push_rule(&mut rules, &field.name, ValidateRule::MinLength(value));
+                    }
+                }
+                if let Some(value) = &field.max_length {
+                    if let Some(value) = validate_property(value) {
+                        push_rule(&mut rules, &field.name, ValidateRule::MaxLength(value));
+                    }
+                }
+                if let Some(value) = &field.min {
+                    if let Some(value) = validate_property(value) {
+                        push_rule(&mut rules, &field.name, ValidateRule::Min(value));
+                    }
+                }
+                if let Some(value) = &field.max {
+                    if let Some(value) = validate_property(value) {
+                        push_rule(&mut rules, &field.name, ValidateRule::Max(value));
+                    }
+                }
+                if let Some(pattern) = &field.pattern {
+                    push_rule(
+                        &mut rules,
+                        &field.name,
+                        ValidateRule::Pattern(pattern.clone()),
+                    );
+                }
+                if let Some(format) = &field.format {
+                    if let Some(pattern) = hola_bytecode::regex::format_pattern(format) {
+                        push_rule(
+                            &mut rules,
+                            &field.name,
+                            ValidateRule::Format(format.clone(), pattern.to_owned()),
+                        );
+                    }
+                }
             }
         }
 
@@ -1807,7 +1909,7 @@ impl<'r> Compiler<'r> {
                     },
                     "format" => match &value.kind {
                         PropertyValueKind::Literal(LiteralKind::String(format)) => {
-                            let pattern = format_pattern(format).ok_or_else(|| {
+                            let pattern = hola_bytecode::regex::format_pattern(format).ok_or_else(|| {
                                 CompileError::new(format!(
                                     "unknown Validate.format `{format}`; expected email, url, uuid, ipv4, date, time or datetime"
                                 ))
@@ -2813,6 +2915,30 @@ impl<'r> Compiler<'r> {
                             ConstValue::Vec(values.into_iter().map(ConstValue::String).collect())
                         })
                         .unwrap_or_else(|| ConstValue::Vec(Vec::new())),
+                );
+                for (key, value) in [
+                    ("min_length", &field.min_length),
+                    ("max_length", &field.max_length),
+                    ("min", &field.min),
+                    ("max", &field.max),
+                ] {
+                    object.insert(key.to_owned(), value.clone().unwrap_or(ConstValue::Null));
+                }
+                object.insert(
+                    "pattern".to_owned(),
+                    field
+                        .pattern
+                        .clone()
+                        .map(ConstValue::String)
+                        .unwrap_or(ConstValue::Null),
+                );
+                object.insert(
+                    "format".to_owned(),
+                    field
+                        .format
+                        .clone()
+                        .map(ConstValue::String)
+                        .unwrap_or(ConstValue::Null),
                 );
                 ConstValue::Object(object)
             })

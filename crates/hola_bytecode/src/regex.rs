@@ -63,6 +63,22 @@ impl MatchError {
     }
 }
 
+/// The closed `format` vocabulary of `values.md` §7 / `data-model.md` §2.
+///
+/// The pattern is anchored, so a format describes the whole value.
+pub fn format_pattern(format: &str) -> Option<&'static str> {
+    Some(match format {
+        "email" => r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+        "url" => r"^[A-Za-z][A-Za-z0-9+.-]*://[^\s]+$",
+        "uuid" => r"^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$",
+        "ipv4" => r"^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$",
+        "date" => r"^\d{4}-\d{2}-\d{2}$",
+        "time" => r"^\d{2}:\d{2}:\d{2}$",
+        "datetime" => r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$",
+        _ => return None,
+    })
+}
+
 /// Validate a pattern without running it. Used at compile time for a literal.
 pub fn validate(pattern: &str) -> Result<(), PatternError> {
     compile(pattern).map(|_| ())

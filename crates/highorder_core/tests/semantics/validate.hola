@@ -2,12 +2,13 @@
 // tags: validate rules shape errors
 // output:
 // {"age": "min", "code": "pattern", "confirm": "equals", "email": "email_format", "nick": "required", "password": "min_length", "title": "max_length"}
-// {"needed": "required"}
+// {"code2": "pattern", "needed": "required"}
 // {}
 Memory {
     Shape {
         name: "needed_shape"
         Property { name: "needed" data_type: "string" required: true }
+        Property { name: "code2" data_type: "string" pattern: "^[A-Z]+$" }
     }
 }
 
@@ -19,6 +20,7 @@ Program {
         age: 5
         title: "abcdef"
         code: "abc"
+        code2: "abc"
         kind: "x"
         nick: null
     }

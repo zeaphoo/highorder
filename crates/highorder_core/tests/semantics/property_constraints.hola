@@ -1,0 +1,54 @@
+// spec: data-model.md §2
+// tags: data property format pattern min max length validation
+// output:
+// validation:email:email_format
+// validation:name:min_length
+// validation:name:max_length
+// validation:age:min
+// validation:age:max
+// validation:code:pattern
+// ok
+Memory {
+    Schema {
+        name: "constraints"
+        Property { name: "email" data_type: "string" format: "email" }
+        Property { name: "name" data_type: "string" min_length: 2 max_length: 4 }
+        Property { name: "age" data_type: "int" min: 18 max: 99 }
+        Property { name: "code" data_type: "string" pattern: "^[A-Z]+$" }
+    }
+}
+
+Program {
+    CreateObject {
+        name: "memory.constraints"
+        value: { email: "bad" }
+        on_error: ConsoleOut { text: {{ error.code + ":" + error.details.field + ":" + error.details.code }} }
+    }
+    CreateObject {
+        name: "memory.constraints"
+        value: { name: "a" }
+        on_error: ConsoleOut { text: {{ error.code + ":" + error.details.field + ":" + error.details.code }} }
+    }
+    CreateObject {
+        name: "memory.constraints"
+        value: { name: "abcde" }
+        on_error: ConsoleOut { text: {{ error.code + ":" + error.details.field + ":" + error.details.code }} }
+    }
+    CreateObject {
+        name: "memory.constraints"
+        value: { age: 5 }
+        on_error: ConsoleOut { text: {{ error.code + ":" + error.details.field + ":" + error.details.code }} }
+    }
+    CreateObject {
+        name: "memory.constraints"
+        value: { age: 120 }
+        on_error: ConsoleOut { text: {{ error.code + ":" + error.details.field + ":" + error.details.code }} }
+    }
+    CreateObject {
+        name: "memory.constraints"
+        value: { code: "abc" }
+        on_error: ConsoleOut { text: {{ error.code + ":" + error.details.field + ":" + error.details.code }} }
+    }
+    CreateObject { name: "memory.constraints" value: { email: "a@b.co" name: "ab" age: 20 code: "AB" } into: "ok" }
+    ConsoleOut { text: "ok" }
+}

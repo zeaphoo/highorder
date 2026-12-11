@@ -1,0 +1,12 @@
+// spec: data-model.md §2
+// tags: data property format compile-error
+// error: unknown Property.format `phone`; expected email, url, uuid, ipv4, date, time or datetime
+// at: 4:58
+Memory {
+    Shape {
+        name: "x"
+        Property { name: "a" data_type: "string" format: "phone" }
+    }
+}
+
+Program { ConsoleOut { text: "x" } }

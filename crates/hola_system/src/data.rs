@@ -77,6 +77,12 @@ struct Field {
     required: bool,
     default: Option<Value>,
     values: Vec<String>,
+    min_length: Option<Value>,
+    max_length: Option<Value>,
+    min: Option<Value>,
+    max: Option<Value>,
+    pattern: Option<String>,
+    format: Option<String>,
 }
 
 fn schema(argument: &Object) -> Result<Vec<Field>, VmError> {
@@ -132,12 +138,35 @@ fn schema(argument: &Object) -> Result<Vec<Field>, VmError> {
             })
             .unwrap_or_default();
 
+        let constraint = |key: &str| field.get(key).filter(|value| !value.is_null()).cloned();
+
+        let pattern = field.get("pattern").and_then(|value| {
+            if value.is_null() {
+                None
+            } else {
+                value.as_string().map(|value| value.as_str().to_owned())
+            }
+        });
+        let format = field.get("format").and_then(|value| {
+            if value.is_null() {
+                None
+            } else {
+                value.as_string().map(|value| value.as_str().to_owned())
+            }
+        });
+
         result.push(Field {
             name,
             data_type,
             required,
             default,
             values,
+            min_length: constraint("min_length"),
+            max_length: constraint("max_length"),
+            min: constraint("min"),
+            max: constraint("max"),
+            pattern,
+            format,
         });
     }
 
@@ -234,7 +263,7 @@ fn check_unique(
     Ok(())
 }
 
-fn validation(field: &str, code: &'static str) -> VmError {
+fn validation(field: &str, code: &str) -> VmError {
     let mut details = Object::new();
     details.insert("field", Value::string(field));
     details.insert("code", Value::string(code));
@@ -280,11 +309,76 @@ fn check_field(value: &Value, field: &Field) -> Result<(), VmError> {
         _ => true,
     };
 
-    if matches {
-        Ok(())
-    } else {
-        Err(validation(&field.name, "type"))
+    if !matches {
+        return Err(validation(&field.name, "type"));
     }
+
+    if let Some(min) = &field.min_length {
+        if let (Some(length), Some(min)) = (hola_bytecode::convert::length(value), min.as_signed())
+        {
+            if (length as i64) < min {
+                return Err(validation(&field.name, "min_length"));
+            }
+        }
+    }
+
+    if let Some(max) = &field.max_length {
+        if let (Some(length), Some(max)) = (hola_bytecode::convert::length(value), max.as_signed())
+        {
+            if (length as i64) > max {
+                return Err(validation(&field.name, "max_length"));
+            }
+        }
+    }
+
+    if let Some(min) = &field.min {
+        if value.is_number() {
+            if let Some(std::cmp::Ordering::Less) = hola_bytecode::convert::numeric_cmp(value, min)
+            {
+                return Err(validation(&field.name, "min"));
+            }
+        } else {
+            return Err(validation(&field.name, "type"));
+        }
+    }
+
+    if let Some(max) = &field.max {
+        if value.is_number() {
+            if let Some(std::cmp::Ordering::Greater) =
+                hola_bytecode::convert::numeric_cmp(value, max)
+            {
+                return Err(validation(&field.name, "max"));
+            }
+        } else {
+            return Err(validation(&field.name, "type"));
+        }
+    }
+
+    if let Some(pattern) = &field.pattern {
+        let Some(text) = value.as_string() else {
+            return Err(validation(&field.name, "type"));
+        };
+        match hola_bytecode::regex::is_match(pattern, text.as_str()) {
+            Ok(true) => {}
+            Ok(false) => return Err(validation(&field.name, "pattern")),
+            Err(error) => return Err(validation(&field.name, error.code())),
+        }
+    }
+
+    if let Some(format) = &field.format {
+        let Some(text) = value.as_string() else {
+            return Err(validation(&field.name, "type"));
+        };
+        let pattern =
+            hola_bytecode::regex::format_pattern(format).expect("the compiler checked the format");
+        match hola_bytecode::regex::is_match(pattern, text.as_str()) {
+            Ok(true) => {}
+            Ok(false) => return Err(validation(&field.name, &format!("{format}_format"))),
+            Err(error) => return Err(validation(&field.name, error.code())),
+        }
+    }
+
+    Ok(())
 }
 
 /// Fill declared fields which are absent from a stored document.

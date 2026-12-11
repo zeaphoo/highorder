@@ -222,7 +222,8 @@ file id；CLI 位置参数接受文件或目录。
 `shape:` 目前只复用 required 基线。
 `Transaction` 已支持快照/回滚、子对象与 `steps:`、步骤白名单、`into.results`，
 并拒绝步骤级 `when`/`on_error`/`into`（因此步骤之间不可观察彼此结果）。
-未做：`Store`/`Session`、`Validate.validate`、`Property.pattern`。
+`Property` 的长度/范围/`pattern`/`format` 约束已接入写入校验与 `Validate.shape`。
+未做：`Store`/`Session`、`Validate.validate`。
 
 ### P5 Store + Session + Migration
 
