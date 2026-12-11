@@ -993,6 +993,8 @@ struct Compiler<'r> {
     globals: std::collections::HashMap<String, usize>,
     /// `_id` counter for `CreateObject`.
     id_slot: usize,
+    /// Set to `true` by `Logout` so the host can expire the session cookie.
+    logout_slot: usize,
 }
 
 impl<'r> Compiler<'r> {
@@ -1039,6 +1041,7 @@ impl<'r> Compiler<'r> {
             memory,
             globals: std::collections::HashMap::new(),
             id_slot: 0,
+            logout_slot: 0,
         }
     }
 
@@ -1165,6 +1168,11 @@ impl<'r> Compiler<'r> {
         self.id_slot = self
             .unit
             .declare_global(Hash::type_hash(["_ho_id_seq"]), Some(ConstValue::Signed(0)));
+
+        self.logout_slot = self.unit.declare_global(
+            Hash::type_hash(["_ho_logout"]),
+            Some(ConstValue::Bool(false)),
+        );
     }
 
     fn compile_function(&mut self, function: &FunctionDef) -> Result<(), CompileError> {
@@ -2326,6 +2334,18 @@ impl<'r> Compiler<'r> {
             });
             self.emit(Kind::GlobalSet {
                 slot,
+                value: Address::new(value),
+            });
+        }
+
+        if node.name == "Logout" {
+            let value = self.alloc();
+            self.emit(Kind::Store {
+                value: InstValue::Bool(true),
+                out: Output::keep(Address::new(value)),
+            });
+            self.emit(Kind::GlobalSet {
+                slot: self.logout_slot,
                 value: Address::new(value),
             });
         }

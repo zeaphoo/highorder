@@ -154,6 +154,27 @@ pub async fn execute_with_data(
     session: &BTreeMap<String, Value>,
     store: &BTreeMap<String, Value>,
 ) -> Result<(Value, BTreeMap<String, Value>, BTreeMap<String, Value>), ExecError> {
+    let (value, session, store, _) =
+        execute_with_data_status(app, cancel, limits, session, store).await?;
+    Ok((value, session, store))
+}
+
+/// Like [`execute_with_data`], also reporting whether the program logged out.
+pub async fn execute_with_data_status(
+    app: Arc<App>,
+    cancel: CancelFlag,
+    limits: Limits,
+    session: &BTreeMap<String, Value>,
+    store: &BTreeMap<String, Value>,
+) -> Result<
+    (
+        Value,
+        BTreeMap<String, Value>,
+        BTreeMap<String, Value>,
+        bool,
+    ),
+    ExecError,
+> {
     let mut vm = app
         .vm()
         .with_cancel(cancel)
@@ -204,7 +225,13 @@ pub async fn execute_with_data(
         }
     }
 
-    Ok((value, next_session, next_store))
+    let logged_out = app
+        .logout_slot()
+        .and_then(|slot| execution.vm().globals().get(slot).ok())
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false);
+
+    Ok((value, next_session, next_store, logged_out))
 }
 
 #[cfg(test)]

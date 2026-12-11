@@ -145,6 +145,11 @@ impl AppState {
         format!("s{}-{counter}", std::process::id())
     }
 
+    /// Forget a session (logout or expiry).
+    pub async fn remove_session(&self, id: &str) {
+        self.sessions.lock().await.remove(id);
+    }
+
     /// The store snapshot shared by this server.
     pub async fn store(&self) -> BTreeMap<String, Value> {
         self.store.lock().await.clone()

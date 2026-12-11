@@ -29,7 +29,7 @@ use serde_json::{json, Value};
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 
-use crate::execute::{execute_with_data, ExecError};
+use crate::execute::{execute_with_data_status, ExecError};
 use crate::state::AppState;
 
 /// Builds the HighOrder application router.
@@ -120,7 +120,8 @@ async fn run(State(state): State<AppState>, headers: HeaderMap) -> Response {
 
     // A machine of its own per request: its own stack, globals, budget and
     // cancellation flag (`App` only shares the unit and the context).
-    let execution = execute_with_data(app, hola_vm::CancelFlag::new(), budget, &session, &store);
+    let execution =
+        execute_with_data_status(app, hola_vm::CancelFlag::new(), budget, &session, &store);
 
     let outcome = match tokio::time::timeout(deadline, execution).await {
         Ok(outcome) => outcome,
@@ -134,13 +135,21 @@ async fn run(State(state): State<AppState>, headers: HeaderMap) -> Response {
     };
 
     match outcome {
-        Ok((value, session, store)) => {
-            state.save_session(session_id.clone(), session).await;
+        Ok((value, session, store, logged_out)) => {
             state.save_store(store).await;
+
+            let cookie = if logged_out {
+                state.remove_session(&session_id).await;
+                expired_session_cookie()
+            } else {
+                state.save_session(session_id.clone(), session).await;
+                session_cookie_header(&session_id)
+            };
+
             reply(
                 StatusCode::OK,
                 json!({ "value": display(&value) }),
-                Some(session_cookie_header(&session_id)),
+                Some(cookie),
             )
         }
         Err(ExecError::Budget) => reply(
@@ -187,6 +196,10 @@ fn session_cookie(headers: &HeaderMap) -> Option<String> {
 
 fn session_cookie_header(id: &str) -> String {
     format!("ho_session={id}; Path=/; HttpOnly; SameSite=Lax")
+}
+
+fn expired_session_cookie() -> String {
+    "ho_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax".to_owned()
 }
 
 /// How a value is reported to a client.
@@ -539,5 +552,39 @@ Program {
             1,
             "the cookie reuses one session"
         );
+    }
+    #[tokio::test]
+    async fn logout_expires_the_session_cookie() {
+        let source = r#"
+Session {
+    Shape {
+        name: "wizard"
+        Property { name: "step" data_type: "int" default: 1 }
+    }
+}
+
+Program {
+    Update { to: "session.wizard" value: { step: 5 } into: "w" }
+    Logout { }
+}
+"#;
+        let console = Shared::new(MemoryConsole::new());
+        let compiled = compile_source(source).expect("the source should compile");
+        let app = Arc::new(
+            App::from_file(compiled, None, |context: &mut RuntimeContext| {
+                ConsoleHost::new(console).install(context);
+            })
+            .expect("the app should assemble"),
+        );
+        let state = AppState::new(Some(app));
+
+        let (status, _, cookie) =
+            post_run_with_cookie(state.clone(), Some("ho_session=known")).await;
+
+        assert_eq!(status, StatusCode::OK);
+        let cookie = cookie.expect("logout should set a cookie");
+        assert!(cookie.starts_with("ho_session=;"), "{cookie}");
+        assert!(cookie.contains("Max-Age=0"), "{cookie}");
+        assert_eq!(state.session_count().await, 0);
     }
 }

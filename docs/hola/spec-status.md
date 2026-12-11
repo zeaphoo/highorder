@@ -53,7 +53,7 @@
 | `Validate` | [builtin-objects.md](./builtin-objects.md) §5.3 | 常用规则（required/长度/min/max/equals/required_if/format/pattern）与错误码 ✅；`shape:` 复用 `Property` 基线 ✅；`ValidateLocals` ✅；`validate:` 📝 |
 | `ConditionCheck` | §5.3 | 📝 定义为 `when` 的兼容写法（[flow.md](./flow.md) §2.2），未实现 |
 | 导航/界面命令（`RouteTo`/`ShowModal`/…） | §5.4 | 📝 服务端执行、结果变响应的 `effects`（[page.md](./page.md) §6）；未实现 |
-| 会话与身份（`Session` / `user` / `Logout` / `ClearSession`） | [session.md](./session.md) | `Session` 容器、跨执行快照、HTTP cookie 会话 ✅；`ClearSession`/`Logout` 的语言层重置 ✅；cookie 失效/身份清理/TTL/容量/`user` 注入 📝 |
+| 会话与身份（`Session` / `user` / `Logout` / `ClearSession`） | [session.md](./session.md) | `Session` 容器、跨执行快照、HTTP cookie 会话 ✅；`ClearSession`/`Logout` 重置与 cookie 失效 ✅；`user` 身份清理/TTL/容量 🟡 |
 | `Enum`（字段值域） | [data-model.md](./data-model.md) §2.3 | ✅ 与 `Property` 一起校验；演进文档已定义 |
 
 **已从默认对象里删除**：`DataFormat` / `DataFilter` / `DataExtract`、`Config` / `RouteConfig`、

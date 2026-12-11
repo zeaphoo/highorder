@@ -50,6 +50,8 @@ pub struct App {
     entry: Hash,
     /// Data declarations and the global slot each one owns.
     data: Vec<DataDecl>,
+    /// The global `Logout` sets so a host can expire its session cookie.
+    logout_slot: Option<usize>,
 }
 
 impl App {
@@ -64,6 +66,7 @@ impl App {
     ) -> Result<Self, AppError> {
         let name = [program.entry()].to_type_hash();
         let data = std::mem::take(&mut program.data);
+        let logout_slot = program.unit.global_slot(&Hash::type_hash(["_ho_logout"]));
         let unit = Arc::new(program.unit);
 
         let hash = entry_hash(&unit, &name).ok_or(AppError::MissingEntry { hash: name })?;
@@ -75,6 +78,7 @@ impl App {
             context: Arc::new(context),
             entry: hash,
             data,
+            logout_slot,
         })
     }
 
@@ -120,6 +124,12 @@ impl App {
     #[inline]
     pub fn data(&self) -> &[DataDecl] {
         &self.data
+    }
+
+    /// The slot `Logout` sets, when the unit declares it.
+    #[inline]
+    pub fn logout_slot(&self) -> Option<usize> {
+        self.logout_slot
     }
 
     /// A machine for one execution.
