@@ -5,6 +5,7 @@
 //! thin wrappers around this crate.
 
 pub mod app;
+pub mod artifact;
 pub mod config;
 pub mod execute;
 pub mod functions;
@@ -17,6 +18,7 @@ pub mod state;
 pub mod store;
 
 pub use app::{App, AppError};
+pub use artifact::{build as build_artifact, ArtifactReport};
 pub use config::ServerConfig;
 pub use execute::{
     execute, execute_with_data, execute_with_data_status, execute_with_effects_status,

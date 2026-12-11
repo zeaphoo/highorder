@@ -9,6 +9,7 @@ description = "HighOrder core runtime: application router and HTTP server"
 anyhow.workspace = true
 futures-util.workspace = true
 getrandom.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tower.workspace = true

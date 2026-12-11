@@ -10,6 +10,10 @@ use std::path::{Path, PathBuf};
 
 /// Read one file or a directory into `(file name, source)` pairs.
 pub fn load_input(path: &Path) -> Result<Vec<(String, String)>, String> {
+    if crate::artifact::is_artifact(path) {
+        return crate::artifact::load_sources(path);
+    }
+
     let metadata = fs::metadata(path).map_err(|error| format!("{}: {error}", path.display()))?;
 
     if metadata.is_file() {
@@ -39,6 +43,15 @@ pub fn load_input(path: &Path) -> Result<Vec<(String, String)>, String> {
             Ok((file.display().to_string(), source))
         })
         .collect()
+}
+
+/// The directory relative `Serve` paths use for a source or artifact input.
+pub fn input_base(path: &Path) -> Result<PathBuf, String> {
+    if crate::artifact::is_artifact(path) {
+        return crate::artifact::load_base(path);
+    }
+
+    Ok(crate::artifact::base_of(path))
 }
 
 fn collect(directory: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {

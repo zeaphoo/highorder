@@ -129,6 +129,8 @@ highorder app.hola --serve       # 强制起服务（只有 Program 也可以走
 highorder shop/                  # 目录同理：只有 Program 才到控制台
 highorder shop/ --program hello  # 多个 Program 时选一个到控制台
 highorder                        # 起服务，但不加载应用（只有 /health）
+highorder build app.hola         # 校验并写 app.hob
+highorder app.hob                # 跑构建产物；应用仍然自动起服务
 highorder migrate app.hola --store data.json
 ```
 
@@ -139,6 +141,20 @@ highorder migrate app.hola --store data.json
 | `--program <name>` | 指定控制台入口；即使输入是应用也不起服务 |
 | `--session` / `--store` | 控制台执行用的 JSON 快照；`--store` 也给服务端用 |
 | `--host` / `--port` / `--assets` / `--log` | 服务端参数 |
+
+### 7.1 构建产物
+
+`highorder build INPUT [-o OUTPUT]` 先按正常路径编译一次（所以错误在构建期暴露），
+再写一个 `.hob` 文件；`INPUT` 可以是文件或目录，输出默认是输入换 `.hob` 扩展名。
+`.hob` 可以再作为位置参数交给同一个 `highorder`：控制台、Page、Service、迁移
+都走原来的入口规则，不需要另一套参数。
+
+v1 的 `.hob` 是**带版本号的输入包**：JSON 里保存原文件名与源码、`Serve` 相对路径
+用的基准目录，以及构建时的程序/页面/服务/迁移清单。加载时重新编译，因此
+round-trip 执行结果与源码一致；它不是缓存，改了源码不会悄悄改变产物。
+
+以后的格式版本可以把源码替换成序列化的 `Unit`，版本号已经在文件里；在做到那一步
+之前，不把 v1 叫做“字节码产物”。
 
 > 这一段是**最可能变**的：工具还在长（`build`、`watch`、默认端口、配置文件都可能加）。
 > 语言层只依赖一句"存在一个编译输入集合"，不依赖命令名。
@@ -158,7 +174,8 @@ highorder migrate app.hola --store data.json
 
 - **增量编译 / 缓存**：现在一次全编。变慢时的第一刀是让 `Component` 成为编译单元边界，
   但那要缓存与依赖图，不是语言层的事；
-- **`highorder build`**：产出序列化的 `Unit`（[vm-migration.md](./vm-migration.md) R3）；
+- **`highorder build`**：v1 已产出带源码的 `.hob`；下一步是把源码换成序列化的
+  `Unit`（[vm-migration.md](./vm-migration.md) R3），版本字段已预留；
 - **应用清单**（`App { }`）：如果真需要应用级配置（标题、默认页、权限、部署目标），
   那是新的顶层对象，而不是把文件列表写进语言；
 - **`--watch`**：开发时监听目录变化，重新编译——纯工具行为。

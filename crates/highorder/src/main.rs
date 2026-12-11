@@ -11,6 +11,7 @@
 //! highorder app.hola --serve         # force the server even for a Program-only input
 //! highorder shop/                    # same rule for every file in the directory
 //! highorder                          # serve, but load no application
+//! highorder build app.hola            # validate and write app.hob
 //! highorder migrate app.hola --store data.json
 //! ```
 //!
@@ -71,6 +72,16 @@ struct Cli {
 
 #[derive(Debug, Clone, Subcommand)]
 enum Command {
+    /// Compile an input and write a single-file build artifact.
+    Build {
+        /// Path to a `.hola` file or a directory of them.
+        input: PathBuf,
+
+        /// Output path; defaults to the input with a `.hob` extension.
+        #[arg(short, long, value_name = "PATH")]
+        output: Option<PathBuf>,
+    },
+
     /// Run declared migrations against a JSON store snapshot.
     Migrate {
         /// Path to a `.hola` file or a directory of them.
@@ -90,19 +101,32 @@ async fn main() -> anyhow::Result<()> {
         .with_env_filter(EnvFilter::new(cli.log.clone()))
         .init();
 
-    if let Some(Command::Migrate { file, store }) = cli.command {
-        let inputs = highorder_core::load_input(&file).map_err(anyhow::Error::msg)?;
-        let mut snapshot = highorder_core::load_snapshot(Some(&store))
-            .map_err(|error| anyhow::anyhow!(error.message))?;
+    match cli.command {
+        Some(Command::Build { input, output }) => {
+            let output = output.unwrap_or_else(|| highorder_core::artifact::default_path(&input));
+            let report =
+                highorder_core::build_artifact(&input, &output).map_err(anyhow::Error::msg)?;
+            println!(
+                "{}",
+                highorder_core::artifact::render_report(&input, &output, &report)
+            );
+            return Ok(());
+        }
+        Some(Command::Migrate { file, store }) => {
+            let inputs = highorder_core::load_input(&file).map_err(anyhow::Error::msg)?;
+            let mut snapshot = highorder_core::load_snapshot(Some(&store))
+                .map_err(|error| anyhow::anyhow!(error.message))?;
 
-        let reports = highorder_core::run_migrations(&inputs, &mut snapshot)
-            .await
-            .map_err(anyhow::Error::msg)?;
-        print!("{}", highorder_core::render_migrations(&reports));
+            let reports = highorder_core::run_migrations(&inputs, &mut snapshot)
+                .await
+                .map_err(anyhow::Error::msg)?;
+            print!("{}", highorder_core::render_migrations(&reports));
 
-        highorder_core::save_snapshot(Some(&store), &snapshot)
-            .map_err(|error| anyhow::anyhow!(error.message))?;
-        return Ok(());
+            highorder_core::save_snapshot(Some(&store), &snapshot)
+                .map_err(|error| anyhow::anyhow!(error.message))?;
+            return Ok(());
+        }
+        None => {}
     }
 
     if cli.input.is_none() && cli.program.is_some() {
@@ -250,6 +274,31 @@ mod tests {
 
         assert_eq!(cli.session, Some(PathBuf::from("session.json")));
         assert_eq!(cli.store, Some(PathBuf::from("store.json")));
+    }
+
+    #[test]
+    fn build_has_an_input_and_optional_output() {
+        let cli = Cli::try_parse_from(["highorder", "build", "app.hola"])
+            .expect("the subcommand should parse");
+
+        match cli.command {
+            Some(Command::Build { input, output }) => {
+                assert_eq!(input, PathBuf::from("app.hola"));
+                assert!(output.is_none());
+            }
+            other => panic!("expected build subcommand, got {other:?}"),
+        }
+
+        let cli = Cli::try_parse_from(["highorder", "build", "shop/", "--output", "dist/shop.hob"])
+            .expect("the output flag should parse");
+
+        match cli.command {
+            Some(Command::Build { input, output }) => {
+                assert_eq!(input, PathBuf::from("shop/"));
+                assert_eq!(output, Some(PathBuf::from("dist/shop.hob")));
+            }
+            other => panic!("expected build subcommand, got {other:?}"),
+        }
     }
 
     #[test]
