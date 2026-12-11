@@ -117,70 +117,23 @@ pub async fn run_file_with_console<C: Console + Send + Sync + 'static>(
     Ok(0)
 }
 
-fn load_snapshot(path: Option<&Path>) -> Result<BTreeMap<String, Value>, RunError> {
+pub fn load_snapshot(path: Option<&Path>) -> Result<BTreeMap<String, Value>, RunError> {
     let Some(path) = path else {
         return Ok(BTreeMap::new());
     };
 
-    if !path.exists() {
-        return Ok(BTreeMap::new());
-    }
-
-    let text = std::fs::read_to_string(path).map_err(|error| {
-        RunError::runtime(format!("{}: cannot read snapshot: {error}", path.display()))
-    })?;
-    let json = serde_json::from_str::<serde_json::Value>(&text).map_err(|error| {
-        RunError::runtime(format!(
-            "{}: invalid JSON snapshot: {error}",
-            path.display()
-        ))
-    })?;
-    let serde_json::Value::Object(entries) = json else {
-        return Err(RunError::runtime(format!(
-            "{}: a snapshot must be a JSON object",
-            path.display()
-        )));
-    };
-
-    Ok(entries
-        .iter()
-        .map(|(key, value)| (key.clone(), hola_http::json::to_value(value)))
-        .collect())
+    crate::store::load_json(path).map_err(|error| RunError::runtime(error.to_string()))
 }
 
-fn save_snapshot(path: Option<&Path>, snapshot: &BTreeMap<String, Value>) -> Result<(), RunError> {
+pub fn save_snapshot(
+    path: Option<&Path>,
+    snapshot: &BTreeMap<String, Value>,
+) -> Result<(), RunError> {
     let Some(path) = path else {
         return Ok(());
     };
 
-    let mut entries = serde_json::Map::new();
-    for (key, value) in snapshot {
-        entries.insert(key.clone(), hola_http::json::to_json(value));
-    }
-
-    let text =
-        serde_json::to_string_pretty(&serde_json::Value::Object(entries)).map_err(|error| {
-            RunError::runtime(format!(
-                "{}: cannot encode snapshot: {error}",
-                path.display()
-            ))
-        })?;
-
-    let temporary = path.with_extension("tmp");
-    std::fs::write(&temporary, text).map_err(|error| {
-        RunError::runtime(format!(
-            "{}: cannot write snapshot: {error}",
-            temporary.display()
-        ))
-    })?;
-    std::fs::rename(&temporary, path).map_err(|error| {
-        RunError::runtime(format!(
-            "{}: cannot replace snapshot: {error}",
-            path.display()
-        ))
-    })?;
-
-    Ok(())
+    crate::store::save_json(path, snapshot).map_err(|error| RunError::runtime(error.to_string()))
 }
 
 #[cfg(test)]

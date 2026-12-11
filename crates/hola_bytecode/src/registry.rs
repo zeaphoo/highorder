@@ -257,7 +257,7 @@ pub static OBJECTS: &[ObjectSpec] = &[
     row("Memory", Declaration, Specified, "data-model.md", "§5.1"),
     row("Session", Declaration, Specified, "session.md", "§2"),
     row("Store", Declaration, Specified, "data-model.md", "§5.3"),
-    row("Migration", Declaration, Specified, "migration.md", "§3"),
+    row("Migration", Declaration, Implemented, "migration.md", "§3"),
     // -- data commands ---------------------------------------------------
     row("Load", Data, Implemented, "data-model.md", "§6.1"),
     row("Save", Data, Implemented, "data-model.md", "§6.1"),

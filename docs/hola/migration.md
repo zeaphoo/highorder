@@ -3,7 +3,9 @@
 本文定义**模式变更的两半**：哪一半不用动数据（读侧规则），哪一半必须真跑一遍数据
 （`Migration`）。数据模型本身见 [data-model.md](./data-model.md)。
 
-> 状态：**规范草案，未实现**。
+> 状态：**已实现**。编译器把每个 `Migration` 降成一个处理单批的合成 Program；
+> `highorder migrate FILE --store PATH` 负责循环、暂停、记账、空库基线与 JSON 快照。
+> 失败目前报告数量，逐行 ID 列表待补。
 
 ## 1. 先分清哪一半
 

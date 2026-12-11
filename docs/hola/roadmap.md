@@ -7,7 +7,8 @@
 和 `crates/hola_bytecode/src/registry.rs` 为准。
 
 > 状态：P0（基建）、P3a（值层纯函数）、P3b（`bigint`/`decimal`）、P3c（正则）、
-> P3d（高阶函数）、P1（流控）、P2（失败）、P4（Memory 数据层）已完成；下一步 P5。
+> P3d（高阶函数）、P1（流控）、P2（失败）、P4（数据层）、P5（Store/Session/迁移）已完成；
+> 下一步 P6。
 
 ## 1. 原则
 
@@ -229,7 +230,7 @@ file id；CLI 位置参数接受文件或目录。
 `Property.unique` 与 `ValidateLocals` 兼容写法也已落地。
 未做：`Store`/`Session`、`Property.validate` / `Validate.validate`。
 
-### P5 Store + Session + Migration（已开始）
+### P5 Store + Session + Migration（✅ 已完成）
 
 已完成：`Session` / `Store` 声明、`session.` / `object.` 地址、跨容器重名检查、
 多块同名声明合并；P4 数据动词可在三种地址上运行。`Session` / `Store` 已支持跨执行
@@ -239,8 +240,9 @@ file id；CLI 位置参数接受文件或目录。
 `ClearSession` / `Logout` 已接通（重置每个 `session.*` 槽），`Logout` 会让 `/run`
 返回过期 cookie 并丢弃服务端快照。
 Session TTL/容量（LRU 淘汰）已接入 `AppState`。
-`user` 只读根变量与默认匿名对象已落地，支持 `App::execute_with_context` 注入。
-剩余：HTTP 认证与身份清理/登录重签、可替换的 Store 后端、`Migration`。
+`user` 只读根变量与默认匿名对象已落地，支持 `App::execute_with_context` 注入；
+`StoreBackend`（内存/JSON）可替换，`highorder migrate` 已支持顺序、分批、暂停、幂等、
+记账与空库基线。宿主真实认证接线与迁移失败逐行 ID 报告留作加固项。
 
 **范围**：`Store` 后端、`Session` 后端与宿主接口、`user` 注入、`Logout`/`ClearSession`、
 `Migration` 与 `highorder migrate`。

@@ -31,6 +31,11 @@ pub async fn serve(config: ServerConfig) -> anyhow::Result<()> {
         }
     };
 
+    if let Some(path) = config.store() {
+        tracing::info!(store = %path.display(), "persisting the Store to a JSON snapshot");
+        state = state.with_store_backend(Arc::new(crate::store::JsonStore::new(path)));
+    }
+
     if let Some(dir) = config.assets() {
         if !dir.join("index.html").is_file() {
             anyhow::bail!(

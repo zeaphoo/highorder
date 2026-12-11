@@ -20,6 +20,7 @@ use hola_parser::ast::{
 
 use crate::{
     CompileError, CompiledFile, CompiledProgram, DataContainer, DataDecl, FunctionRegistry,
+    MigrationDecl,
 };
 
 /// The parser's span type: byte offsets, as the AST records them.
@@ -141,6 +142,218 @@ pub fn compile_with(
     compile_with_source(root, registry, "<ast>", Vec::new())
 }
 
+/// Collect `Migration` declarations and lower each one to a synthetic Program
+/// that processes exactly one batch (`pending`, then the body for each row).
+///
+/// The host loops over batches; the language does not need a `while`.
+fn collect_migrations(
+    root: &AstRoot,
+) -> Result<(Vec<ObjectNode>, Vec<MigrationDecl>), CompileError> {
+    let mut programs = Vec::new();
+    let mut declarations = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    for migration in root
+        .objects
+        .iter()
+        .filter(|object| object.name == "Migration")
+    {
+        let name = migration
+            .properties
+            .get("name")
+            .and_then(|value| match &value.kind {
+                PropertyValueKind::Literal(LiteralKind::String(name)) => Some(name.clone()),
+                _ => None,
+            })
+            .ok_or_else(|| {
+                CompileError::new("Migration.name must be a string literal")
+                    .at(migration.name_span_or_whole(), migration.span)
+                    .with_file(migration.file)
+            })?;
+
+        if !seen.insert(name.clone()) {
+            return Err(
+                CompileError::new(format!("duplicate Migration name `{name}`"))
+                    .at(migration.name_span_or_whole(), migration.span)
+                    .with_file(migration.file),
+            );
+        }
+
+        let pause_ms = migration
+            .properties
+            .get("pause_ms")
+            .map(|value| match &value.kind {
+                PropertyValueKind::Literal(LiteralKind::Number(NumberValue::Int(ms)))
+                    if *ms >= 0 =>
+                {
+                    Ok(*ms as u64)
+                }
+                _ => Err(
+                    CompileError::new("Migration.pause_ms must be a non-negative int")
+                        .at(value.span, value.span)
+                        .with_file(migration.file),
+                ),
+            })
+            .transpose()?
+            .unwrap_or(0);
+
+        let Some(pending) = migration.properties.get("pending") else {
+            return Err(CompileError::new("Migration.pending is required")
+                .at(migration.name_span_or_whole(), migration.span)
+                .with_file(migration.file));
+        };
+        let PropertyValueKind::Object(pending) = &pending.kind else {
+            return Err(
+                CompileError::new("Migration.pending must be a Query object")
+                    .at(pending.span, pending.span)
+                    .with_file(migration.file),
+            );
+        };
+        if pending.name != "Query" {
+            return Err(
+                CompileError::new("Migration.pending must be a Query object")
+                    .at(pending.name_span_or_whole(), pending.span)
+                    .with_file(migration.file),
+            );
+        }
+        if pending.properties.get("into").is_some() {
+            return Err(CompileError::new("Migration.pending cannot have `into`")
+                .at(pending.name_span_or_whole(), pending.span)
+                .with_file(migration.file));
+        }
+        if migration.children.is_empty() {
+            return Err(
+                CompileError::new("Migration needs at least one body command")
+                    .at(migration.name_span_or_whole(), migration.span)
+                    .with_file(migration.file),
+            );
+        }
+
+        let table = pending
+            .properties
+            .get("from")
+            .and_then(|value| match &value.kind {
+                PropertyValueKind::Literal(LiteralKind::String(table)) => Some(table.clone()),
+                _ => None,
+            })
+            .ok_or_else(|| {
+                CompileError::new("Migration.pending.from must be a string literal")
+                    .at(pending.name_span_or_whole(), pending.span)
+                    .with_file(migration.file)
+            })?;
+
+        let span = migration.span;
+        let empty = ParserSpan::empty();
+
+        let mut query = pending.clone();
+        query.properties.insert_at(
+            "into",
+            empty,
+            PropertyValue::new(
+                PropertyValueKind::Literal(LiteralKind::String("__migration_rows".to_owned())),
+                span,
+            ),
+        );
+        if query.properties.get("limit").is_none() {
+            query.properties.insert_at(
+                "limit",
+                empty,
+                PropertyValue::new(
+                    PropertyValueKind::Literal(LiteralKind::Number(NumberValue::Int(500))),
+                    span,
+                ),
+            );
+        }
+
+        let over = Expr::new(
+            ExprKind::Get(
+                Box::new(Expr::new(ExprKind::Variable("locals".to_owned()), span)),
+                "__migration_rows".to_owned(),
+            ),
+            span,
+        );
+
+        let mut each = ObjectNode {
+            file: migration.file,
+            name: "Each".to_owned(),
+            name_span: Some(empty),
+            span,
+            properties: Properties::new(),
+            children: migration.children.clone(),
+        };
+        each.properties.insert_at(
+            "over",
+            empty,
+            PropertyValue::new(PropertyValueKind::Expression(over), span),
+        );
+        if let Some(on_error) = migration.properties.get("on_error") {
+            each.properties
+                .insert_at("on_error", empty, on_error.clone());
+        }
+
+        let mut local = ObjectNode {
+            file: migration.file,
+            name: "LocalValue".to_owned(),
+            name_span: Some(empty),
+            span,
+            properties: Properties::new(),
+            children: Vec::new(),
+        };
+        local.properties.insert_at(
+            "field",
+            empty,
+            PropertyValue::new(
+                PropertyValueKind::Literal(LiteralKind::String("__migration_rows".to_owned())),
+                span,
+            ),
+        );
+
+        let program_name = format!("__migration__{name}");
+
+        let mut properties = Properties::new();
+        properties.insert_at(
+            "name",
+            empty,
+            PropertyValue::new(
+                PropertyValueKind::Literal(LiteralKind::String(program_name.clone())),
+                span,
+            ),
+        );
+
+        let result = Expr::new(
+            ExprKind::Get(
+                Box::new(Expr::new(ExprKind::Variable("locals".to_owned()), span)),
+                "__migration_rows".to_owned(),
+            ),
+            span,
+        );
+        properties.insert_at(
+            "result",
+            empty,
+            PropertyValue::new(PropertyValueKind::Expression(result), span),
+        );
+
+        programs.push(ObjectNode {
+            file: migration.file,
+            name: "Program".to_owned(),
+            name_span: Some(empty),
+            span,
+            properties,
+            children: vec![query, each, local],
+        });
+
+        declarations.push(MigrationDecl {
+            name,
+            pause_ms,
+            program: program_name,
+            table,
+        });
+    }
+
+    declarations.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok((programs, declarations))
+}
+
 /// Compile an AST together with the source it came from.
 ///
 /// `line_starts` is the byte offset of every line start, produced by
@@ -165,13 +378,14 @@ pub fn compile_with_sources(
     registry: &FunctionRegistry,
     sources: Vec<(String, Vec<usize>)>,
 ) -> Result<CompiledFile, CompileError> {
-    let programs: Vec<&ObjectNode> = root
+    let user_programs: Vec<&ObjectNode> = root
         .objects
         .iter()
         .filter(|object| object.name == "Program")
         .collect();
+    let (migration_programs, migrations) = collect_migrations(root)?;
 
-    if programs.is_empty() {
+    if user_programs.is_empty() && migration_programs.is_empty() {
         return Err(CompileError::new(
             "no Program entry found; use `highorder serve` for Page-based apps",
         ));
@@ -179,17 +393,17 @@ pub fn compile_with_sources(
 
     let mut warnings = Vec::new();
 
-    if programs.len() == 1 {
-        if program_name(programs[0])?.is_none() {
+    if user_programs.len() == 1 {
+        if program_name(user_programs[0])?.is_none() {
             warnings.push(
                 "Program has no name; it can be run directly but cannot be selected with --program"
                     .to_owned(),
             );
         }
-    } else {
-        let mut seen = std::collections::HashSet::with_capacity(programs.len());
+    } else if !user_programs.is_empty() {
+        let mut seen = std::collections::HashSet::with_capacity(user_programs.len());
 
-        for (index, program) in programs.iter().enumerate() {
+        for (index, program) in user_programs.iter().enumerate() {
             let Some(name) = program_name(program)? else {
                 return Err(CompileError::new(format!(
                     "multiple Programs require names; Program #{} has no name",
@@ -204,6 +418,12 @@ pub fn compile_with_sources(
             }
         }
     }
+
+    let programs: Vec<&ObjectNode> = user_programs
+        .iter()
+        .copied()
+        .chain(migration_programs.iter())
+        .collect();
 
     let (functions, actions) = collect_callables(root, &sources)?;
     let memory = collect_memory(root)?;
@@ -246,6 +466,7 @@ pub fn compile_with_sources(
 
     Ok(CompiledFile {
         programs: compiled,
+        migrations,
         warnings,
     })
 }
@@ -1148,7 +1369,18 @@ impl<'r> Compiler<'r> {
             self.compile_commands(&commands)?;
         }
 
-        self.emit(Kind::ReturnUnit);
+        match program.properties.get("result") {
+            Some(value) => {
+                let result = self.alloc();
+                self.compile_property(value, result)?;
+                self.emit(Kind::Return {
+                    addr: Address::new(result),
+                });
+            }
+            None => {
+                self.emit(Kind::ReturnUnit);
+            }
+        }
 
         let size = self.next_slot;
         self.unit
@@ -1408,6 +1640,11 @@ impl<'r> Compiler<'r> {
             "Aggregate" => return self.compile_aggregate(node),
             "Validate" | "ValidateLocals" => return self.compile_validate(node),
             "ClearSession" | "Logout" => return self.compile_clear_session(node),
+            "LocalValue" => {
+                let out = self.alloc();
+                self.compile_local_value(node, out)?;
+                return Ok(Some(out));
+            }
             "Transaction" => return self.compile_transaction(node),
             "InvokeFunction" => return self.compile_invoke_function(node),
             "InvokeAction" => return self.compile_invoke_action(node),

@@ -12,6 +12,8 @@ pub struct ServerConfig {
     program: Option<PathBuf>,
     /// The directory holding the built web client, when one is configured.
     assets: Option<PathBuf>,
+    /// The JSON file backing the Store, when one is configured.
+    store: Option<PathBuf>,
 }
 
 impl Default for ServerConfig {
@@ -21,6 +23,7 @@ impl Default for ServerConfig {
             port: 8080,
             program: None,
             assets: None,
+            store: None,
         }
     }
 }
@@ -32,6 +35,7 @@ impl ServerConfig {
             port,
             program: None,
             assets: None,
+            store: None,
         }
     }
 
@@ -63,6 +67,19 @@ impl ServerConfig {
     #[inline]
     pub fn assets(&self) -> Option<&Path> {
         self.assets.as_deref()
+    }
+
+    /// Persist the Store to `path` (JSON).
+    #[must_use]
+    pub fn with_store(mut self, path: impl Into<PathBuf>) -> Self {
+        self.store = Some(path.into());
+        self
+    }
+
+    /// The Store backend file, if one is configured.
+    #[inline]
+    pub fn store(&self) -> Option<&Path> {
+        self.store.as_deref()
     }
 
     /// Resolves the configuration into a socket address.

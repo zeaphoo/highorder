@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 use hola_bytecode::value::Value;
 use tokio::sync::{Mutex, Semaphore};
 
+use crate::store::{MemoryStore, StoreBackend};
+
 use crate::app::App;
 use crate::execute::Limits;
 
@@ -41,8 +43,8 @@ pub struct AppState {
     session_ttl: Option<Duration>,
     /// How many sessions are held; the oldest is evicted first.
     session_capacity: usize,
-    /// Store snapshot shared by every request of this server.
-    store: Arc<Mutex<BTreeMap<String, Value>>>,
+    /// Store backend shared by every request of this server.
+    store: Arc<dyn StoreBackend>,
     /// Monotonic id source; the host owns session identity (`session.md` §2).
     next_session: Arc<AtomicU64>,
 }
@@ -64,7 +66,7 @@ impl AppState {
             sessions: Arc::new(Mutex::new(BTreeMap::new())),
             session_ttl: None,
             session_capacity: DEFAULT_SESSION_CAPACITY,
-            store: Arc::new(Mutex::new(BTreeMap::new())),
+            store: Arc::new(MemoryStore::new()),
             next_session: Arc::new(AtomicU64::new(1)),
         }
     }
@@ -177,19 +179,43 @@ impl AppState {
         );
     }
 
+    /// Rotate a session id, keeping its data (`session.md` §2.1).
+    ///
+    /// A host calls this after login so a pre-login cookie cannot become an
+    /// authenticated session.
+    pub async fn renew_session(&self, id: &str) -> String {
+        let mut sessions = self.sessions.lock().await;
+        let entry = sessions.remove(id);
+        let next = self.next_session_id();
+
+        if let Some(mut entry) = entry {
+            entry.touched = Instant::now();
+            sessions.insert(next.clone(), entry);
+        }
+
+        next
+    }
+
     /// Forget a session (logout or expiry).
     pub async fn remove_session(&self, id: &str) {
         self.sessions.lock().await.remove(id);
     }
 
+    /// Replace the store backend (JSON file, SQLite adapter, …).
+    #[must_use]
+    pub fn with_store_backend(mut self, backend: Arc<dyn StoreBackend>) -> Self {
+        self.store = backend;
+        self
+    }
+
     /// The store snapshot shared by this server.
     pub async fn store(&self) -> BTreeMap<String, Value> {
-        self.store.lock().await.clone()
+        self.store.load().unwrap_or_default()
     }
 
     /// Replace the store snapshot after an execution.
     pub async fn save_store(&self, snapshot: BTreeMap<String, Value>) {
-        *self.store.lock().await = snapshot;
+        let _ = self.store.save(&snapshot);
     }
 
     /// How many live sessions are currently held.
@@ -295,6 +321,20 @@ mod tests {
 
     fn empty() -> BTreeMap<String, Value> {
         BTreeMap::new()
+    }
+
+    #[tokio::test]
+    async fn renewing_a_session_keeps_its_data_under_a_new_id() {
+        let state = AppState::new(None);
+        let mut data = BTreeMap::new();
+        data.insert("session.wizard".to_owned(), Value::integer(2));
+        state.save_session("old".to_owned(), data.clone()).await;
+
+        let next = state.renew_session("old").await;
+
+        assert_ne!(next, "old");
+        assert!(state.session("old").await.is_empty());
+        assert_eq!(state.session(&next).await, data);
     }
 
     #[tokio::test]

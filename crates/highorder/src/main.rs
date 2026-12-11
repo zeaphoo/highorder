@@ -36,6 +36,10 @@ struct Cli {
     /// Directory of the built web client, served on `/`.
     #[arg(long, value_name = "DIR")]
     assets: Option<PathBuf>,
+
+    /// JSON file backing the Store for the HTTP server.
+    #[arg(long, value_name = "PATH")]
+    store: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Subcommand)]
@@ -56,6 +60,16 @@ enum Command {
         /// JSON file for the cross-execution store snapshot.
         #[arg(long, value_name = "PATH")]
         store: Option<PathBuf>,
+    },
+
+    /// Run declared migrations against a JSON store snapshot.
+    Migrate {
+        /// Path to a `.hola` file or a directory of them.
+        file: PathBuf,
+
+        /// JSON file holding the store snapshot.
+        #[arg(long, value_name = "PATH")]
+        store: PathBuf,
     },
 }
 
@@ -90,6 +104,20 @@ async fn main() -> anyhow::Result<()> {
                 }
             }
         }
+        Some(Command::Migrate { file, store }) => {
+            let inputs = highorder_core::load_input(&file).map_err(anyhow::Error::msg)?;
+            let mut snapshot = highorder_core::load_snapshot(Some(&store))
+                .map_err(|error| anyhow::anyhow!(error.message))?;
+
+            let reports = highorder_core::run_migrations(&inputs, &mut snapshot)
+                .await
+                .map_err(anyhow::Error::msg)?;
+            print!("{}", highorder_core::render_migrations(&reports));
+
+            highorder_core::save_snapshot(Some(&store), &snapshot)
+                .map_err(|error| anyhow::anyhow!(error.message))?;
+            Ok(())
+        }
         None => {
             let config = ServerConfig::new(cli.host, cli.port);
 
@@ -100,6 +128,11 @@ async fn main() -> anyhow::Result<()> {
 
             let config = match cli.assets {
                 Some(assets) => config.with_assets(assets),
+                None => config,
+            };
+
+            let config = match cli.store {
+                Some(store) => config.with_store(store),
                 None => config,
             };
 

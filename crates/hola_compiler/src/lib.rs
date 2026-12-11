@@ -61,10 +61,21 @@ impl CompiledProgram {
     }
 }
 
+/// One declared `Migration`, exposed as a synthetic batch `Program`.
+#[derive(Debug, Clone)]
+pub struct MigrationDecl {
+    pub name: String,
+    pub pause_ms: u64,
+    pub program: String,
+    /// The table `pending.from` reads; used for the empty-store baseline.
+    pub table: String,
+}
+
 /// Result of compiling a Hola file.
 #[derive(Debug)]
 pub struct CompiledFile {
     pub programs: Vec<CompiledProgram>,
+    pub migrations: Vec<MigrationDecl>,
     pub warnings: Vec<String>,
 }
 
@@ -397,6 +408,7 @@ mod tests {
                     data: Vec::new(),
                 })
                 .collect(),
+            migrations: Vec::new(),
             warnings: Vec::new(),
         }
     }
