@@ -159,3 +159,113 @@ Page {
     assert_eq!(meta.get("index").and_then(Value::as_signed), Some(0));
     assert_eq!(meta.get("id").and_then(Value::as_signed), Some(0));
 }
+#[test]
+fn hooks_load_runs_before_the_tree_is_rendered() {
+    let source = r#"
+Store {
+    Schema {
+        name: "todo"
+        Property { name: "title" data_type: "string" }
+    }
+}
+
+Page {
+    name: "hooks"
+    route: "/hooks"
+    hooks: {
+        load: {
+            handlers: [
+                Query { from: "object.todo" into: "todos" }
+            ]
+        }
+    }
+    elements: [
+        PlainText { text: {{ locals.todos[0].title }} }
+    ]
+}
+"#;
+    let compiled = compile_source_with(source, &highorder_core::functions::standard())
+        .expect("the page should compile");
+    let program = compiled.pages[0].program.clone();
+    let console = Shared::new(MemoryConsole::new());
+    let app = App::from_file(compiled, Some(&program), |context| {
+        ConsoleHost::new(console).install(context);
+    })
+    .expect("the page app should assemble");
+
+    let mut row = Object::new();
+    row.insert("_id", Value::integer(0));
+    row.insert("title", Value::string("loaded"));
+    let mut store = std::collections::BTreeMap::new();
+    store.insert(
+        "object.todo".to_owned(),
+        Value::vec(vec![Value::object(row)]),
+    );
+
+    let (tree, _) = app.execute_with_store(&store, []).expect("render");
+    let tree = object(&tree);
+    let children = tree.get("children").expect("children").clone();
+    let first = object(&children.as_vec().expect("a list")[0]);
+    let props = first.get("props").expect("props").clone();
+    let props = props.as_object().expect("props");
+    assert_eq!(
+        props
+            .get("text")
+            .and_then(|value| value.as_string().map(|s| s.as_str().to_owned())),
+        Some("loaded".to_owned())
+    );
+}
+
+#[test]
+fn datatable_data_runs_the_query_into_props_rows() {
+    let source = r#"
+Store {
+    Schema {
+        name: "todo"
+        Property { name: "title" data_type: "string" }
+    }
+}
+
+Page {
+    name: "table"
+    route: "/table"
+    elements: [
+        DataTable {
+            name: "todos"
+            data: Query { from: "object.todo" order_by: "_id" }
+            TableColumn { name: "title" data: {{ it.title }} }
+        }
+    ]
+}
+"#;
+    let compiled = compile_source_with(source, &highorder_core::functions::standard())
+        .expect("the page should compile");
+    let program = compiled.pages[0].program.clone();
+    let console = Shared::new(MemoryConsole::new());
+    let app = App::from_file(compiled, Some(&program), |context| {
+        ConsoleHost::new(console).install(context);
+    })
+    .expect("the page app should assemble");
+
+    let row = |id: i64, title: &str| {
+        let mut object = Object::new();
+        object.insert("_id", Value::integer(id));
+        object.insert("title", Value::string(title));
+        Value::object(object)
+    };
+    let mut store = std::collections::BTreeMap::new();
+    store.insert(
+        "object.todo".to_owned(),
+        Value::vec(vec![row(0, "a"), row(1, "b")]),
+    );
+
+    let (tree, _) = app.execute_with_store(&store, []).expect("render");
+    let tree = object(&tree);
+    let children = tree.get("children").expect("children").clone();
+    let table = object(&children.as_vec().expect("a list")[0]);
+    let props = table.get("props").expect("props").clone();
+    let props = props.as_object().expect("props");
+    let rows = props.get("rows").expect("rows").clone();
+    assert_eq!(rows.as_vec().expect("a list").len(), 2);
+    assert!(props.get("data").is_none(), "the query itself is not sent");
+}

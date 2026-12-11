@@ -142,6 +142,70 @@ pub fn compile_with(
     compile_with_source(root, registry, "<ast>", Vec::new())
 }
 
+/// The `hooks.load.handlers` commands, which run before a Page renders.
+fn page_load_commands(page: &ObjectNode) -> Result<Vec<ObjectNode>, CompileError> {
+    let Some(hooks) = page.properties.get("hooks") else {
+        return Ok(Vec::new());
+    };
+
+    let load = match &hooks.kind {
+        PropertyValueKind::Object(hooks) => hooks.properties.get("load"),
+        PropertyValueKind::List(items) => items.iter().find_map(|item| {
+            let PropertyValueKind::Object(hook) = &item.kind else {
+                return None;
+            };
+            let is_load = hook
+                .properties
+                .get("name")
+                .and_then(|value| match &value.kind {
+                    PropertyValueKind::Literal(LiteralKind::String(name)) => {
+                        Some(name.as_str() == "load")
+                    }
+                    _ => None,
+                })
+                .unwrap_or(false);
+            is_load.then(|| hook.properties.get("handlers")).flatten()
+        }),
+        _ => None,
+    };
+
+    let Some(load) = load else {
+        return Ok(Vec::new());
+    };
+    let PropertyValueKind::Object(load) = &load.kind else {
+        return Err(CompileError::new("Page.hooks.load must be an object")
+            .at(load.span, load.span)
+            .with_file(page.file));
+    };
+    let Some(handlers) = load.properties.get("handlers") else {
+        return Ok(Vec::new());
+    };
+
+    let mut commands = Vec::new();
+    match &handlers.kind {
+        PropertyValueKind::Object(command) => commands.push(command.clone()),
+        PropertyValueKind::List(items) => {
+            for item in items {
+                let PropertyValueKind::Object(command) = &item.kind else {
+                    return Err(CompileError::new("Page hooks handlers must be commands")
+                        .at(item.span, item.span)
+                        .with_file(page.file));
+                };
+                commands.push(command.clone());
+            }
+        }
+        _ => {
+            return Err(
+                CompileError::new("Page hooks handlers must be a command or list")
+                    .at(handlers.span, handlers.span)
+                    .with_file(page.file),
+            )
+        }
+    }
+
+    Ok(commands)
+}
+
 /// Collect `Page` declarations into synthetic render Programs.
 fn collect_pages(root: &AstRoot) -> Result<(Vec<ObjectNode>, Vec<PageDecl>), CompileError> {
     let mut programs = Vec::new();
@@ -212,7 +276,7 @@ fn collect_pages(root: &AstRoot) -> Result<(Vec<ObjectNode>, Vec<PageDecl>), Com
             name_span: Some(empty),
             span,
             properties,
-            children: Vec::new(),
+            children: page_load_commands(page)?,
         });
         declarations.push(PageDecl {
             name,
@@ -1502,6 +1566,7 @@ impl<'r> Compiler<'r> {
     ) -> Result<(), CompileError> {
         let props = self.alloc();
         self.compile_render_props(object, props)?;
+        self.compile_render_data(object, props)?;
 
         let children = self.alloc();
         self.compile_render_children(object, children)?;
@@ -1661,6 +1726,51 @@ impl<'r> Compiler<'r> {
         });
         self.jump_to(loop_start);
         self.place_label(done);
+
+        Ok(())
+    }
+
+    /// `DataTable.data: Query` runs on the server and lands in `props.rows`
+    /// (`page.md` §2.1).
+    fn compile_render_data(
+        &mut self,
+        object: &ObjectNode,
+        props: usize,
+    ) -> Result<(), CompileError> {
+        let Some(data) = object.properties.get("data") else {
+            return Ok(());
+        };
+        let PropertyValueKind::Object(query) = &data.kind else {
+            return Ok(());
+        };
+        if query.name != "Query" {
+            return Ok(());
+        }
+
+        let mut query = query.clone();
+        query.properties.insert_at(
+            "into",
+            ParserSpan::empty(),
+            PropertyValue::new(
+                PropertyValueKind::Literal(LiteralKind::String("__render_data".to_owned())),
+                query.span,
+            ),
+        );
+        let rows = self.compile_query(&query)?.ok_or_else(|| {
+            CompileError::new("DataTable.data could not be compiled").at(query.span, query.span)
+        })?;
+
+        let key = self.alloc();
+        let key_string = self.unit.insert_string("rows");
+        self.emit(Kind::String {
+            slot: key_string,
+            out: Output::keep(Address::new(key)),
+        });
+        self.emit(Kind::IndexSet {
+            target: Address::new(props),
+            index: Address::new(key),
+            value: Address::new(rows),
+        });
 
         Ok(())
     }

@@ -7,7 +7,8 @@
 > `{ kind, type, props, children }`；服务端按精确/`:param` 路由注册 GET，返回
 > `{ page, url, revision, tree, effects }`，同会话同页面 revision 递增。
 > `Foreach.model` 的 Query、`it`/`it_index`、`meta` 求值与 `visible` 隐藏已接入；
-> `events`/`values`、`hooks`、`DataTable.data`、POST 事件与客户端资源协商尚未接入。
+> `hooks.load.handlers`、`DataTable.data → props.rows` 已接入；`events`/`values`、
+> 其他 hooks、POST 事件与客户端资源协商尚未接入。
 
 ## 1. 模型
 
