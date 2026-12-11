@@ -995,6 +995,8 @@ struct Compiler<'r> {
     id_slot: usize,
     /// Set to `true` by `Logout` so the host can expire the session cookie.
     logout_slot: usize,
+    /// The read-only `user` context injected by the host.
+    user_slot: usize,
 }
 
 impl<'r> Compiler<'r> {
@@ -1042,6 +1044,7 @@ impl<'r> Compiler<'r> {
             globals: std::collections::HashMap::new(),
             id_slot: 0,
             logout_slot: 0,
+            user_slot: 0,
         }
     }
 
@@ -1173,6 +1176,15 @@ impl<'r> Compiler<'r> {
             Hash::type_hash(["_ho_logout"]),
             Some(ConstValue::Bool(false)),
         );
+
+        let mut user = std::collections::BTreeMap::new();
+        user.insert("anonymous".to_owned(), ConstValue::Bool(true));
+        user.insert("id".to_owned(), ConstValue::Null);
+        user.insert("name".to_owned(), ConstValue::Null);
+        user.insert("roles".to_owned(), ConstValue::Vec(Vec::new()));
+        self.user_slot = self
+            .unit
+            .declare_global(Hash::type_hash(["user"]), Some(ConstValue::Object(user)));
     }
 
     fn compile_function(&mut self, function: &FunctionDef) -> Result<(), CompileError> {
@@ -3893,6 +3905,13 @@ impl<'r> Compiler<'r> {
                             .at(expr.span, expr.span),
                     ),
                 },
+                "user" => {
+                    self.emit(Kind::GlobalGet {
+                        slot: self.user_slot,
+                        out,
+                    });
+                    Ok(())
+                }
                 "it" => match self.it_slot {
                     Some(slot) => {
                         self.emit(Kind::Copy {

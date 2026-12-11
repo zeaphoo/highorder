@@ -314,7 +314,7 @@ arguments       = expression { "," expression } ;
 | 变量 | 是什么 | 在哪存在 | 可写吗 | 状态 |
 |---|---|---|---|---|
 | `locals` | 当前对象作用域的局部值 | 全程序 | `into:` 写 | ✅ 已实现（`Program.locals`，[design.md](./design.md) §2.1） |
-| `user` | 当前请求的身份 | 全程序 | ❌ 只读 | 📝 [session.md](./session.md) §3 |
+| `user` | 当前请求的身份 | 全程序 | ❌ 只读 | ✅ 默认匿名 + 宿主注入（[session.md](./session.md) §3）；HTTP 认证 📝 |
 | `it` | 当前行 / 元素 | `Query.filter`、`Aggregate.filter`、`Each` 体、`Foreach` 体 | ❌ | 📝 [flow.md](./flow.md) §3.3、[query.md](./query.md) §3 |
 | `it_index` | `Foreach` 当前行序号（从 0 开始） | `Foreach` 体（渲染位置） | ❌ | 📝 [page.md](./page.md) §2.2 |
 | `error` | 当前失败的描述 | `on_error` 体 | ❌ | 📝 [failure.md](./failure.md) §6 |

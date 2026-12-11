@@ -1,0 +1,9 @@
+// spec: session.md §3
+// tags: session user anonymous
+// output:
+// true:null:0
+Program {
+    ConsoleOut {
+        text: {{ str(user.anonymous) + ":" + str(user.id) + ":" + str(len(user.roles)) }}
+    }
+}

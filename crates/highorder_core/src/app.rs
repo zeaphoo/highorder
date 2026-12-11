@@ -52,6 +52,8 @@ pub struct App {
     data: Vec<DataDecl>,
     /// The global `Logout` sets so a host can expire its session cookie.
     logout_slot: Option<usize>,
+    /// The read-only `user` global.
+    user_slot: Option<usize>,
 }
 
 impl App {
@@ -67,6 +69,7 @@ impl App {
         let name = [program.entry()].to_type_hash();
         let data = std::mem::take(&mut program.data);
         let logout_slot = program.unit.global_slot(&Hash::type_hash(["_ho_logout"]));
+        let user_slot = program.unit.global_slot(&Hash::type_hash(["user"]));
         let unit = Arc::new(program.unit);
 
         let hash = entry_hash(&unit, &name).ok_or(AppError::MissingEntry { hash: name })?;
@@ -79,6 +82,7 @@ impl App {
             entry: hash,
             data,
             logout_slot,
+            user_slot,
         })
     }
 
@@ -164,18 +168,22 @@ impl App {
         vm.call(self.entry, args)
     }
 
-    /// Run one execution with caller-held `Session` and `Store` snapshots.
+    /// Run one execution with caller-held snapshots and an injected `user`.
     ///
-    /// Maps are keyed by the language address (`session.<name>` /
-    /// `object.<name>`). Values seed the slots before the entry runs and every
-    /// slot of the corresponding container is copied back afterwards.
-    pub fn execute_with_data(
+    /// `user` is a read-only object (`{ anonymous, id, name, roles, … }`);
+    /// `None` keeps the anonymous default the compiler installs.
+    pub fn execute_with_context(
         &self,
         session: &BTreeMap<String, Value>,
         store: &BTreeMap<String, Value>,
+        user: Option<&Value>,
         args: impl IntoIterator<Item = Value>,
     ) -> Result<(Value, BTreeMap<String, Value>, BTreeMap<String, Value>), VmError> {
         let mut vm = self.vm();
+
+        if let (Some(slot), Some(user)) = (self.user_slot, user) {
+            vm.globals().set(slot, user.clone())?;
+        }
 
         for decl in &self.data {
             let seed = match decl.container {
@@ -207,6 +215,21 @@ impl App {
         }
 
         Ok((value, next_session, next_store))
+    }
+
+    /// Run one execution with caller-held `Session` and `Store` snapshots.
+    /// Run one execution with caller-held `Session` and `Store` snapshots.
+    ///
+    /// Maps are keyed by the language address (`session.<name>` /
+    /// `object.<name>`). Values seed the slots before the entry runs and every
+    /// slot of the corresponding container is copied back afterwards.
+    pub fn execute_with_data(
+        &self,
+        session: &BTreeMap<String, Value>,
+        store: &BTreeMap<String, Value>,
+        args: impl IntoIterator<Item = Value>,
+    ) -> Result<(Value, BTreeMap<String, Value>, BTreeMap<String, Value>), VmError> {
+        self.execute_with_context(session, store, None, args)
     }
 
     /// Run one execution with a caller-held `Session` snapshot.
