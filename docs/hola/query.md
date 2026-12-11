@@ -3,7 +3,8 @@
 本文定义**从表里读一批行**这件事：`Query` 与 `Aggregate`。
 
 > 状态：**部分实现**：`Query.from` + `filter` + `order_by`/`limit`/`offset`/
-> `total_into`/`into` 已在 `Memory` 上落地；`Aggregate` 与 `Schema.index` 未实现。
+> `Query` 的 `filter`/`order_by`/`limit`/`offset`/`total_into`/`into` 已在 `Memory` 上落地；
+> `Schema.index` 可写但当前实现忽略（只影响性能）；`Aggregate` 未实现。
 >
 > 相关：[data-objects.md](./data-objects.md)（读写的动词）、[data-model.md](./data-model.md)
 > （地址与三个容器）、[expressions.md](./expressions.md)（表达式与根变量）、
@@ -180,7 +181,7 @@ Schema {
 | 方面 | 规定 |
 |---|---|
 | 语义 | **没有**。索引只影响性能，不影响任何结果 |
-| 实现 | 怎么建（`CREATE INDEX` / B 树 / 跳表）是后端的事；实现可以忽略它，但必须在自己文档里说明 |
+| 实现 | 怎么建（`CREATE INDEX` / B 树 / 跳表）是后端的事；实现可以忽略它，但必须在自己文档里说明。当前 `Memory` 实现解析该属性并忽略 |
 | 与 `unique_keys` 的区别 | `unique_keys` 是**约束**（冲突即错误），`index` 是**提示** |
 
 有了索引，`filter` + `order_by` 才有意义；没有索引也不会错，只是慢。

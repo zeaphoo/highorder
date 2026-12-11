@@ -54,6 +54,7 @@ struct MemoryDef {
     name: String,
     initial: ConstValue,
     fields: Vec<FieldDef>,
+    unique_keys: Vec<Vec<String>>,
 }
 
 #[derive(Debug, Clone)]
@@ -227,6 +228,7 @@ fn collect_memory(root: &AstRoot) -> Result<Vec<MemoryDef>, CompileError> {
             }
 
             let fields = memory_fields(child)?;
+            let unique_keys = memory_unique_keys(child, &fields)?;
             let initial = if child.name == "Shape" {
                 let mut object = std::collections::BTreeMap::new();
                 for field in &fields {
@@ -243,11 +245,91 @@ fn collect_memory(root: &AstRoot) -> Result<Vec<MemoryDef>, CompileError> {
                 name: address,
                 initial,
                 fields,
+                unique_keys,
             });
         }
     }
 
     Ok(defs)
+}
+
+fn memory_unique_keys(
+    shape: &ObjectNode,
+    fields: &[FieldDef],
+) -> Result<Vec<Vec<String>>, CompileError> {
+    let Some(value) = shape.properties.get("unique_keys") else {
+        return Ok(Vec::new());
+    };
+
+    let keys = match &value.kind {
+        PropertyValueKind::Literal(LiteralKind::String(key)) => vec![vec![key.clone()]],
+        PropertyValueKind::List(items) => {
+            let mut strings = Vec::new();
+            let mut groups = Vec::new();
+            let mut nested = false;
+
+            for item in items {
+                match &item.kind {
+                    PropertyValueKind::Literal(LiteralKind::String(key)) => {
+                        strings.push(key.clone());
+                    }
+                    PropertyValueKind::List(inner) => {
+                        nested = true;
+                        let mut group = Vec::new();
+                        for entry in inner {
+                            let PropertyValueKind::Literal(LiteralKind::String(key)) = &entry.kind
+                            else {
+                                return Err(CompileError::new(
+                                    "`unique_keys` entries must be strings",
+                                )
+                                .at(entry.span, entry.span)
+                                .with_file(shape.file));
+                            };
+                            group.push(key.clone());
+                        }
+                        groups.push(group);
+                    }
+                    _ => {
+                        return Err(CompileError::new("`unique_keys` entries must be strings")
+                            .at(item.span, item.span)
+                            .with_file(shape.file));
+                    }
+                }
+            }
+
+            if nested {
+                if !strings.is_empty() {
+                    return Err(
+                        CompileError::new("`unique_keys` cannot mix strings and lists")
+                            .at(value.span, value.span)
+                            .with_file(shape.file),
+                    );
+                }
+                groups
+            } else {
+                vec![strings]
+            }
+        }
+        _ => {
+            return Err(
+                CompileError::new("`unique_keys` must be a string or a list")
+                    .at(value.span, value.span)
+                    .with_file(shape.file),
+            );
+        }
+    };
+
+    for key in keys.iter().flatten() {
+        if !fields.iter().any(|field| &field.name == key) {
+            return Err(
+                CompileError::new(format!("`unique_keys` names undeclared field `{key}`"))
+                    .at(value.span, value.span)
+                    .with_file(shape.file),
+            );
+        }
+    }
+
+    Ok(keys)
 }
 
 fn memory_fields(shape: &ObjectNode) -> Result<Vec<FieldDef>, CompileError> {
@@ -1832,6 +1914,23 @@ impl<'r> Compiler<'r> {
         });
 
         self.add_hidden_value(args_slot, "__fields", value);
+
+        if !def.unique_keys.is_empty() {
+            let keys = def
+                .unique_keys
+                .iter()
+                .map(|group| {
+                    ConstValue::Vec(group.iter().cloned().map(ConstValue::String).collect())
+                })
+                .collect::<Vec<_>>();
+            let hash = self.unit.insert_constant(ConstValue::Vec(keys));
+            let slot = self.alloc();
+            self.emit(Kind::Constant {
+                hash,
+                out: Output::keep(Address::new(slot)),
+            });
+            self.add_hidden_value(args_slot, "__unique_keys", slot);
+        }
     }
 
     fn data_slot_for(&self, node: &ObjectNode) -> Option<usize> {

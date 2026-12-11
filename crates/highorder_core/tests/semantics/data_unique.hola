@@ -1,0 +1,38 @@
+// spec: data-model.md §4.2
+// tags: data unique_keys conflict
+// output:
+// validation:title:unique
+// validation:title:unique
+// c
+// 2
+Memory {
+    Schema {
+        name: "todo"
+        unique_keys: ["title"]
+        Property { name: "title" data_type: "string" required: true }
+    }
+}
+
+Program {
+    CreateObject { name: "memory.todo" value: { title: "a" } into: "a" }
+    CreateObject { name: "memory.todo" value: { title: "b" } into: "b" }
+
+    CreateObject {
+        name: "memory.todo"
+        value: { title: "a" }
+        on_error: ConsoleOut { text: {{ error.code + ":" + error.details.field + ":" + error.details.code }} }
+    }
+
+    UpdateObject {
+        name: "memory.todo"
+        object_id: {{ locals.b._id }}
+        value: { title: "a" }
+        on_error: ConsoleOut { text: {{ error.code + ":" + error.details.field + ":" + error.details.code }} }
+    }
+
+    UpdateObject { name: "memory.todo" object_id: {{ locals.b._id }} value: { title: "c" } into: "c" }
+    ConsoleOut { text: {{ locals.c.title }} }
+
+    Query { from: "memory.todo" into: "rows" }
+    ConsoleOut { text: {{ str(len(locals.rows)) }} }
+}

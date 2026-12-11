@@ -1,0 +1,13 @@
+// spec: data-model.md §4.2
+// tags: data unique_keys compile-error
+// error: `unique_keys` names undeclared field `missing`
+// at: 4:22
+Memory {
+    Schema {
+        name: "todo"
+        unique_keys: ["missing"]
+        Property { name: "title" data_type: "string" }
+    }
+}
+
+Program { ConsoleOut { text: "x" } }

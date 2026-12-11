@@ -5,7 +5,7 @@
 [data-objects.md](./data-objects.md)）只描述参数；没有这一层，它们无法描述行为。
 
 > 状态：**部分实现**：`Memory`、`Shape`/`Schema` 声明、`Load`/`Save`/`Update`、
-> `_id`/`_version`、写入侧的 `required`/类型/`Enum`/`default` 校验已落地；
+> `_id`/`_version`、写入侧的 `required`/类型/`Enum`/`default`/`unique_keys` 校验已落地；
 > `Store`/`Session`、完整读侧合成、`Migration` 尚未实现。
 > `Shape`、`Schema`、`Memory`、`Store`、`Load`、`Save`、`Update` 以及
 > [data-objects.md](./data-objects.md) 里的写命令**都还没有实现**。
@@ -266,6 +266,9 @@ Schema {
 
 `unique_keys` 里的字段组合在**表内**唯一，内存表和存储表都一样。冲突写入是错误
 （`a todo with this title already exists`），不是"覆盖"。
+
+当前内存实现把冲突报成 `validation`，`details` 为 `{ field, code: "unique" }`；
+值为 `null` 的键不参与唯一性比较（与 SQL 的 `UNIQUE` 一致）。
 
 ### 4.3 必填与默认值
 

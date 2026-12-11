@@ -144,6 +144,96 @@ fn schema(argument: &Object) -> Result<Vec<Field>, VmError> {
     Ok(result)
 }
 
+fn unique_keys(argument: &Object) -> Result<Vec<Vec<String>>, VmError> {
+    let Some(keys) = argument.get("__unique_keys") else {
+        return Ok(Vec::new());
+    };
+
+    let Some(keys) = keys.as_vec() else {
+        return Err(VmError::host_code("host", "__unique_keys must be a list"));
+    };
+
+    let mut result = Vec::new();
+    for group in keys.iter() {
+        let Some(group) = group.as_vec() else {
+            return Err(VmError::host_code(
+                "host",
+                "__unique_keys entries must be lists",
+            ));
+        };
+
+        let mut names = Vec::new();
+        for key in group.iter() {
+            let Some(key) = key.as_string() else {
+                return Err(VmError::host_code(
+                    "host",
+                    "__unique_keys entries must be strings",
+                ));
+            };
+            names.push(key.as_str().to_owned());
+        }
+        result.push(names);
+    }
+
+    Ok(result)
+}
+
+fn unique_conflict(field: &str) -> VmError {
+    validation(field, "unique")
+}
+
+fn check_unique(
+    rows: &[Value],
+    candidate: &Value,
+    keys: &[Vec<String>],
+    skip: Option<usize>,
+) -> Result<(), VmError> {
+    if keys.is_empty() {
+        return Ok(());
+    }
+
+    let Some(candidate) = candidate.as_object() else {
+        return Ok(());
+    };
+
+    for (index, row) in rows.iter().enumerate() {
+        if skip == Some(index) {
+            continue;
+        }
+
+        let Some(row) = row.as_object() else {
+            continue;
+        };
+
+        for group in keys {
+            let mut same = true;
+            let mut complete = true;
+            for key in group {
+                let left = candidate.get(key).cloned().unwrap_or_else(Value::null);
+                let right = row.get(key).cloned().unwrap_or_else(Value::null);
+
+                if left.is_null() || right.is_null() {
+                    complete = false;
+                    break;
+                }
+
+                if !left.equal(&right) {
+                    same = false;
+                    break;
+                }
+            }
+
+            if complete && same {
+                return Err(unique_conflict(
+                    group.first().map(String::as_str).unwrap_or(""),
+                ));
+            }
+        }
+    }
+
+    Ok(())
+}
+
 fn validation(field: &str, code: &'static str) -> VmError {
     let mut details = Object::new();
     details.insert("field", Value::string(field));
@@ -348,13 +438,14 @@ fn create_object(
     out: hola_bytecode::inst::Output,
     host: &dyn HostCtx,
 ) -> Result<(), VmError> {
-    let (slot, seq_slot, value) = {
+    let (slot, seq_slot, value, keys) = {
         let argument = object_argument(stack, addr)?;
         let slot = slot(&argument)?;
         let seq_slot = id_slot(&argument)?;
         let value = argument.get("value").cloned().unwrap_or_else(Value::null);
         let fields = schema(&argument)?;
-        (slot, seq_slot, validate_create(value, &fields)?)
+        let keys = unique_keys(&argument)?;
+        (slot, seq_slot, validate_create(value, &fields)?, keys)
     };
 
     let seq = global(host, seq_slot).as_signed().unwrap_or(0);
@@ -371,6 +462,7 @@ fn create_object(
         .as_vec()
         .map(|rows| rows.as_slice().to_vec())
         .unwrap_or_default();
+    check_unique(&rows, &row, &keys, None)?;
     rows.push(row.clone());
     set_global(host, slot, Value::vec(rows))?;
     set_global(host, seq_slot, Value::integer(seq + 1))?;
@@ -385,19 +477,20 @@ fn update_object(
     out: hola_bytecode::inst::Output,
     host: &dyn HostCtx,
 ) -> Result<(), VmError> {
-    let (slot, value, unset_paths, id, if_version) = {
+    let (slot, value, unset_paths, id, if_version, keys) = {
         let argument = object_argument(stack, addr)?;
         let slot = slot(&argument)?;
         let value = argument.get("value").cloned().unwrap_or_else(Value::null);
         let fields = schema(&argument)?;
         validate_update(&value, &fields)?;
+        let keys = unique_keys(&argument)?;
         let unset_paths = paths(&argument)?;
         let id = argument
             .get("object_id")
             .cloned()
             .unwrap_or_else(Value::null);
         let if_version = argument.get("if_version").and_then(Value::as_signed);
-        (slot, value, unset_paths, id, if_version)
+        (slot, value, unset_paths, id, if_version, keys)
     };
 
     let mut rows = global(host, slot)
@@ -439,6 +532,8 @@ fn update_object(
 
     object.insert("_version", Value::integer(current_version + 1));
     updated = Value::object(object);
+    check_unique(&rows, &updated, &keys, Some(index))?;
+
     rows[index] = updated.clone();
 
     set_global(host, slot, Value::vec(rows))?;
