@@ -43,7 +43,7 @@
 | 数据模型（`Shape`/`Schema`/`Property`/`data_type`/`_id`/版本/权限）与三个容器（`Memory`/`Session`/`Store`） | [data-model.md](./data-model.md) | `Memory` + Shape/Schema + `_id`/`_version` + 写入校验 + 读侧合成 ✅；`Session`/`Store` 声明与地址 ✅；跨执行快照、JSON/内存可替换后端、HTTP cookie 会话 ✅；引用完整性未定 |
 | 迁移（`Migration`、`pending`、分批/幂等/记账、空库基线） | [migration.md](./migration.md) | ✅ 合成单批 Program、`highorder migrate`、顺序/幂等/记账/基线/暂停、失败行 ID 报告 |
 | `Format` / `Expr` | [query-objects.md](./query-objects.md) §1.5 | 📝 模板语法已定义；`DatetimeFormat` ❓（没有日期类型） |
-| 失败（`on_error` / `OnError` / `error` / `Assert`） | [failure.md](./failure.md) | ✅ 已实现：分类、同形形式、冒泡、`when`/`rethrow`、`Assert` 不可捕获；顶层失败报告 JSON 📝 |
+| 失败（`on_error` / `OnError` / `error` / `Assert`） | [failure.md](./failure.md) | ✅ 分类、同形形式、冒泡、`when`/`rethrow`、`Assert` 不可捕获；顶层失败报告覆盖 HTTP/WS，CLI 仍文本 |
 | 模块与应用（编译输入、全局名字、无 `Import`） | [modules.md](./modules.md) | ✅ 文件/目录输入、递归收集、全局 `Function`/`Action`/`Program` 名字；`Shape`/`Schema` 合并随 P4 |
 | 流控（`when` / `Branch` / `Each` / `Function` / `InvokeFunction` / `Routine` / `InvokeRoutine` / `Match` / `Action`） | [flow.md](./flow.md) | ✅ 已实现；`Foreach` / `it_index` 随 P6；容器级 `on_error` 随 P2 |
 | `Page` 应用：URL → 渲染树 → 客户端渲染 → 事件回传 | [page.md](./page.md) | ✅ 服务端渲染树、`revision`、事件/`effects`、`valid`/`refresh`、Modal、通配路由；客户端视觉映射仍 🟡 |
@@ -91,8 +91,8 @@ P8 的加固项，按"卡住实现的程度"排序：
 
 1. **`Schema` 的引用完整性**（📝 缺一条）：影响 Store 布局；模式演进已定，见
    [migration.md](./migration.md) 与 [data-model.md](./data-model.md) §4.4。
-2. **顶层失败报告 JSON**（📝）：字段已在 [failure.md](./failure.md) §10 定义，VM/HTTP/CLI
-   还没共用同一份结构。
+2. **顶层失败报告 JSON**：HTTP/WS 已共用 `highorder_core::failure::FailureReport`；
+   CLI 仍按人读文本输出，若要脚本化再加入 `--json`。
 3. **`.hob` 的 `Unit` 序列化**：v1 是源码输入包；字节码版本在 [artifact.md](./artifact.md)
    §7 预留了 `version`。
 4. **进程级全局**（❓）：跨请求的两档已经定义（`Session` 按会话、`Store` 永久），

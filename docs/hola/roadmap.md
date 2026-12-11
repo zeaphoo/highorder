@@ -184,7 +184,7 @@ half-even 除法、JSON 数字按文本解析；`numbers.hola` / `display.hola` 
 已落地：`PushHandler`/`PopHandler`/`Raise`、`on_error` 三种写法、`OnError.when`/
 `rethrow`、`error` 根变量、`Assert`（不可捕获）、host 错误码与 error 对象。
 语料在 `semantics/failure_*.hola`、`runtime_errors/assert_*.hola` 与 `compile_errors/`。
-顶层失败报告 JSON 与 HTTP 状态映射留到 P6 的服务端边界。
+顶层失败报告 JSON 与 HTTP 状态映射已在 P8 接入 HTTP/WS 执行失败。
 
 ### P3.5 多文件编译单位（✅ 已完成）
 
@@ -310,8 +310,8 @@ native/wasm 有同一输入的消息/span 对照测试。
 
 已落地：`scripts/spec-coverage.required` 门禁、`spec-status`/`registry`/`vm-testing`
 对齐、`fuzz/` 五个 target + `scripts/fuzz-smoke.sh`、Miri 扩到 compiler/system/wasm、
-parser/compiler/VM bench 与 `scripts/bench.sh`、CI 按 crate 分片并加 fuzz/bench job。
-细节见 [hardening.md](./hardening.md)。
+parser/compiler/VM bench 与 `scripts/bench.sh`、CI 按 crate 分片并加 fuzz/bench job、
+`FailureReport` 接入 HTTP/WS 执行失败。细节见 [hardening.md](./hardening.md)。
 
 ## 4. 测试资源怎么放
 

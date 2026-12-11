@@ -251,6 +251,12 @@ impl VmError {
         self.ip
     }
 
+    /// Structured details attached with [`VmError::with_details`].
+    #[inline]
+    pub fn details(&self) -> Option<&Value> {
+        self.details.as_ref()
+    }
+
     /// The source span the error happened at, if known.
     #[inline]
     pub fn span(&self) -> Option<Span> {

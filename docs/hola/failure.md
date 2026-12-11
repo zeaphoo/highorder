@@ -2,8 +2,9 @@
 
 本文定义**一次执行里出错之后发生什么**。
 
-> 状态：**已实现**（`on_error` / `OnError` / `error` / `Assert` / `Raise`）。顶层失败报告的
-> JSON 形状（§10）还没有在 HTTP/CLI 边界上暴露，错误对象本身已经可用。
+> 状态：**已实现**（`on_error` / `OnError` / `error` / `Assert` / `Raise`）。顶层失败
+> 报告（§10）已在 HTTP/WS 的执行失败分支返回：`/_ho/api/call`、`/run`、`Service`、
+> `Page` 事件与 WS call/reply；CLI 的控制台失败仍保持文本格式。
 
 ## 1. 默认语义：失败即中止
 
@@ -267,6 +268,10 @@ Each {
 
 - **`code` 原样透出**：宿主决定 HTTP 状态码，但不能改写 `code`，否则客户端的分支就失效；
 - **`location` 必须来自编译期**，不是运行期猜的——位置不准的报错比没有报错更费时间。
+
+实现：`highorder_core::failure::FailureReport` 从 `VmError` 生成；`/_ho/api/call` 与 WS
+把报告放在 `error` 成员里，`/run`、`Service`、`Page` 事件把报告放在 `{ "error": … }`。
+预算/取消/不支持没有源码位置，仍用 `{ code: "host", message }` 形状。
 
 ## 11. 与其它对象的关系
 

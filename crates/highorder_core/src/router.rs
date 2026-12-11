@@ -39,6 +39,7 @@ use tower_http::trace::TraceLayer;
 use crate::execute::{
     execute_with_data_status, execute_with_effects_status, execute_with_event_status, ExecError,
 };
+use crate::failure::execution_error;
 use crate::state::AppState;
 
 /// Builds the HighOrder application router.
@@ -224,7 +225,7 @@ async fn run(State(state): State<AppState>, headers: HeaderMap) -> Response {
         ),
         Err(error) => reply(
             StatusCode::INTERNAL_SERVER_ERROR,
-            json!({ "error": error.to_string() }),
+            json!({ "error": execution_error(&error) }),
             None,
         ),
     }
@@ -338,7 +339,7 @@ async fn call_envelope(
         ),
         Err(error) => reply(
             StatusCode::INTERNAL_SERVER_ERROR,
-            json!({ "v": 1, "ok": false, "error": { "code": "host", "message": error.to_string() } }),
+            json!({ "v": 1, "ok": false, "error": execution_error(&error) }),
             None,
         ),
     }
@@ -453,7 +454,7 @@ async fn call_service(
         ),
         Err(error) => reply(
             StatusCode::INTERNAL_SERVER_ERROR,
-            json!({ "error": error.to_string() }),
+            json!({ "error": execution_error(&error) }),
             None,
         ),
     }
@@ -559,7 +560,7 @@ async fn ws_loop(state: AppState, socket: WebSocket, session_id: String, headers
                         let _ = sink.send(Message::Text(reply.to_string().into())).await;
                     }
                     Ok(Err(error)) => {
-                        let reply = json!({ "v": 1, "ok": false, "error": { "code": "host", "message": error.to_string() } });
+                        let reply = json!({ "v": 1, "ok": false, "error": execution_error(&error) });
                         let _ = sink.send(Message::Text(reply.to_string().into())).await;
                     }
                     Err(_) => {
@@ -702,7 +703,7 @@ async fn render_page(
         ),
         Err(error) => reply(
             StatusCode::INTERNAL_SERVER_ERROR,
-            json!({ "error": error.to_string() }),
+            json!({ "error": execution_error(&error) }),
             None,
         ),
     }
@@ -811,7 +812,7 @@ async fn page_event(
         Err(error) => {
             return reply(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                json!({ "error": error.to_string() }),
+                json!({ "error": execution_error(&error) }),
                 None,
             )
         }
@@ -930,7 +931,7 @@ async fn page_event(
         ),
         Err(error) => reply(
             StatusCode::INTERNAL_SERVER_ERROR,
-            json!({ "error": error.to_string() }),
+            json!({ "error": execution_error(&error) }),
             None,
         ),
     }
@@ -1404,6 +1405,59 @@ Service {
         let body: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(body["ok"], true);
         assert_eq!(body["data"], "Ada");
+    }
+
+    #[tokio::test]
+    async fn the_call_envelope_returns_a_failure_report() {
+        let source = r#"
+Service {
+    method: "POST"
+    path: "/api/fail"
+    Assert { condition: false message: "boom" code: "teapot" }
+    result: 1
+}
+"#;
+        let compiled = compile_source(source).expect("the service should compile");
+        let program = compiled.services[0].program.clone();
+        let console = Shared::new(MemoryConsole::new());
+        let app = Arc::new(
+            App::from_file(compiled, Some(&program), |context: &mut RuntimeContext| {
+                ConsoleHost::new(console).install(context);
+            })
+            .expect("the service app should assemble"),
+        );
+        let state = AppState::empty().with_services(vec![ServiceApp {
+            method: "POST".to_owned(),
+            path: "/api/fail".to_owned(),
+            auth: "session".to_owned(),
+            app,
+        }]);
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/_ho/api/call")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"v":1,"operation":"/api/fail","payload":{}}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let body = axum::body::to_bytes(response.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+
+        assert_eq!(body["ok"], false);
+        assert_eq!(body["error"]["code"], "teapot");
+        assert_eq!(body["error"]["message"], "boom");
+        assert_eq!(body["error"]["location"]["file"], "<source>");
+        assert!(body["error"]["location"]["line"].as_u64().is_some());
     }
 
     #[tokio::test]

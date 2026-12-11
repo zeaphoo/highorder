@@ -8,6 +8,7 @@ pub mod app;
 pub mod artifact;
 pub mod config;
 pub mod execute;
+pub mod failure;
 pub mod functions;
 pub mod migration;
 pub mod router;
@@ -24,6 +25,7 @@ pub use execute::{
     execute, execute_with_data, execute_with_data_status, execute_with_effects_status,
     execute_with_event_status, ExecError, Limits,
 };
+pub use failure::{execution_error, FailureLocation, FailureReport};
 pub use functions::standard;
 pub use migration::{render as render_migrations, run_migrations, MigrationReport};
 pub use router::router;

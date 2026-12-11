@@ -26,7 +26,7 @@ Hola（HighOrder Language）是 HighOrder 平台的声明式应用描述语言�
 | [service.md](./service.md) | 服务：`Serve`（静态/站点/WS）、`Service`（method/path/auth/result）、WebSocket 的 call 与 topic | 已实现（服务端） |
 | [query.md](./query.md) | 查询：`filter` 是表达式、可下推子集、编译器/实现层的分工、排序分页、`Aggregate`、`Schema.index` | `Query`/`Aggregate` 已实现；`Schema.index` 解析但忽略 |
 | [session.md](./session.md) | 会话与身份：`Session` 容器、`user` 只读上下文、登录重签会话、`Logout` | 已实现；真实认证接线部分 |
-| [failure.md](./failure.md) | 失败：默认中止、`on_error`/`OnError`、`error` 根变量、`Assert`、错误码与失败报告、兜底层级 | 已实现（顶层报告 JSON 待接） |
+| [failure.md](./failure.md) | 失败：默认中止、`on_error`/`OnError`、`error` 根变量、`Assert`、错误码与失败报告、兜底层级 | 已实现（HTTP/WS 返回报告 JSON） |
 | [flow.md](./flow.md) | 流控：`when`/`Branch`（分支）、`Each`/`Foreach`（循环）、`Function`/`Action`/`Routine`（函数与复用）、不进入语言的清单 | 已实现 |
 | [data-objects.md](./data-objects.md) | 数据对象：读（`Query`/`Fetch`）、写（`Create`/`Update`/`Delete` + `patch` + `unset`）、原子（`Transaction`） | Memory/Session/Store CRUD 与 Transaction 已实现 |
 | [spec-status.md](./spec-status.md) | **哪些东西已经定义**：✅/📝/❓ 三档，以及"动手前先补哪个定义" | 随文档更新 |
