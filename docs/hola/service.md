@@ -4,7 +4,8 @@
 
 > 状态：**部分实现**。`Service` 的 method/path/命令体/result 已编译成端点 Program，并按
 > HTTP 方法/路径接入，也可走 `/_ho/api/call` 信封；`Serve.website`/`Serve.static`
-> 已接入启动配置；WebSocket、`auth`、`fallback:false` 与缓存策略尚未接入。
+> 已接入启动配置；`/_ho/api/ws` 已支持 call/reply 信封（topic 推送未接入）。
+> `auth`、`fallback:false` 与缓存策略尚未接入。
 >
 > 相关：[serve.md](./serve.md)（`/_ho/` 保留前缀与 SPA fallback）、
 > [session.md](./session.md)（会话与身份）、[query.md](./query.md)（数据来源）、

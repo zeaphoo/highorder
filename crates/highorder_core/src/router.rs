@@ -20,7 +20,10 @@ use std::time::Duration;
 
 use axum::{
     body::Bytes,
-    extract::{OriginalUri, State},
+    extract::{
+        ws::{Message, WebSocket, WebSocketUpgrade},
+        OriginalUri, State,
+    },
     http::{header, HeaderMap, Method, StatusCode},
     response::{IntoResponse, Response},
     routing::{any, get, post},
@@ -48,6 +51,7 @@ pub fn router(state: AppState) -> Router {
         .route("/health", get(health))
         .route("/_ho/api/health", get(health))
         .route("/_ho/api/call", post(call_envelope))
+        .route("/_ho/api/ws", get(page_ws))
         .route("/run", post(run))
         // An unknown path under the API prefix is a wrong call, not a client
         // route: answer in JSON instead of handing back index.html.
@@ -388,6 +392,88 @@ async fn call_service(
             json!({ "error": error.to_string() }),
             None,
         ),
+    }
+}
+
+/// The `/_ho/api/ws` call/reply endpoint (`serve.md` §3).
+async fn page_ws(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Response {
+    let session_id = session_cookie(&headers).unwrap_or_else(|| state.next_session_id());
+    ws.on_upgrade(move |socket| ws_loop(state, socket, session_id))
+}
+
+async fn ws_loop(state: AppState, mut socket: WebSocket, session_id: String) {
+    let mut session = state.session(&session_id).await;
+    let mut store = state.store().await;
+
+    while let Some(Ok(message)) = socket.recv().await {
+        let Message::Text(text) = message else {
+            continue;
+        };
+
+        let Ok(envelope) = serde_json::from_str::<Value>(&text) else {
+            let reply = json!({ "v": 1, "ok": false, "error": { "code": "protocol_mismatch", "message": "invalid JSON" } });
+            let _ = socket.send(Message::Text(reply.to_string().into())).await;
+            continue;
+        };
+
+        let operation = envelope
+            .get("operation")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let Some(service) = state.service_by_path(operation) else {
+            let reply = json!({ "v": 1, "ok": false, "error": { "code": "no_route", "message": "no such operation" } });
+            let _ = socket.send(Message::Text(reply.to_string().into())).await;
+            continue;
+        };
+
+        let payload = envelope
+            .get("payload")
+            .cloned()
+            .unwrap_or(serde_json::Value::Object(serde_json::Map::new()));
+        let event = if matches!(payload, serde_json::Value::Object(_)) {
+            hola_http::json::to_value(&payload)
+        } else {
+            hola_bytecode::value::Value::object(hola_bytecode::value::Object::new())
+        };
+
+        let execution = execute_with_event_status(
+            service.app,
+            hola_vm::CancelFlag::new(),
+            state.limits(),
+            &session,
+            &store,
+            Some(&event),
+        );
+
+        let reply = match tokio::time::timeout(state.deadline(), execution).await {
+            Ok(Ok((value, next_session, next_store, _))) => {
+                session = next_session;
+                store = next_store;
+                state.save_store(store.clone()).await;
+                state
+                    .save_session(session_id.clone(), session.clone())
+                    .await;
+                json!({ "v": 1, "ok": true, "data": hola_http::json::to_json(&value) })
+            }
+            Ok(Err(ExecError::Budget)) => {
+                json!({ "v": 1, "ok": false, "error": { "code": "host", "message": "instruction budget exhausted" } })
+            }
+            Ok(Err(ExecError::Cancelled)) => {
+                json!({ "v": 1, "ok": false, "error": { "code": "host", "message": "cancelled" } })
+            }
+            Ok(Err(error)) => {
+                json!({ "v": 1, "ok": false, "error": { "code": "host", "message": error.to_string() } })
+            }
+            Err(_) => {
+                json!({ "v": 1, "ok": false, "error": { "code": "host", "message": "timeout" } })
+            }
+        };
+
+        let _ = socket.send(Message::Text(reply.to_string().into())).await;
     }
 }
 
