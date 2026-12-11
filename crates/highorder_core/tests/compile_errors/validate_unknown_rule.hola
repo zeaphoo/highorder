@@ -1,0 +1,10 @@
+// spec: builtin-objects.md §5.3
+// tags: validate compile-error
+// error: unknown Validate rule `nope`
+// at: 4:24
+Program {
+    Validate {
+        into: "errors"
+        email: { nope: true }
+    }
+}

@@ -1,0 +1,10 @@
+// spec: builtin-objects.md §5.3
+// tags: validate pattern compile-error
+// error: invalid pattern (pattern_syntax)
+// at: 4:26
+Program {
+    Validate {
+        into: "errors"
+        code: { pattern: "(?=x)" }
+    }
+}

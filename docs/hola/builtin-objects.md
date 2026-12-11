@@ -420,6 +420,11 @@ Validate {
 
 > **兼容**：`ValidateLocals { … }` 是旧写法，等价于 `Validate { … into: "errors" }`。
 > 新代码一律写 `Validate`。
+>
+> **当前实现**：`required` / `min_length` / `max_length` / `min` / `max` /
+> `equals` / `required_if` / `format` / `pattern` 已落地；`shape:` 目前只复用其
+> `required` 基线（其余 `Property` 约束尚未解析）；`validate:` 与 `ValidateLocals`
+> 兼容写法未实现。
 
 | 对象 | 常用属性 | 说明 |
 |---|---|---|

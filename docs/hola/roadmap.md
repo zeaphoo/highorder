@@ -217,7 +217,9 @@ file id；CLI 位置参数接受文件或目录。
 `Query` 已支持 filter、单/多键稳定排序、limit/offset、total_into。
 写入校验（`required`/类型/`Enum`/`default`/`unique_keys`）与读侧 `default`/`null`
 合成已实现。`Schema.index` 解析但当前实现忽略（规范允许）；`Aggregate` 已实现。
-未做：`Store`/`Session`。
+`Validate` 已支持 required/长度/min/max/equals/required_if/format/pattern；
+`shape:` 目前只复用 required 基线。
+未做：`Store`/`Session`、`Validate.validate`、`Property.pattern`。
 
 ### P5 Store + Session + Migration
 

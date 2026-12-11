@@ -23,7 +23,7 @@
 | 纯函数（`len`/`str`/…/`coalesce`） | [builtin-objects.md](./builtin-objects.md) §7 | ✅（11 个）+ ✅ 值层字符串/集合/显示/正则（`values.md` §2/§3/§5/§7）+ 📝 高阶函数/日期 |
 | 值层：字符串 / 集合 / 数字显示 | [values.md](./values.md) §2、§3、§5 | ✅ 已实现，语料在 `highorder_core/tests/values.rs` |
 | 值层：高阶函数 / 日期 | [values.md](./values.md) §4、§6 | 📝 高阶函数等 P3d（`Function` 已实现）；日期缺类型 |
-| 值层：正则 | [values.md](./values.md) §7 | ✅ `matches` 与字面量编译期校验已实现；`Property.pattern` / `Validate.pattern` 随 P4 接 |
+| 值层：正则 | [values.md](./values.md) §7 | ✅ `matches`、`Validate.pattern` 与字面量编译期校验已实现；`Property.pattern` 随 P4 接 |
 | 命令 = `Call`、一次 `Await` | [design.md](./design.md) §4、[vm-async.md](./vm-async.md) | ✅ |
 
 ## 2. 内置对象
@@ -50,7 +50,7 @@
 | `Page` / `Modal` / `Component` / `ComponentUse` | [builtin-objects.md](./builtin-objects.md) §3 | 📝 属性表 + [page.md](./page.md) §2.1 的展开规则；`Modal` 只能随 `ShowModal` 的 `effects` 下发（§6.1） |
 | UI 对象（54 行 / 55 个名字） | [ui-objects.md](./ui-objects.md) | 📝 属性→组件映射、`style` 映射、`Unknown` 兜底已定；一半对象已接入（`webclient-react`） |
 | `Foreach` / `Match` | [query-objects.md](./query-objects.md) §1 | `Match` ✅；`Foreach` 📝 随 P6（`it` 绑定/`alt` 已由 `Each` 验证） |
-| `Validate` | [builtin-objects.md](./builtin-objects.md) §5.3 | 📝 规则词表、错误码、顺序、跨端分工已定义；`ValidateLocals` 是兼容写法 |
+| `Validate` | [builtin-objects.md](./builtin-objects.md) §5.3 | 常用规则（required/长度/min/max/equals/required_if/format/pattern）与错误码 ✅；`shape:` 只接 `required` 基线；`validate:`/`ValidateLocals` 📝 |
 | `ConditionCheck` | §5.3 | 📝 定义为 `when` 的兼容写法（[flow.md](./flow.md) §2.2），未实现 |
 | 导航/界面命令（`RouteTo`/`ShowModal`/…） | §5.4 | 📝 服务端执行、结果变响应的 `effects`（[page.md](./page.md) §6）；未实现 |
 | 会话与身份（`Session` / `user` / `Logout` / `ClearSession`） | [session.md](./session.md) | 📝 容器、动词、重签会话、容量上限、`user` 字段已定义；`SetSession` 为兼容写法 |

@@ -288,7 +288,13 @@ pub static OBJECTS: &[ObjectSpec] = &[
     row("InvokeFunction", Command, Implemented, "flow.md", "§4.1"),
     row("InvokeRoutine", Command, Implemented, "flow.md", "§4.6"),
     // -- validation and failure -----------------------------------------
-    row("Validate", Command, Specified, "builtin-objects.md", "§5.3"),
+    row(
+        "Validate",
+        Command,
+        Implemented,
+        "builtin-objects.md",
+        "§5.3",
+    ),
     row(
         "ValidateLocals",
         Command,
@@ -433,6 +439,7 @@ pub fn implemented_callables() -> impl Iterator<Item = &'static str> {
         "LocalValue",
         "Query",
         "Aggregate",
+        "Validate",
         "Transaction",
     ];
 

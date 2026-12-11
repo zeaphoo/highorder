@@ -48,6 +48,27 @@ struct ActionDef {
     span: ParserSpan,
 }
 
+fn push_rule(rules: &mut Vec<(String, Vec<ValidateRule>)>, field: &str, rule: ValidateRule) {
+    if let Some((_, existing)) = rules.iter_mut().find(|(name, _)| name == field) {
+        existing.push(rule);
+    } else {
+        rules.push((field.to_owned(), vec![rule]));
+    }
+}
+
+fn format_pattern(format: &str) -> Option<&'static str> {
+    Some(match format {
+        "email" => r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+        "url" => r"^[A-Za-z][A-Za-z0-9+.-]*://[^\s]+$",
+        "uuid" => r"^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$",
+        "ipv4" => r"^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$",
+        "date" => r"^\d{4}-\d{2}-\d{2}$",
+        "time" => r"^\d{2}:\d{2}:\d{2}$",
+        "datetime" => r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$",
+        _ => return None,
+    })
+}
+
 /// One `Memory` declaration: a global slot and its initial value.
 #[derive(Debug, Clone)]
 struct MemoryDef {
@@ -64,6 +85,19 @@ struct FieldDef {
     required: bool,
     default: Option<ConstValue>,
     values: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone)]
+enum ValidateRule {
+    Required,
+    MinLength(PropertyValue),
+    MaxLength(PropertyValue),
+    Min(PropertyValue),
+    Max(PropertyValue),
+    Equals(String),
+    RequiredIf(Expr),
+    Format(String, String),
+    Pattern(String),
 }
 
 /// The keys a command hands to its handler. `when` and `on_error` are
@@ -1198,6 +1232,7 @@ impl<'r> Compiler<'r> {
             "Each" => return self.compile_each(node),
             "Query" => return self.compile_query(node),
             "Aggregate" => return self.compile_aggregate(node),
+            "Validate" => return self.compile_validate(node),
             "Transaction" => return self.compile_transaction(node),
             "InvokeFunction" => return self.compile_invoke_function(node),
             "InvokeAction" => return self.compile_invoke_action(node),
@@ -1632,6 +1667,390 @@ impl<'r> Compiler<'r> {
         self.place_label(end);
 
         Ok(None)
+    }
+
+    /// `Validate`: turn `locals` into a `{ field: code }` error object.
+    ///
+    /// Every field reports only its first failing rule. `shape:` contributes
+    /// its `required` rules first; rules written on the command follow and win
+    /// only in the sense that they are checked after the baseline.
+    fn compile_validate(&mut self, node: &ObjectNode) -> Result<Option<usize>, CompileError> {
+        let into = self.compile_into_name(node)?.ok_or_else(|| {
+            CompileError::new("Validate.into is required").at(node.name_span_or_whole(), node.span)
+        })?;
+
+        let mut rules: Vec<(String, Vec<ValidateRule>)> = Vec::new();
+
+        if let Some(shape) = node.properties.get("shape") {
+            let PropertyValueKind::Literal(LiteralKind::String(name)) = &shape.kind else {
+                return Err(CompileError::new("Validate.shape must be a string literal")
+                    .at(shape.span, shape.span));
+            };
+            let address = format!("memory.{name}");
+            let Some(def) = self.memory.iter().find(|def| def.name == address) else {
+                return Err(CompileError::new(format!(
+                    "Validate.shape `{name}` is not a declared Shape"
+                ))
+                .at(shape.span, shape.span));
+            };
+
+            for field in &def.fields {
+                if field.required {
+                    push_rule(&mut rules, &field.name, ValidateRule::Required);
+                }
+            }
+        }
+
+        for property in &node.properties {
+            if property.key == "into" || property.key == "shape" {
+                continue;
+            }
+
+            let PropertyValueKind::Object(object) = &property.value.kind else {
+                return Err(CompileError::new(format!(
+                    "Validate.{} must be an object of rules",
+                    property.key
+                ))
+                .at(property.value.span, property.value.span));
+            };
+
+            for rule in &object.properties {
+                let key = rule.key.as_str();
+                let value = &rule.value;
+                let rule = match key {
+                    "required" => match &value.kind {
+                        PropertyValueKind::Literal(LiteralKind::Bool(true)) => {
+                            ValidateRule::Required
+                        }
+                        PropertyValueKind::Literal(LiteralKind::Bool(false)) => continue,
+                        _ => {
+                            return Err(CompileError::new(
+                                "Validate.required must be true or false",
+                            )
+                            .at(value.span, value.span))
+                        }
+                    },
+                    "min_length" => ValidateRule::MinLength(value.clone()),
+                    "max_length" => ValidateRule::MaxLength(value.clone()),
+                    "min" => ValidateRule::Min(value.clone()),
+                    "max" => ValidateRule::Max(value.clone()),
+                    "equals" => match &value.kind {
+                        PropertyValueKind::Literal(LiteralKind::String(other)) => {
+                            ValidateRule::Equals(other.clone())
+                        }
+                        _ => {
+                            return Err(CompileError::new("Validate.equals must be a field name")
+                                .at(value.span, value.span))
+                        }
+                    },
+                    "required_if" => match &value.kind {
+                        PropertyValueKind::Expression(expression) => {
+                            ValidateRule::RequiredIf(expression.clone())
+                        }
+                        _ => {
+                            return Err(CompileError::new(
+                                "Validate.required_if must be a `{{ }}` expression",
+                            )
+                            .at(value.span, value.span))
+                        }
+                    },
+                    "format" => match &value.kind {
+                        PropertyValueKind::Literal(LiteralKind::String(format)) => {
+                            let pattern = format_pattern(format).ok_or_else(|| {
+                                CompileError::new(format!(
+                                    "unknown Validate.format `{format}`; expected email, url, uuid, ipv4, date, time or datetime"
+                                ))
+                                .at(value.span, value.span)
+                            })?;
+                            if let Err(error) = hola_bytecode::regex::validate(pattern) {
+                                return Err(CompileError::new(format!(
+                                    "invalid format pattern ({})",
+                                    error.code()
+                                ))
+                                .at(value.span, value.span));
+                            }
+                            ValidateRule::Format(format.clone(), pattern.to_owned())
+                        }
+                        _ => {
+                            return Err(CompileError::new(
+                                "Validate.format must be a string literal",
+                            )
+                            .at(value.span, value.span))
+                        }
+                    },
+                    "pattern" => match &value.kind {
+                        PropertyValueKind::Literal(LiteralKind::String(pattern)) => {
+                            if let Err(error) = hola_bytecode::regex::validate(pattern) {
+                                return Err(CompileError::new(format!(
+                                    "invalid pattern ({})",
+                                    error.code()
+                                ))
+                                .at(value.span, value.span));
+                            }
+                            ValidateRule::Pattern(pattern.clone())
+                        }
+                        _ => {
+                            return Err(CompileError::new(
+                                "Validate.pattern must be a string literal",
+                            )
+                            .at(value.span, value.span))
+                        }
+                    },
+                    "validate" => {
+                        return Err(
+                            CompileError::new("Validate.validate is not implemented yet")
+                                .at(value.span, value.span),
+                        )
+                    }
+                    other => {
+                        return Err(
+                            CompileError::new(format!("unknown Validate rule `{other}`"))
+                                .at(rule.value.span, rule.value.span),
+                        )
+                    }
+                };
+
+                push_rule(&mut rules, &property.key, rule);
+            }
+        }
+
+        let when = self.compile_condition(node)?;
+        let end = self.fresh_label();
+        let errors = self.alloc();
+
+        if let Some(condition) = when {
+            self.jump_if_not_to(condition, end);
+        }
+
+        let keys = self.unit.insert_object_keys(Vec::new());
+        self.emit(Kind::Object {
+            addr: Address::ZERO,
+            slot: keys,
+            out: Output::keep(Address::new(errors)),
+        });
+
+        for (field, field_rules) in &rules {
+            let field_done = self.fresh_label();
+
+            for rule in field_rules {
+                self.compile_validate_rule(errors, field, rule, field_done)?;
+            }
+
+            self.place_label(field_done);
+        }
+
+        self.emit_into(&into, errors)?;
+        self.place_label(end);
+
+        Ok(Some(errors))
+    }
+
+    fn compile_validate_rule(
+        &mut self,
+        errors: usize,
+        field: &str,
+        rule: &ValidateRule,
+        field_done: u32,
+    ) -> Result<(), CompileError> {
+        let current = self.alloc();
+        self.emit_object_field(self.locals_slot, field, current);
+
+        match rule {
+            ValidateRule::Required => {
+                self.validate_fail_if_eq_null(errors, current, field, field_done);
+            }
+            ValidateRule::RequiredIf(expression) => {
+                let ok = self.fresh_label();
+                let condition = self.alloc();
+                self.compile_expr(expression, condition)?;
+                self.jump_if_not_to(condition, ok);
+                self.validate_fail_if_eq_null(errors, current, field, field_done);
+                self.place_label(ok);
+            }
+            ValidateRule::MinLength(limit) => {
+                self.validate_length(errors, current, field, limit, field_done, false)?;
+            }
+            ValidateRule::MaxLength(limit) => {
+                self.validate_length(errors, current, field, limit, field_done, true)?;
+            }
+            ValidateRule::Min(limit) => {
+                self.validate_bound(errors, current, field, limit, field_done, false)?;
+            }
+            ValidateRule::Max(limit) => {
+                self.validate_bound(errors, current, field, limit, field_done, true)?;
+            }
+            ValidateRule::Equals(other) => {
+                let pass = self.fresh_label();
+                let other_value = self.alloc();
+                self.emit_object_field(self.locals_slot, other, other_value);
+                let equal = self.alloc();
+                self.emit(Kind::Op {
+                    op: InstOp::Eq,
+                    a: Address::new(current),
+                    b: Address::new(other_value),
+                    out: Output::keep(Address::new(equal)),
+                });
+                self.jump_if_to(equal, pass);
+                self.emit_validate_error(errors, field, "equals");
+                self.jump_to(field_done);
+                self.place_label(pass);
+            }
+            ValidateRule::Format(format, pattern) => {
+                self.validate_pattern(
+                    errors,
+                    current,
+                    field,
+                    pattern,
+                    &format!("{format}_format"),
+                    field_done,
+                );
+            }
+            ValidateRule::Pattern(pattern) => {
+                self.validate_pattern(errors, current, field, pattern, "pattern", field_done);
+            }
+        }
+
+        Ok(())
+    }
+
+    fn validate_pattern(
+        &mut self,
+        errors: usize,
+        current: usize,
+        field: &str,
+        pattern: &str,
+        code: &str,
+        field_done: u32,
+    ) {
+        let pass = self.fresh_label();
+        let missing = self.fresh_label();
+        self.jump_if_null_to(current, missing);
+
+        let args = self.alloc_n(2);
+        self.emit(Kind::Copy {
+            addr: Address::new(current),
+            out: Output::keep(Address::new(args)),
+        });
+        let text = self.unit.insert_string(pattern);
+        self.emit(Kind::String {
+            slot: text,
+            out: Output::keep(Address::new(args + 1)),
+        });
+        let matched = self.alloc();
+        self.emit_builtin("matches", &[args, args + 1], matched);
+        self.jump_if_to(matched, pass);
+
+        self.emit_validate_error(errors, field, code);
+        self.jump_to(field_done);
+
+        self.place_label(pass);
+        self.place_label(missing);
+    }
+
+    fn validate_fail_if_eq_null(&mut self, errors: usize, current: usize, field: &str, done: u32) {
+        let pass = self.fresh_label();
+        let null = self.alloc();
+        self.emit(Kind::Store {
+            value: InstValue::Null,
+            out: Output::keep(Address::new(null)),
+        });
+        let equal = self.alloc();
+        self.emit(Kind::Op {
+            op: InstOp::Eq,
+            a: Address::new(current),
+            b: Address::new(null),
+            out: Output::keep(Address::new(equal)),
+        });
+        self.jump_if_not_to(equal, pass);
+        self.emit_validate_error(errors, field, "required");
+        self.jump_to(done);
+        self.place_label(pass);
+    }
+
+    fn validate_length(
+        &mut self,
+        errors: usize,
+        current: usize,
+        field: &str,
+        limit: &PropertyValue,
+        done: u32,
+        maximum: bool,
+    ) -> Result<(), CompileError> {
+        let pass = self.fresh_label();
+        let missing = self.fresh_label();
+        self.jump_if_null_to(current, missing);
+
+        let length = self.alloc();
+        self.emit_builtin("len", &[current], length);
+        let bound = self.alloc();
+        self.compile_property(limit, bound)?;
+        let condition = self.alloc();
+        self.emit(Kind::Op {
+            op: if maximum { InstOp::Gt } else { InstOp::Lt },
+            a: Address::new(length),
+            b: Address::new(bound),
+            out: Output::keep(Address::new(condition)),
+        });
+        self.jump_if_not_to(condition, pass);
+        self.emit_validate_error(
+            errors,
+            field,
+            if maximum { "max_length" } else { "min_length" },
+        );
+        self.jump_to(done);
+        self.place_label(pass);
+        self.place_label(missing);
+        Ok(())
+    }
+
+    fn validate_bound(
+        &mut self,
+        errors: usize,
+        current: usize,
+        field: &str,
+        limit: &PropertyValue,
+        done: u32,
+        maximum: bool,
+    ) -> Result<(), CompileError> {
+        let pass = self.fresh_label();
+        let missing = self.fresh_label();
+        self.jump_if_null_to(current, missing);
+
+        let bound = self.alloc();
+        self.compile_property(limit, bound)?;
+        let condition = self.alloc();
+        self.emit(Kind::Op {
+            op: if maximum { InstOp::Gt } else { InstOp::Lt },
+            a: Address::new(current),
+            b: Address::new(bound),
+            out: Output::keep(Address::new(condition)),
+        });
+        self.jump_if_not_to(condition, pass);
+        self.emit_validate_error(errors, field, if maximum { "max" } else { "min" });
+        self.jump_to(done);
+        self.place_label(pass);
+        self.place_label(missing);
+        Ok(())
+    }
+
+    fn emit_validate_error(&mut self, errors: usize, field: &str, code: &str) {
+        let key = self.unit.insert_string(field);
+        let key_slot = self.alloc();
+        self.emit(Kind::String {
+            slot: key,
+            out: Output::keep(Address::new(key_slot)),
+        });
+        let code_slot = self.alloc();
+        let code_hash = self.unit.insert_string(code);
+        self.emit(Kind::String {
+            slot: code_hash,
+            out: Output::keep(Address::new(code_slot)),
+        });
+        self.emit(Kind::IndexSet {
+            target: Address::new(errors),
+            index: Address::new(key_slot),
+            value: Address::new(code_slot),
+        });
     }
 
     /// `Aggregate`: group the filtered rows and compute count/sum/min/max/avg.

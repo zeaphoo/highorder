@@ -1,0 +1,47 @@
+// spec: builtin-objects.md §5.3
+// tags: validate rules shape errors
+// output:
+// {"age": "min", "code": "pattern", "confirm": "equals", "email": "email_format", "nick": "required", "password": "min_length", "title": "max_length"}
+// {"needed": "required"}
+// {}
+Memory {
+    Shape {
+        name: "needed_shape"
+        Property { name: "needed" data_type: "string" required: true }
+    }
+}
+
+Program {
+    locals: {
+        email: "bad"
+        password: "123"
+        confirm: "124"
+        age: 5
+        title: "abcdef"
+        code: "abc"
+        kind: "x"
+        nick: null
+    }
+
+    Validate {
+        into: "errors"
+        email: { required: true format: "email" }
+        password: { required: true min_length: 8 }
+        confirm: { equals: "password" }
+        age: { min: 18 }
+        title: { max_length: 3 }
+        code: { pattern: "^[A-Z]+$" }
+        nick: { required_if: {{ locals.kind == "x" }} }
+    }
+    ConsoleOut { text: {{ str(locals.errors) }} }
+
+    Validate { into: "shape_errors" shape: "needed_shape" }
+    ConsoleOut { text: {{ str(locals.shape_errors) }} }
+
+    Validate {
+        into: "none"
+        password: { required: true min_length: 3 }
+        title: { max_length: 10 }
+    }
+    ConsoleOut { text: {{ str(locals.none) }} }
+}
