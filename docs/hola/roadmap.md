@@ -252,7 +252,10 @@ Session TTL/容量（LRU 淘汰）已接入 `AppState`。
 
 **新增语料**：Store/Session/迁移 ≥ 100、崩溃恢复、100k 行性能基线。
 
-### P6 Page 服务端 + Serve/Service/WS + UI
+### P6 Page 服务端 + Serve/Service/WS + UI（已开始）
+
+已完成：`Page` 编译成合成渲染 Program，`elements`/子对象属性求值，输出
+`{ kind, type, props, children }` 协议树；`Page.name`/`Page.route` 唯一性检查。
 
 **范围**：`Page` 编译与路由、一次渲染、`events`/`meta`/`values`/`revision`、`effects`、
 `hooks`；`/_ho/` 端点；`Serve`/`Service`/WebSocket；剩余 UI 对象。

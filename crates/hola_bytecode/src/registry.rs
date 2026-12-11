@@ -218,7 +218,7 @@ pub static OBJECTS: &[ObjectSpec] = &[
     row("format_number", Function, Implemented, "values.md", "§5"),
     row("fn.format_number", Function, Implemented, "values.md", "§5"),
     // -- core document objects ------------------------------------------
-    row("Page", Declaration, Specified, "page.md", "§2"),
+    row("Page", Declaration, Implemented, "page.md", "§2"),
     row(
         "Modal",
         Declaration,

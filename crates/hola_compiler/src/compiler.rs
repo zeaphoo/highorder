@@ -20,7 +20,7 @@ use hola_parser::ast::{
 
 use crate::{
     CompileError, CompiledFile, CompiledProgram, DataContainer, DataDecl, FunctionRegistry,
-    MigrationDecl,
+    MigrationDecl, PageDecl,
 };
 
 /// The parser's span type: byte offsets, as the AST records them.
@@ -140,6 +140,88 @@ pub fn compile_with(
     registry: &FunctionRegistry,
 ) -> Result<CompiledFile, CompileError> {
     compile_with_source(root, registry, "<ast>", Vec::new())
+}
+
+/// Collect `Page` declarations into synthetic render Programs.
+fn collect_pages(root: &AstRoot) -> Result<(Vec<ObjectNode>, Vec<PageDecl>), CompileError> {
+    let mut programs = Vec::new();
+    let mut declarations = Vec::new();
+    let mut names = std::collections::HashSet::new();
+    let mut routes = std::collections::HashSet::new();
+
+    for page in root.objects.iter().filter(|object| object.name == "Page") {
+        let name = match page.properties.get("name") {
+            Some(PropertyValue {
+                kind: PropertyValueKind::Literal(LiteralKind::String(name)),
+                ..
+            }) => name.clone(),
+            _ => {
+                return Err(CompileError::new("Page.name must be a string literal")
+                    .at(page.name_span_or_whole(), page.span)
+                    .with_file(page.file))
+            }
+        };
+        let route = match page.properties.get("route") {
+            Some(PropertyValue {
+                kind: PropertyValueKind::Literal(LiteralKind::String(route)),
+                ..
+            }) => route.clone(),
+            _ => {
+                return Err(CompileError::new("Page.route must be a string literal")
+                    .at(page.name_span_or_whole(), page.span)
+                    .with_file(page.file))
+            }
+        };
+
+        if !names.insert(name.clone()) {
+            return Err(CompileError::new(format!("duplicate Page name `{name}`"))
+                .at(page.name_span_or_whole(), page.span)
+                .with_file(page.file));
+        }
+        if !routes.insert(route.clone()) {
+            return Err(CompileError::new(format!("duplicate Page route `{route}`"))
+                .at(page.name_span_or_whole(), page.span)
+                .with_file(page.file));
+        }
+
+        let span = page.span;
+        let empty = ParserSpan::empty();
+        let program_name = format!("__page__{name}");
+
+        let mut properties = Properties::new();
+        properties.insert_at(
+            "name",
+            empty,
+            PropertyValue::new(
+                PropertyValueKind::Literal(LiteralKind::String(program_name.clone())),
+                span,
+            ),
+        );
+        if let Some(locals) = page.properties.get("locals") {
+            properties.insert_at("locals", empty, locals.clone());
+        }
+        properties.insert_at(
+            "render",
+            empty,
+            PropertyValue::new(PropertyValueKind::Object(page.clone()), span),
+        );
+
+        programs.push(ObjectNode {
+            file: page.file,
+            name: "Program".to_owned(),
+            name_span: Some(empty),
+            span,
+            properties,
+            children: Vec::new(),
+        });
+        declarations.push(PageDecl {
+            name,
+            route,
+            program: program_name,
+        });
+    }
+
+    Ok((programs, declarations))
 }
 
 /// Collect `Migration` declarations and lower each one to a synthetic Program
@@ -384,8 +466,9 @@ pub fn compile_with_sources(
         .filter(|object| object.name == "Program")
         .collect();
     let (migration_programs, migrations) = collect_migrations(root)?;
+    let (page_programs, pages) = collect_pages(root)?;
 
-    if user_programs.is_empty() && migration_programs.is_empty() {
+    if user_programs.is_empty() && migration_programs.is_empty() && page_programs.is_empty() {
         return Err(CompileError::new(
             "no Program entry found; use `highorder serve` for Page-based apps",
         ));
@@ -423,6 +506,7 @@ pub fn compile_with_sources(
         .iter()
         .copied()
         .chain(migration_programs.iter())
+        .chain(page_programs.iter())
         .collect();
 
     let (functions, actions) = collect_callables(root, &sources)?;
@@ -466,6 +550,7 @@ pub fn compile_with_sources(
 
     Ok(CompiledFile {
         programs: compiled,
+        pages,
         migrations,
         warnings,
     })
@@ -1369,16 +1454,28 @@ impl<'r> Compiler<'r> {
             self.compile_commands(&commands)?;
         }
 
-        match program.properties.get("result") {
-            Some(value) => {
-                let result = self.alloc();
-                self.compile_property(value, result)?;
-                self.emit(Kind::Return {
-                    addr: Address::new(result),
-                });
-            }
-            None => {
-                self.emit(Kind::ReturnUnit);
+        if let Some(render) = program.properties.get("render") {
+            let PropertyValueKind::Object(page) = &render.kind else {
+                return Err(CompileError::new("Page render source must be an object")
+                    .at(render.span, render.span));
+            };
+            let tree = self.alloc();
+            self.compile_render_element(page, "Page", tree)?;
+            self.emit(Kind::Return {
+                addr: Address::new(tree),
+            });
+        } else {
+            match program.properties.get("result") {
+                Some(value) => {
+                    let result = self.alloc();
+                    self.compile_property(value, result)?;
+                    self.emit(Kind::Return {
+                        addr: Address::new(result),
+                    });
+                }
+                None => {
+                    self.emit(Kind::ReturnUnit);
+                }
             }
         }
 
@@ -1389,6 +1486,123 @@ impl<'r> Compiler<'r> {
         self.patch_jumps();
 
         Ok(self.unit)
+    }
+
+    /// Build one protocol element and, recursively, its children.
+    fn compile_render_element(
+        &mut self,
+        object: &ObjectNode,
+        type_name: &str,
+        out: usize,
+    ) -> Result<(), CompileError> {
+        let props = self.alloc();
+        self.compile_render_props(object, props)?;
+
+        let children = self.alloc();
+        self.compile_render_children(object, children)?;
+
+        let values = self.alloc_n(4);
+        self.load_literal(&LiteralKind::String("element".to_owned()), values);
+        self.load_literal(&LiteralKind::String(type_name.to_owned()), values + 1);
+        self.emit(Kind::Copy {
+            addr: Address::new(props),
+            out: Output::keep(Address::new(values + 2)),
+        });
+        self.emit(Kind::Copy {
+            addr: Address::new(children),
+            out: Output::keep(Address::new(values + 3)),
+        });
+
+        let keys = self.unit.insert_object_keys(vec![
+            "kind".to_owned(),
+            "type".to_owned(),
+            "props".to_owned(),
+            "children".to_owned(),
+        ]);
+        self.emit(Kind::Object {
+            addr: Address::new(values),
+            slot: keys,
+            out: Output::keep(Address::new(out)),
+        });
+
+        Ok(())
+    }
+
+    /// Evaluate the attributes which are sent as `props`.
+    fn compile_render_props(
+        &mut self,
+        object: &ObjectNode,
+        out: usize,
+    ) -> Result<(), CompileError> {
+        const STRUCTURAL: &[&str] = &[
+            "route",
+            "locals",
+            "elements",
+            "hooks",
+            "events",
+            "handlers",
+            "permissions",
+            "on_error",
+            "render",
+            "model",
+            "data",
+        ];
+
+        let mut props = Properties::new();
+        for property in &object.properties {
+            if STRUCTURAL.contains(&property.key.as_str()) {
+                continue;
+            }
+            props.insert(property.clone());
+        }
+
+        self.compile_object(&props, object.span, &[], out)
+    }
+
+    /// `elements` and direct children, in document order.
+    fn compile_render_children(
+        &mut self,
+        object: &ObjectNode,
+        out: usize,
+    ) -> Result<(), CompileError> {
+        self.emit(Kind::Vec {
+            addr: Address::ZERO,
+            count: 0,
+            out: Output::keep(Address::new(out)),
+        });
+
+        let render_item = |compiler: &mut Self, item: &ObjectNode| -> Result<(), CompileError> {
+            let child = compiler.alloc();
+            compiler.compile_render_element(item, &item.name, child)?;
+            compiler.emit(Kind::VecPush {
+                target: Address::new(out),
+                value: Address::new(child),
+            });
+            Ok(())
+        };
+
+        if let Some(elements) = object.properties.get("elements") {
+            let PropertyValueKind::List(items) = &elements.kind else {
+                return Err(CompileError::new("Page.elements must be a list")
+                    .at(elements.span, elements.span));
+            };
+            for item in items {
+                let PropertyValueKind::Object(item) = &item.kind else {
+                    return Err(CompileError::new("Page.elements entries must be objects")
+                        .at(item.span, item.span));
+                };
+                render_item(self, item)?;
+            }
+        }
+
+        for child in &object.children {
+            if child.name == "Routine" {
+                continue;
+            }
+            render_item(self, child)?;
+        }
+
+        Ok(())
     }
 
     fn install_memory(&mut self) {

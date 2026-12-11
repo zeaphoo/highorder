@@ -61,6 +61,14 @@ impl CompiledProgram {
     }
 }
 
+/// One declared `Page`, exposed as a synthetic render `Program`.
+#[derive(Debug, Clone)]
+pub struct PageDecl {
+    pub name: String,
+    pub route: String,
+    pub program: String,
+}
+
 /// One declared `Migration`, exposed as a synthetic batch `Program`.
 #[derive(Debug, Clone)]
 pub struct MigrationDecl {
@@ -75,6 +83,7 @@ pub struct MigrationDecl {
 #[derive(Debug)]
 pub struct CompiledFile {
     pub programs: Vec<CompiledProgram>,
+    pub pages: Vec<PageDecl>,
     pub migrations: Vec<MigrationDecl>,
     pub warnings: Vec<String>,
 }
@@ -408,6 +417,7 @@ mod tests {
                     data: Vec::new(),
                 })
                 .collect(),
+            pages: Vec::new(),
             migrations: Vec::new(),
             warnings: Vec::new(),
         }
