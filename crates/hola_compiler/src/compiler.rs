@@ -2613,6 +2613,24 @@ impl<'r> Compiler<'r> {
                 }
             };
 
+            // `_id` is the final, least-significant key so pagination never
+            // repeats or drops a row when the requested keys tie (query.md §6).
+            let tie = self.alloc_n(2);
+            self.emit(Kind::Copy {
+                addr: Address::new(result),
+                out: Output::keep(Address::new(tie)),
+            });
+            let id = tie + 1;
+            self.load_literal(&LiteralKind::String("_id".to_owned()), id);
+            let sorted = self.alloc();
+            self.emit_builtin("sort", &[tie, id], sorted);
+            self.emit(Kind::Copy {
+                addr: Address::new(sorted),
+                out: Output::keep(Address::new(result)),
+            });
+
+            // Applied before the real keys: stable sorts make the last sort
+            // the most significant one.
             // The builtin sort is stable, so applying the keys in reverse
             // gives the documented multi-key ordering.
             for key in keys.into_iter().rev() {

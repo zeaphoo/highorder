@@ -116,7 +116,7 @@ filter: "it.done == false"              // ❌ 编译期错误：filter 必须�
 | 方面 | 规定 |
 |---|---|
 | 字符串排序 | 按 **UTF-8 字节序**（等价于码点序），**大小写敏感**；不用 locale collation |
-| 稳定排序 | 实现必须在末尾追加 `_id`（升序）作为 tiebreaker，否则翻页会看到重复/漏行 |
+| 稳定排序 | 实现必须在末尾追加 `_id`（升序）作为 tiebreaker，否则翻页会看到重复/漏行。`Memory` 的 `Query` 已实现 |
 | `order_by` 多键 | 列表，顺序有意义：`order_by: ["-done", "title"]` |
 | `offset` | 必须同时有 `order_by`；`limit`/`offset` 的截断发生在**所有过滤之后** |
 | `total_into` | 与结果**同一条件、同一快照**；不受 `limit`/`offset` 影响 |

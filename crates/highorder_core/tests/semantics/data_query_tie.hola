@@ -1,0 +1,24 @@
+// spec: query.md §6
+// tags: data query order-by tiebreaker _id
+// output:
+// a:b:c
+// a:b:c
+Memory {
+    Schema {
+        name: "tie"
+        Property { name: "k" data_type: "int" }
+        Property { name: "v" data_type: "string" }
+    }
+}
+
+Program {
+    CreateObject { name: "memory.tie" value: { k: 1 v: "a" } }
+    CreateObject { name: "memory.tie" value: { k: 1 v: "b" } }
+    CreateObject { name: "memory.tie" value: { k: 1 v: "c" } }
+
+    Query { from: "memory.tie" order_by: "k" into: "asc" }
+    ConsoleOut { text: {{ locals.asc[0].v + ":" + locals.asc[1].v + ":" + locals.asc[2].v }} }
+
+    Query { from: "memory.tie" order_by: "-k" into: "desc" }
+    ConsoleOut { text: {{ locals.desc[0].v + ":" + locals.desc[1].v + ":" + locals.desc[2].v }} }
+}
