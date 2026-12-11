@@ -1,0 +1,19 @@
+// spec: session.md §2
+// tags: session container declaration
+// output:
+// 2
+Session {
+    Shape {
+        name: "wizard"
+        Property { name: "step" data_type: "int" default: 1 }
+    }
+}
+
+Program {
+    Update {
+        to: "session.wizard"
+        value: { step: 2 }
+        into: "w"
+    }
+    ConsoleOut { text: {{ str(locals.w.step) }} }
+}

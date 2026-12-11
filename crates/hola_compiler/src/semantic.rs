@@ -116,7 +116,10 @@ impl Checker<'_> {
                     .at(object.name_span_or_whole(), object.span)
                     .with_file(object.file),
                 );
-            } else if hola_bytecode::registry::find(&object.name).is_none() {
+            } else if !hola_bytecode::registry::is_compiler_lowered(&object.name) {
+                // `registry::find` includes declarations too, so it is not the
+                // installed set. Ask the same resolver the compiler asks: a UI
+                // object or a `Shape` in command position is not callable.
                 match resolve_name(self.registry, &object.name, object.name_span_or_whole()) {
                     Ok(()) => {}
                     Err(error) => self.errors.push(error.with_file(object.file)),

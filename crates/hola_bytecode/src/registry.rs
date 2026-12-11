@@ -250,13 +250,13 @@ pub static OBJECTS: &[ObjectSpec] = &[
     row("Function", Declaration, Implemented, "flow.md", "§4.1"),
     row("Routine", Declaration, Implemented, "flow.md", "§4.6"),
     // -- data model ------------------------------------------------------
-    row("Shape", Declaration, Specified, "data-model.md", "§3"),
-    row("Schema", Declaration, Specified, "data-model.md", "§4"),
-    row("Property", Declaration, Specified, "data-model.md", "§2"),
-    row("Enum", Declaration, Specified, "data-model.md", "§2.3"),
-    row("Memory", Declaration, Specified, "data-model.md", "§5.1"),
-    row("Session", Declaration, Specified, "session.md", "§2"),
-    row("Store", Declaration, Specified, "data-model.md", "§5.3"),
+    row("Shape", Declaration, Implemented, "data-model.md", "§3"),
+    row("Schema", Declaration, Implemented, "data-model.md", "§4"),
+    row("Property", Declaration, Implemented, "data-model.md", "§2"),
+    row("Enum", Declaration, Implemented, "data-model.md", "§2.3"),
+    row("Memory", Declaration, Implemented, "data-model.md", "§5.1"),
+    row("Session", Declaration, Implemented, "session.md", "§2"),
+    row("Store", Declaration, Implemented, "data-model.md", "§5.3"),
     row("Migration", Declaration, Implemented, "migration.md", "§3"),
     // -- data commands ---------------------------------------------------
     row("Load", Data, Implemented, "data-model.md", "§6.1"),
@@ -280,7 +280,7 @@ pub static OBJECTS: &[ObjectSpec] = &[
         "query-objects.md",
         "§1.4",
     ),
-    row("Foreach", Container, Specified, "flow.md", "§3.2"),
+    row("Foreach", Container, Implemented, "flow.md", "§3.2"),
     row(
         "InvokeAction",
         Command,
@@ -372,7 +372,7 @@ pub static OBJECTS: &[ObjectSpec] = &[
     ),
     row("Locals", Container, Specified, "query-objects.md", "§1.6"),
     // -- services --------------------------------------------------------
-    row("Serve", Protocol, Specified, "service.md", "§2"),
+    row("Serve", Protocol, Implemented, "service.md", "§2"),
     row("Service", Protocol, Implemented, "service.md", "§3"),
     row("Subscribe", Command, Implemented, "service.md", "§5.2"),
     row("Unsubscribe", Command, Implemented, "service.md", "§5.2"),
@@ -446,6 +446,52 @@ pub fn names() -> impl Iterator<Item = &'static str> {
     OBJECTS.iter().map(|object| object.name)
 }
 
+/// Names the compiler handles itself instead of dispatching to a host call.
+pub const COMPILER_LOWERED: &[&str] = &[
+    "InvokeFunction",
+    "InvokeAction",
+    "InvokeRoutine",
+    "LocalValue",
+    "Query",
+    "Aggregate",
+    "Validate",
+    "ValidateLocals",
+    "ClearSession",
+    "Logout",
+    "RouteTo",
+    "ShowModal",
+    "ShowAlert",
+    "Refresh",
+    "CloseModal",
+    "Subscribe",
+    "Unsubscribe",
+    "Publish",
+    "Transaction",
+    "Branch",
+    "Each",
+    "Match",
+    "OnError",
+    "Routine",
+    "map",
+    "fn.map",
+    "filter",
+    "fn.filter",
+    "reduce",
+    "fn.reduce",
+    "any",
+    "fn.any",
+    "all",
+    "fn.all",
+];
+
+/// Whether the compiler lowers this name itself.
+///
+/// Containers and data verbs never reach the installed-callable check, but the
+/// editor still needs to know they are valid in command position.
+pub fn is_compiler_lowered(name: &str) -> bool {
+    COMPILER_LOWERED.contains(&name)
+}
+
 /// The names a host actually installs: implemented commands and functions.
 ///
 /// `Program` is excluded because it is an entry, not a call target; UI objects
@@ -454,37 +500,6 @@ pub fn implemented_callables() -> impl Iterator<Item = &'static str> {
     // Commands the compiler lowers itself (`InvokeFunction`, `InvokeAction`,
     // `InvokeRoutine`) are `Command` rows for readability but are not installed
     // by a host; the call-site check never asks whether they are.
-    const COMPILER_LOWERED: &[&str] = &[
-        "InvokeFunction",
-        "InvokeAction",
-        "InvokeRoutine",
-        "LocalValue",
-        "Query",
-        "Aggregate",
-        "Validate",
-        "ValidateLocals",
-        "ClearSession",
-        "Logout",
-        "RouteTo",
-        "ShowModal",
-        "ShowAlert",
-        "Refresh",
-        "CloseModal",
-        "Subscribe",
-        "Unsubscribe",
-        "Publish",
-        "Transaction",
-        "map",
-        "fn.map",
-        "filter",
-        "fn.filter",
-        "reduce",
-        "fn.reduce",
-        "any",
-        "fn.any",
-        "all",
-        "fn.all",
-    ];
 
     OBJECTS
         .iter()
@@ -567,7 +582,7 @@ mod tests {
 
     #[test]
     fn a_specified_object_is_not_reported_as_implemented() {
-        assert_eq!(find("Foreach").unwrap().status, Status::Specified);
+        assert_eq!(find("SetSession").unwrap().status, Status::Specified);
         assert_eq!(find("ConsoleOut").unwrap().status, Status::Implemented);
     }
 }

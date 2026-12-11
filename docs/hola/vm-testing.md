@@ -109,11 +109,12 @@ context/预算/异步时用 `run_in`/`run_budgeted`/`run_as_future`。
 |---|---|
 | `AssignArithmetic`、`AssignBitwise`、`AssignShift` | 语言没有赋值语句（`design.md` §2） |
 | `Move`、`Swap`、`Drop`、`ObjectIndexSet`、`TupleIndexSet` | 同上；编译器用 `Copy` + `Output::keep`，`into:` 走 `IndexSet` |
-| `Constant` | 常量池保留在契约里，当前一律内联字面量（R3 序列化时才会用上） |
-| `StringConcat`、`Format` | 字符串拼接走 `Arithmetic{Add}` 与 `str()`；`Format` 是模板概念，语言层没有 `${}` |
+| `Format` | 模板对象仍未实现；`{{ }}` 字符串插值走 `StringConcat`/`str()` |
 | `Tuple1..4`、`Tuple`、`TupleIndexGetAt`、`Range` | 语言里没有元组/区间字面量（`types.md` §8） |
-| `GlobalGet`、`GlobalSet` | `locals` 是帧内槽位；跨请求状态还没有语言入口 |
 | `Bitwise`、`Shift` | 语言里没有位运算符 |
+
+`Constant`、`StringConcat`、`GlobalGet`/`GlobalSet` 已有生产者：前者来自对象字面量与
+数据默认值，后者来自字符串拼接与 `Memory`/`Session`/`Store` 槽位，不再是“无生产者”。
 
 它们存在是因为契约照着 rune 的 ISA 建、且 VM 需要自洽地实现每条指令；一旦删掉，
 被 host/单元测试直接驱动的能力就会消失。**判断标准是"有没有生产者"，不是"文档里
