@@ -238,7 +238,8 @@ file id；CLI 位置参数接受文件或目录。
 接入请求级会话，并在进程内共享 Store 快照。
 `ClearSession` / `Logout` 已接通（重置每个 `session.*` 槽），`Logout` 会让 `/run`
 返回过期 cookie 并丢弃服务端快照。
-剩余：`user` 身份清理、TTL/容量与登录重签、可替换的 Store 后端、`Migration`。
+Session TTL/容量（LRU 淘汰）已接入 `AppState`。
+剩余：`user` 身份清理与登录重签、可替换的 Store 后端、`Migration`。
 
 **范围**：`Store` 后端、`Session` 后端与宿主接口、`user` 注入、`Logout`/`ClearSession`、
 `Migration` 与 `highorder migrate`。

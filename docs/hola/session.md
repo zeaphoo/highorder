@@ -9,7 +9,9 @@
 > FILE` 用 JSON 文件保存这份映射；HTTP `/run` 用 `ho_session` cookie 选择请求级
 > 会话，并把更新后的快照存回进程内。`ClearSession` / `Logout` 的语言层已接通
 > （把每个 `session.*` 槽重置为声明初值）；`Logout` 还会让 `/run` 返回过期 cookie
-> 并丢弃服务端快照。`user` 身份清理、登录重签、TTL/容量尚未接入。
+> 并丢弃服务端快照。服务端会话有 TTL 与容量上限（`AppState::with_session_ttl` /
+> `with_session_capacity`，默认 1024 条、无 TTL），过期或超限时最旧会话被淘汰。
+> `user` 身份清理、登录重签尚未接入。
 >
 > 相关：[data-model.md](./data-model.md)（`Shape` / `Schema` / 容器）、
 > [data-objects.md](./data-objects.md)（动词）、[failure.md](./failure.md)（失败）、

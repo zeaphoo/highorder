@@ -9,13 +9,18 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use hola_bytecode::value::Value;
 use tokio::sync::{Mutex, Semaphore};
 
 use crate::app::App;
 use crate::execute::Limits;
+
+struct SessionEntry {
+    data: BTreeMap<String, Value>,
+    touched: Instant,
+}
 
 /// The state an HTTP handler is given.
 #[derive(Clone)]
@@ -31,7 +36,11 @@ pub struct AppState {
     /// Where the built web client is served from, when there is one.
     assets: Option<Arc<PathBuf>>,
     /// Session snapshots keyed by the host-assigned session id.
-    sessions: Arc<Mutex<BTreeMap<String, BTreeMap<String, Value>>>>,
+    sessions: Arc<Mutex<BTreeMap<String, SessionEntry>>>,
+    /// How long an untouched session survives, or forever when `None`.
+    session_ttl: Option<Duration>,
+    /// How many sessions are held; the oldest is evicted first.
+    session_capacity: usize,
     /// Store snapshot shared by every request of this server.
     store: Arc<Mutex<BTreeMap<String, Value>>>,
     /// Monotonic id source; the host owns session identity (`session.md` §2).
@@ -53,6 +62,8 @@ impl AppState {
             deadline: DEFAULT_DEADLINE,
             assets: None,
             sessions: Arc::new(Mutex::new(BTreeMap::new())),
+            session_ttl: None,
+            session_capacity: DEFAULT_SESSION_CAPACITY,
             store: Arc::new(Mutex::new(BTreeMap::new())),
             next_session: Arc::new(AtomicU64::new(1)),
         }
@@ -110,19 +121,82 @@ impl AppState {
         self.deadline
     }
 
-    /// The snapshot for `id`, or an empty one when the id is unknown/expired.
-    pub async fn session(&self, id: &str) -> BTreeMap<String, Value> {
-        self.sessions
-            .lock()
-            .await
-            .get(id)
-            .cloned()
-            .unwrap_or_default()
+    /// Set the session TTL (`None` means no expiry).
+    #[must_use]
+    pub fn with_session_ttl(mut self, ttl: Option<Duration>) -> Self {
+        self.session_ttl = ttl;
+        self
     }
 
-    /// Save a session snapshot.
+    /// Set how many sessions are held; the least recently used is evicted.
+    #[must_use]
+    pub fn with_session_capacity(mut self, capacity: usize) -> Self {
+        self.session_capacity = capacity.max(1);
+        self
+    }
+
+    fn purge_expired(&self, sessions: &mut BTreeMap<String, SessionEntry>) {
+        if let Some(ttl) = self.session_ttl {
+            sessions.retain(|_, entry| entry.touched.elapsed() < ttl);
+        }
+    }
+
+    /// The snapshot for `id`, or an empty one when the id is unknown/expired.
+    pub async fn session(&self, id: &str) -> BTreeMap<String, Value> {
+        let mut sessions = self.sessions.lock().await;
+        self.purge_expired(&mut sessions);
+
+        let Some(entry) = sessions.get_mut(id) else {
+            return BTreeMap::new();
+        };
+        entry.touched = Instant::now();
+        entry.data.clone()
+    }
+
+    /// Save a session snapshot, evicting the least recently used if full.
     pub async fn save_session(&self, id: String, snapshot: BTreeMap<String, Value>) {
-        self.sessions.lock().await.insert(id, snapshot);
+        let mut sessions = self.sessions.lock().await;
+        self.purge_expired(&mut sessions);
+
+        if !sessions.contains_key(&id) && sessions.len() >= self.session_capacity {
+            if let Some(oldest) = sessions
+                .iter()
+                .min_by_key(|(_, entry)| entry.touched)
+                .map(|(key, _)| key.clone())
+            {
+                sessions.remove(&oldest);
+            }
+        }
+
+        sessions.insert(
+            id,
+            SessionEntry {
+                data: snapshot,
+                touched: Instant::now(),
+            },
+        );
+    }
+
+    /// Forget a session (logout or expiry).
+    pub async fn remove_session(&self, id: &str) {
+        self.sessions.lock().await.remove(id);
+    }
+
+    /// The store snapshot shared by this server.
+    pub async fn store(&self) -> BTreeMap<String, Value> {
+        self.store.lock().await.clone()
+    }
+
+    /// Replace the store snapshot after an execution.
+    pub async fn save_store(&self, snapshot: BTreeMap<String, Value>) {
+        *self.store.lock().await = snapshot;
+    }
+
+    /// How many live sessions are currently held.
+    pub async fn session_count(&self) -> usize {
+        let mut sessions = self.sessions.lock().await;
+        self.purge_expired(&mut sessions);
+        sessions.len()
     }
 
     /// A fresh session id. The host owns identity; the language never sees it.
@@ -145,26 +219,6 @@ impl AppState {
         format!("s{}-{counter}", std::process::id())
     }
 
-    /// Forget a session (logout or expiry).
-    pub async fn remove_session(&self, id: &str) {
-        self.sessions.lock().await.remove(id);
-    }
-
-    /// The store snapshot shared by this server.
-    pub async fn store(&self) -> BTreeMap<String, Value> {
-        self.store.lock().await.clone()
-    }
-
-    /// Replace the store snapshot after an execution.
-    pub async fn save_store(&self, snapshot: BTreeMap<String, Value>) {
-        *self.store.lock().await = snapshot;
-    }
-
-    /// How many sessions are currently held, for diagnostics and tests.
-    pub async fn session_count(&self) -> usize {
-        self.sessions.lock().await.len()
-    }
-
     /// Take a permit to run an execution.
     ///
     /// `None` means the server is already running as many as it allows, which
@@ -177,6 +231,9 @@ impl AppState {
 
 /// How many executions may run at once by default.
 pub const DEFAULT_CONCURRENCY: usize = 32;
+
+/// How many sessions are held by default before the oldest is evicted.
+pub const DEFAULT_SESSION_CAPACITY: usize = 1024;
 
 /// How many instructions one execution may run by default.
 ///
@@ -234,5 +291,36 @@ mod tests {
 
         assert_eq!(state.limits().budget, Some(10));
         assert_eq!(state.deadline(), Duration::from_millis(5));
+    }
+
+    fn empty() -> BTreeMap<String, Value> {
+        BTreeMap::new()
+    }
+
+    #[tokio::test]
+    async fn capacity_evicts_the_least_recently_used_session() {
+        let state = AppState::new(None).with_session_capacity(2);
+
+        state.save_session("a".to_owned(), empty()).await;
+        state.save_session("b".to_owned(), empty()).await;
+        // Touch `a` so `b` becomes the oldest.
+        let _ = state.session("a").await;
+        state.save_session("c".to_owned(), empty()).await;
+
+        assert_eq!(state.session_count().await, 2);
+        assert!(state.sessions.lock().await.contains_key("a"));
+        assert!(!state.sessions.lock().await.contains_key("b"));
+        assert!(state.sessions.lock().await.contains_key("c"));
+    }
+
+    #[tokio::test]
+    async fn an_expired_session_reads_as_empty_and_disappears() {
+        let state = AppState::new(None).with_session_ttl(Some(Duration::from_millis(10)));
+        state.save_session("a".to_owned(), empty()).await;
+
+        tokio::time::sleep(Duration::from_millis(20)).await;
+
+        assert!(state.session("a").await.is_empty());
+        assert_eq!(state.session_count().await, 0);
     }
 }
