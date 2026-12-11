@@ -70,7 +70,7 @@
 | 指令集（67 条） | [vm-architecture.md](./vm-architecture.md) | ✅ 实现；`IterNew`/`IterNext` 随 `Each` 有了生产者，剩余无生产者项见 [vm-testing.md](./vm-testing.md) §3.1 |
 | 服务端：`POST /run` | [vm-migration.md](./vm-migration.md) P8.12 | ✅ 最小形态（无输入、返回字符串）；**将改名到 `/_ho/api/call`**（[serve.md](./serve.md) §3） |
 | 服务：`/_ho/` 保留前缀、端点、SPA fallback | [serve.md](./serve.md) | 📝 前缀、硬性规则、端点已定义；服务端仍用旧路径 |
-| `Serve` / `Service` / WebSocket | [service.md](./service.md) | `Service` HTTP + call/WS 信封 + `auth:required` ✅；`Serve.website/static/websocket` ✅；topic/`fallback:false`/cache 📝 |
+| `Serve` / `Service` / WebSocket | [service.md](./service.md) | `Service` HTTP + call/WS 信封 + `auth:required` ✅；`Serve.website/static/websocket/fallback` ✅；topic/cache 📝 |
 | 进程级全局（所有会话共享的可变状态） | —— | ❌ **不做**：`GlobalGet`/`GlobalSet` 是 `Memory` 的执行级槽位（[data-model.md](./data-model.md) §12），不是跨请求全局；要共享就进 `Store` |
 | 会话 | [session.md](./session.md) §2 | 📝 定义完成，未实现 |
 | 身份（`user`） | [session.md](./session.md) §3 | ✅ 默认匿名对象 + `execute_with_context` 注入；HTTP 认证 📝 |

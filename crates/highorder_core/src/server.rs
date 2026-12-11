@@ -55,7 +55,9 @@ pub async fn serve(config: ServerConfig) -> anyhow::Result<()> {
                             dir.display()
                         );
                     }
-                    state = state.with_assets(dir);
+                    state = state
+                        .with_assets(dir)
+                        .with_assets_fallback(website.fallback);
                 }
 
                 if let Some(static_dir) = serve.static_dir {
@@ -190,6 +192,7 @@ fn assemble(
             events,
             valid: page.valid,
             refresh: page.refresh,
+            inputs: page.inputs,
         });
     }
 

@@ -57,6 +57,7 @@ pub struct PageApp {
     pub events: Vec<PageEventApp>,
     pub valid: Vec<(String, Vec<String>)>,
     pub refresh: Option<i64>,
+    pub inputs: Vec<String>,
 }
 
 impl PageApp {
@@ -130,6 +131,8 @@ pub struct AppState {
     deadline: Duration,
     /// Where the built web client is served from, when there is one.
     assets: Option<Arc<PathBuf>>,
+    /// Whether unknown asset paths fall back to index.html.
+    assets_fallback: bool,
     /// Session snapshots keyed by the host-assigned session id.
     sessions: Arc<Mutex<BTreeMap<String, SessionEntry>>>,
     /// How long an untouched session survives, or forever when `None`.
@@ -168,6 +171,7 @@ impl AppState {
             limits: Limits::budget(DEFAULT_BUDGET),
             deadline: DEFAULT_DEADLINE,
             assets: None,
+            assets_fallback: true,
             sessions: Arc::new(Mutex::new(BTreeMap::new())),
             session_ttl: None,
             session_capacity: DEFAULT_SESSION_CAPACITY,
@@ -201,6 +205,19 @@ impl AppState {
     pub fn with_assets(mut self, path: impl Into<PathBuf>) -> Self {
         self.assets = Some(Arc::new(path.into()));
         self
+    }
+
+    /// Set whether unknown asset paths fall back to `index.html`.
+    #[must_use]
+    pub fn with_assets_fallback(mut self, fallback: bool) -> Self {
+        self.assets_fallback = fallback;
+        self
+    }
+
+    /// Whether unknown asset paths fall back to `index.html`.
+    #[inline]
+    pub fn assets_fallback(&self) -> bool {
+        self.assets_fallback
     }
 
     /// Where the web client is served from, if anywhere.

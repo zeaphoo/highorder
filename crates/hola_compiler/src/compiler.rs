@@ -457,6 +457,43 @@ fn collect_modals(root: &AstRoot) -> Result<(Vec<ObjectNode>, Vec<ModalDecl>), C
     Ok((programs, declarations))
 }
 
+/// Names of elements which can contribute values to an event.
+fn page_input_names(page: &ObjectNode) -> Vec<String> {
+    fn visit(object: &ObjectNode, names: &mut Vec<String>) {
+        if let Some(name) = object
+            .properties
+            .get("name")
+            .and_then(|value| match &value.kind {
+                PropertyValueKind::Literal(LiteralKind::String(name)) => Some(name.clone()),
+                _ => None,
+            })
+        {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+
+        if let Some(elements) = object.properties.get("elements") {
+            if let PropertyValueKind::List(items) = &elements.kind {
+                for item in items {
+                    if let PropertyValueKind::Object(child) = &item.kind {
+                        visit(child, names);
+                    }
+                }
+            }
+        }
+
+        for child in &object.children {
+            visit(child, names);
+        }
+    }
+
+    let mut names = Vec::new();
+    visit(page, &mut names);
+    names.remove(0); // the Page's own name is not an input
+    names
+}
+
 /// Lower every `events: { click: Cmd }` handler into a synthetic Program.
 fn page_event_programs(
     page: &ObjectNode,
@@ -807,6 +844,7 @@ fn collect_pages(root: &AstRoot) -> Result<(Vec<ObjectNode>, Vec<PageDecl>), Com
             events,
             valid,
             refresh,
+            inputs: page_input_names(page),
         });
     }
 

@@ -262,7 +262,7 @@ Session TTL/容量（LRU 淘汰）已接入 `AppState`。
 `Page.valid`/`refresh`、`open_modal` 的 Modal 树、`ComponentUse` 静态内联、
 `Accept: text/html` 入口 shell、基础 `Service` HTTP 端点、`/_ho/api/call` 与
 `Serve.website/static/websocket`、`/_ho/api/ws` call/reply、Service `auth:required`
-与 Page 通配路由已接入。
+、Page 通配路由、`values` 输入过滤与 `website.fallback` 已接入。
 
 **范围**：`Page` 编译与路由、一次渲染、`events`/`meta`/`values`/`revision`、`effects`、
 `hooks`；`/_ho/` 端点；`Serve`/`Service`/WebSocket；剩余 UI 对象。

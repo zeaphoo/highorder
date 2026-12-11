@@ -72,6 +72,8 @@ pub struct PageDecl {
     pub valid: Vec<(String, Vec<String>)>,
     /// `refresh.interval` in seconds.
     pub refresh: Option<i64>,
+    /// Input names declared by the page tree, used to filter event `values`.
+    pub inputs: Vec<String>,
 }
 
 /// One `name`/`event` handler on a Page, exposed as a synthetic Program.

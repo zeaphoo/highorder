@@ -44,6 +44,7 @@ use crate::state::AppState;
 /// share an origin, so the client needs no proxy and no CORS.
 pub fn router(state: AppState) -> Router {
     let assets = state.assets().cloned();
+    let assets_fallback = state.assets_fallback();
     let pages = state.pages().to_vec();
     let has_root_page = pages.iter().any(|page| page.route == "/");
 
@@ -73,7 +74,11 @@ pub fn router(state: AppState) -> Router {
 
     match assets {
         Some(dir) => {
-            router = router.fallback_service(client(dir));
+            if assets_fallback {
+                router = router.fallback_service(client(dir));
+            } else {
+                router = router.fallback_service(ServeDir::new(dir));
+            }
         }
         None => {
             if !has_root_page {
@@ -684,13 +689,15 @@ async fn page_event(
             .map(hola_http::json::to_value)
             .unwrap_or_else(hola_bytecode::value::Value::null),
     );
-    event.insert(
-        "values",
-        payload
-            .get("values")
-            .map(hola_http::json::to_value)
-            .unwrap_or_else(hola_bytecode::value::Value::null),
-    );
+    let mut values = hola_bytecode::value::Object::new();
+    if let Some(serde_json::Value::Object(inputs)) = payload.get("values") {
+        for (key, value) in inputs {
+            if page.inputs.iter().any(|name| name == key) {
+                values.insert(key.as_str(), hola_http::json::to_value(value));
+            }
+        }
+    }
+    event.insert("values", hola_bytecode::value::Value::object(values));
     event.insert("name", hola_bytecode::value::Value::string(owner));
     event.insert("event", hola_bytecode::value::Value::string(event_name));
     let event = hola_bytecode::value::Value::object(event);
@@ -1392,6 +1399,7 @@ Page {
                 }],
                 valid: Vec::new(),
                 refresh: None,
+                inputs: Vec::new(),
             }])
             .with_modals(vec![ModalApp {
                 name: "edit".to_owned(),
@@ -1475,6 +1483,7 @@ Page {
             }],
             valid: Vec::new(),
             refresh: None,
+            inputs: Vec::new(),
         }]);
 
         let response = router(state)
@@ -1528,6 +1537,7 @@ Page {
             events: Vec::new(),
             valid: Vec::new(),
             refresh: None,
+            inputs: Vec::new(),
         }]);
 
         let response = router(state.clone())
