@@ -47,6 +47,7 @@ pub fn router(state: AppState) -> Router {
     let mut router = Router::new()
         .route("/health", get(health))
         .route("/_ho/api/health", get(health))
+        .route("/_ho/api/call", post(call_envelope))
         .route("/run", post(run))
         // An unknown path under the API prefix is a wrong call, not a client
         // route: answer in JSON instead of handing back index.html.
@@ -178,6 +179,102 @@ async fn run(State(state): State<AppState>, headers: HeaderMap) -> Response {
         Err(error) => reply(
             StatusCode::INTERNAL_SERVER_ERROR,
             json!({ "error": error.to_string() }),
+            None,
+        ),
+    }
+}
+
+/// The `/_ho/api/call` envelope (`serve.md` §3).
+async fn call_envelope(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(envelope): Json<Value>,
+) -> Response {
+    let operation = envelope
+        .get("operation")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let Some(service) = state.service_by_path(operation) else {
+        return reply(
+            StatusCode::NOT_FOUND,
+            json!({ "v": 1, "ok": false, "error": { "code": "no_route", "message": "no such operation" } }),
+            None,
+        );
+    };
+
+    let Some(_permit) = state.try_acquire() else {
+        return reply(
+            StatusCode::TOO_MANY_REQUESTS,
+            json!({ "v": 1, "ok": false, "error": { "code": "host", "message": "too many executions in flight" } }),
+            None,
+        );
+    };
+
+    let payload = envelope
+        .get("payload")
+        .cloned()
+        .unwrap_or(serde_json::Value::Object(serde_json::Map::new()));
+    let event = match payload {
+        serde_json::Value::Object(_) => hola_http::json::to_value(&payload),
+        _ => hola_bytecode::value::Value::object(hola_bytecode::value::Object::new()),
+    };
+
+    let session_id = session_cookie(&headers).unwrap_or_else(|| state.next_session_id());
+    let session = state.session(&session_id).await;
+    let store = state.store().await;
+    let budget = state.limits();
+    let deadline = state.deadline();
+
+    let execution = execute_with_event_status(
+        service.app.clone(),
+        hola_vm::CancelFlag::new(),
+        budget,
+        &session,
+        &store,
+        Some(&event),
+    );
+
+    let outcome = match tokio::time::timeout(deadline, execution).await {
+        Ok(outcome) => outcome,
+        Err(_) => {
+            return reply(
+                StatusCode::GATEWAY_TIMEOUT,
+                json!({ "v": 1, "ok": false, "error": { "code": "host", "message": "timeout" } }),
+                None,
+            )
+        }
+    };
+
+    match outcome {
+        Ok((value, session, store, logged_out)) => {
+            state.save_store(store).await;
+            let cookie = if logged_out {
+                state.remove_session(&session_id).await;
+                expired_session_cookie()
+            } else {
+                state.save_session(session_id.clone(), session).await;
+                session_cookie_header(&session_id)
+            };
+
+            reply(
+                StatusCode::OK,
+                json!({ "v": 1, "ok": true, "data": hola_http::json::to_json(&value) }),
+                Some(cookie),
+            )
+        }
+        Err(ExecError::Budget) => reply(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "v": 1, "ok": false, "error": { "code": "host", "message": "instruction budget exhausted" } }),
+            None,
+        ),
+        Err(ExecError::Cancelled) => reply(
+            StatusCode::REQUEST_TIMEOUT,
+            json!({ "v": 1, "ok": false, "error": { "code": "host", "message": "cancelled" } }),
+            None,
+        ),
+        Err(error) => reply(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({ "v": 1, "ok": false, "error": { "code": "host", "message": error.to_string() } }),
             None,
         ),
     }
@@ -985,6 +1082,53 @@ mod tests {
 
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
+    #[tokio::test]
+    async fn the_call_envelope_reaches_a_service() {
+        let source = r#"
+Service {
+    method: "POST"
+    path: "/api/echo"
+    result: {{ locals.name }}
+}
+"#;
+        let compiled = compile_source(source).expect("the service should compile");
+        let program = compiled.services[0].program.clone();
+        let console = Shared::new(MemoryConsole::new());
+        let app = Arc::new(
+            App::from_file(compiled, Some(&program), |context: &mut RuntimeContext| {
+                ConsoleHost::new(console).install(context);
+            })
+            .expect("the service app should assemble"),
+        );
+        let state = AppState::empty().with_services(vec![ServiceApp {
+            method: "POST".to_owned(),
+            path: "/api/echo".to_owned(),
+            app,
+        }]);
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/_ho/api/call")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"v":1,"operation":"/api/echo","payload":{"name":"Ada"}}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["data"], "Ada");
+    }
+
     #[tokio::test]
     async fn a_service_endpoint_returns_its_result() {
         let source = r#"

@@ -372,6 +372,14 @@ impl AppState {
         &self.services
     }
 
+    /// Find a Service by its operation path, regardless of method.
+    pub fn service_by_path(&self, path: &str) -> Option<ServiceApp> {
+        self.services
+            .iter()
+            .find(|service| service.path == path)
+            .cloned()
+    }
+
     /// Find a Service by method and path.
     pub fn service_for(&self, method: &str, path: &str) -> Option<ServiceApp> {
         self.services
