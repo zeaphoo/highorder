@@ -258,6 +258,7 @@ async fn render_page(
                     "url": uri.path(),
                     "revision": revision,
                     "tree": hola_http::json::to_json(&tree),
+                    "refresh": page.refresh,
                     "effects": [],
                 }),
                 Some(cookie),
@@ -291,6 +292,9 @@ async fn page_event(
     let Some(page) = state.page_for(uri.path()) else {
         return reply(StatusCode::NOT_FOUND, json!({ "error": "no_route" }), None);
     };
+    if !page.valid_for(&headers, uri.query()) {
+        return reply(StatusCode::NOT_FOUND, json!({ "error": "no_route" }), None);
+    }
 
     let event_name = payload.get("event").and_then(Value::as_str).unwrap_or("");
     let owner = payload.get("name").and_then(Value::as_str).unwrap_or("");
@@ -385,6 +389,51 @@ async fn page_event(
         }
     };
 
+    // `open_modal` carries the modal's rendered tree (`page.md` §6).
+    let effect_list = effects
+        .as_vec()
+        .map(|values| values.as_slice().to_vec())
+        .unwrap_or_default();
+    let mut enriched = Vec::new();
+    for effect in &effect_list {
+        let Some(mut object) = effect.as_object().map(|object| (*object).clone()) else {
+            enriched.push(effect.clone());
+            continue;
+        };
+
+        let op = object
+            .get("op")
+            .and_then(|value| value.as_string().map(|value| value.as_str().to_owned()));
+
+        if op.as_deref() == Some("open_modal") {
+            if let Some(name) = object
+                .get("name")
+                .and_then(|value| value.as_string().map(|value| value.as_str().to_owned()))
+            {
+                if let Some(modal) = state.modal_for(&name) {
+                    let execution = execute_with_data_status(
+                        modal.app,
+                        hola_vm::CancelFlag::new(),
+                        budget,
+                        &session,
+                        &store,
+                    );
+
+                    if let Ok(Ok((tree, next_session, next_store, _))) =
+                        tokio::time::timeout(deadline, execution).await
+                    {
+                        session = next_session;
+                        store = next_store;
+                        object.insert("tree", tree);
+                    }
+                }
+            }
+        }
+
+        enriched.push(hola_bytecode::value::Value::object(object));
+    }
+    let effects = hola_bytecode::value::Value::vec(enriched);
+
     let execution = execute_with_data_status(
         page.app.clone(),
         hola_vm::CancelFlag::new(),
@@ -435,6 +484,7 @@ async fn page_event(
                     "url": uri.path(),
                     "revision": revision,
                     "tree": hola_http::json::to_json(&tree),
+                    "refresh": page.refresh,
                     "effects": effects,
                 }),
                 Some(cookie),
@@ -517,7 +567,7 @@ mod tests {
     use tower::ServiceExt;
 
     use crate::app::App;
-    use crate::state::{PageApp, PageEventApp};
+    use crate::state::{ModalApp, PageApp, PageEventApp};
 
     fn app_with_console(console: Shared<MemoryConsole>) -> Arc<App> {
         let compiled = compile_source(r#"Program { ConsoleOut { text: "hi" } }"#)
@@ -797,6 +847,90 @@ mod tests {
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
     #[tokio::test]
+    async fn show_modal_attaches_the_modal_tree() {
+        let source = r#"
+Modal {
+    name: "edit"
+    elements: [ PlainText { text: "modal" } ]
+}
+
+Page {
+    name: "modal-page"
+    route: "/modal"
+    elements: [
+        Button {
+            name: "open"
+            events: { click: ShowModal { name: "edit" } }
+        }
+    ]
+}
+"#;
+        let render = compile_source(source).expect("the page should compile");
+        let page_program = render.pages[0].program.clone();
+        let event_program = render.pages[0].events[0].program.clone();
+        let modal_program = render.modals[0].program.clone();
+        let console = Shared::new(MemoryConsole::new());
+        let install = |context: &mut RuntimeContext| {
+            ConsoleHost::new(console.clone()).install(context);
+        };
+
+        let render_app =
+            Arc::new(App::from_file(render, Some(&page_program), install).expect("page app"));
+        let event_compiled = compile_source(source).expect("compile");
+        let event_app = Arc::new(
+            App::from_file(event_compiled, Some(&event_program), install).expect("event app"),
+        );
+        let modal_compiled = compile_source(source).expect("compile");
+        let modal_app = Arc::new(
+            App::from_file(modal_compiled, Some(&modal_program), install).expect("modal app"),
+        );
+
+        let state = AppState::empty()
+            .with_pages(vec![PageApp {
+                name: "modal-page".to_owned(),
+                route: "/modal".to_owned(),
+                app: render_app,
+                events: vec![PageEventApp {
+                    name: "open".to_owned(),
+                    event: "click".to_owned(),
+                    app: event_app,
+                }],
+                valid: Vec::new(),
+                refresh: None,
+            }])
+            .with_modals(vec![ModalApp {
+                name: "edit".to_owned(),
+                app: modal_app,
+            }]);
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/modal")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"event":"click","name":"open","meta":{},"values":{}}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["effects"][0]["op"], "open_modal");
+        assert_eq!(body["effects"][0]["tree"]["type"], "Modal");
+        assert_eq!(
+            body["effects"][0]["tree"]["children"][0]["type"],
+            "PlainText"
+        );
+    }
+
+    #[tokio::test]
     async fn a_page_event_returns_effects_and_rerenders() {
         let source = r#"
 Page {
@@ -844,6 +978,8 @@ Page {
                 event: "click".to_owned(),
                 app: event_app,
             }],
+            valid: Vec::new(),
+            refresh: None,
         }]);
 
         let response = router(state)
@@ -895,6 +1031,8 @@ Page {
             route: "/".to_owned(),
             app,
             events: Vec::new(),
+            valid: Vec::new(),
+            refresh: None,
         }]);
 
         let response = router(state.clone())

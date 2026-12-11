@@ -68,6 +68,10 @@ pub struct PageDecl {
     pub route: String,
     pub program: String,
     pub events: Vec<PageEventDecl>,
+    /// `valid:` fields and their accepted values.
+    pub valid: Vec<(String, Vec<String>)>,
+    /// `refresh.interval` in seconds.
+    pub refresh: Option<i64>,
 }
 
 /// One `name`/`event` handler on a Page, exposed as a synthetic Program.
@@ -75,6 +79,13 @@ pub struct PageDecl {
 pub struct PageEventDecl {
     pub name: String,
     pub event: String,
+    pub program: String,
+}
+
+/// One declared `Modal`, exposed as a synthetic render `Program`.
+#[derive(Debug, Clone)]
+pub struct ModalDecl {
+    pub name: String,
     pub program: String,
 }
 
@@ -93,6 +104,7 @@ pub struct MigrationDecl {
 pub struct CompiledFile {
     pub programs: Vec<CompiledProgram>,
     pub pages: Vec<PageDecl>,
+    pub modals: Vec<ModalDecl>,
     pub migrations: Vec<MigrationDecl>,
     pub warnings: Vec<String>,
 }
@@ -427,6 +439,7 @@ mod tests {
                 })
                 .collect(),
             pages: Vec::new(),
+            modals: Vec::new(),
             migrations: Vec::new(),
             warnings: Vec::new(),
         }

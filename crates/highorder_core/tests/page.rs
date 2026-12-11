@@ -269,3 +269,25 @@ Page {
     assert_eq!(rows.as_vec().expect("a list").len(), 2);
     assert!(props.get("data").is_none(), "the query itself is not sent");
 }
+#[test]
+fn page_valid_and_refresh_are_compiled_metadata() {
+    let source = r#"
+Page {
+    name: "valid"
+    route: "/valid"
+    valid: { page_size: ["medium", "large"] }
+    refresh: { interval: 6 }
+}
+"#;
+    let compiled = compile_source_with(source, &highorder_core::functions::standard())
+        .expect("the page should compile");
+    let page = &compiled.pages[0];
+    assert_eq!(
+        page.valid,
+        vec![(
+            "page_size".to_owned(),
+            vec!["medium".to_owned(), "large".to_owned()]
+        )]
+    );
+    assert_eq!(page.refresh, Some(6));
+}

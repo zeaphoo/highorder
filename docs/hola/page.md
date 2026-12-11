@@ -8,8 +8,9 @@
 > `{ page, url, revision, tree, effects }`，同会话同页面 revision 递增。
 > `Foreach.model` 的 Query、`it`/`it_index`、`meta` 求值与 `visible` 隐藏已接入；
 > `hooks.load.handlers`、`DataTable.data → props.rows`、`events` POST、
-> `meta`/`values` 注入、`effects`（alert/navigate/open_modal/close_modal/refresh）已接入；
-> 其他 hooks、`Page.valid`、客户端 `Accept: text/html` 协商与 Modal 树尚未接入。
+> `meta`/`values` 注入、`effects`（alert/navigate/open_modal/close_modal/refresh）、
+> `Page.valid`、`refresh.interval` 与 `open_modal` 的 Modal 树已接入；其他 hooks、
+> `ComponentUse`、客户端 `Accept: text/html` 协商与 Service/WS 尚未接入。
 
 ## 1. 模型
 

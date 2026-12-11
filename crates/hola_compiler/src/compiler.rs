@@ -20,7 +20,7 @@ use hola_parser::ast::{
 
 use crate::{
     CompileError, CompiledFile, CompiledProgram, DataContainer, DataDecl, FunctionRegistry,
-    MigrationDecl, PageDecl, PageEventDecl,
+    MigrationDecl, ModalDecl, PageDecl, PageEventDecl,
 };
 
 /// The parser's span type: byte offsets, as the AST records them.
@@ -140,6 +140,77 @@ pub fn compile_with(
     registry: &FunctionRegistry,
 ) -> Result<CompiledFile, CompileError> {
     compile_with_source(root, registry, "<ast>", Vec::new())
+}
+
+/// Collect `Modal` declarations into synthetic render Programs.
+fn collect_modals(root: &AstRoot) -> Result<(Vec<ObjectNode>, Vec<ModalDecl>), CompileError> {
+    let mut programs = Vec::new();
+    let mut declarations = Vec::new();
+    let mut names = std::collections::HashSet::new();
+
+    for modal in root.objects.iter().filter(|object| object.name == "Modal") {
+        let name = match modal.properties.get("name") {
+            Some(PropertyValue {
+                kind: PropertyValueKind::Literal(LiteralKind::String(name)),
+                ..
+            }) => name.clone(),
+            _ => {
+                return Err(CompileError::new("Modal.name must be a string literal")
+                    .at(modal.name_span_or_whole(), modal.span)
+                    .with_file(modal.file))
+            }
+        };
+        if !names.insert(name.clone()) {
+            return Err(CompileError::new(format!("duplicate Modal name `{name}`"))
+                .at(modal.name_span_or_whole(), modal.span)
+                .with_file(modal.file));
+        }
+
+        let span = modal.span;
+        let empty = ParserSpan::empty();
+        let program_name = format!("__modal__{name}");
+
+        let mut properties = Properties::new();
+        properties.insert_at(
+            "name",
+            empty,
+            PropertyValue::new(
+                PropertyValueKind::Literal(LiteralKind::String(program_name.clone())),
+                span,
+            ),
+        );
+        if let Some(locals) = modal.properties.get("locals") {
+            properties.insert_at("locals", empty, locals.clone());
+        }
+        properties.insert_at(
+            "render",
+            empty,
+            PropertyValue::new(PropertyValueKind::Object(modal.clone()), span),
+        );
+        properties.insert_at(
+            "render_type",
+            empty,
+            PropertyValue::new(
+                PropertyValueKind::Literal(LiteralKind::String("Modal".to_owned())),
+                span,
+            ),
+        );
+
+        programs.push(ObjectNode {
+            file: modal.file,
+            name: "Program".to_owned(),
+            name_span: Some(empty),
+            span,
+            properties,
+            children: page_load_commands(modal)?,
+        });
+        declarations.push(ModalDecl {
+            name,
+            program: program_name,
+        });
+    }
+
+    Ok((programs, declarations))
 }
 
 /// Lower every `events: { click: Cmd }` handler into a synthetic Program.
@@ -423,6 +494,52 @@ fn collect_pages(root: &AstRoot) -> Result<(Vec<ObjectNode>, Vec<PageDecl>), Com
 
         let (event_programs, events) = page_event_programs(page, &name, &mut programs.len())?;
 
+        let mut valid = Vec::new();
+        if let Some(value) = page.properties.get("valid") {
+            let PropertyValueKind::Object(valid_object) = &value.kind else {
+                return Err(CompileError::new("Page.valid must be an object")
+                    .at(value.span, value.span)
+                    .with_file(page.file));
+            };
+            for entry in &valid_object.properties {
+                let PropertyValueKind::List(items) = &entry.value.kind else {
+                    return Err(CompileError::new("Page.valid entries must be lists")
+                        .at(entry.value.span, entry.value.span)
+                        .with_file(page.file));
+                };
+                let mut values = Vec::new();
+                for item in items {
+                    let PropertyValueKind::Literal(LiteralKind::String(value)) = &item.kind else {
+                        return Err(CompileError::new("Page.valid entries must be strings")
+                            .at(item.span, item.span)
+                            .with_file(page.file));
+                    };
+                    values.push(value.clone());
+                }
+                valid.push((entry.key.clone(), values));
+            }
+        }
+
+        let refresh = match page.properties.get("refresh") {
+            None => None,
+            Some(value) => {
+                let PropertyValueKind::Object(refresh) = &value.kind else {
+                    return Err(CompileError::new("Page.refresh must be an object")
+                        .at(value.span, value.span)
+                        .with_file(page.file));
+                };
+                refresh
+                    .properties
+                    .get("interval")
+                    .and_then(|interval| match &interval.kind {
+                        PropertyValueKind::Literal(LiteralKind::Number(NumberValue::Int(
+                            value,
+                        ))) => Some(*value),
+                        _ => None,
+                    })
+            }
+        };
+
         programs.push(ObjectNode {
             file: page.file,
             name: "Program".to_owned(),
@@ -437,6 +554,8 @@ fn collect_pages(root: &AstRoot) -> Result<(Vec<ObjectNode>, Vec<PageDecl>), Com
             route,
             program: program_name,
             events,
+            valid,
+            refresh,
         });
     }
 
@@ -686,8 +805,13 @@ pub fn compile_with_sources(
         .collect();
     let (migration_programs, migrations) = collect_migrations(root)?;
     let (page_programs, pages) = collect_pages(root)?;
+    let (modal_programs, modals) = collect_modals(root)?;
 
-    if user_programs.is_empty() && migration_programs.is_empty() && page_programs.is_empty() {
+    if user_programs.is_empty()
+        && migration_programs.is_empty()
+        && page_programs.is_empty()
+        && modal_programs.is_empty()
+    {
         return Err(CompileError::new(
             "no Program entry found; use `highorder serve` for Page-based apps",
         ));
@@ -726,6 +850,7 @@ pub fn compile_with_sources(
         .copied()
         .chain(migration_programs.iter())
         .chain(page_programs.iter())
+        .chain(modal_programs.iter())
         .collect();
 
     let (functions, actions) = collect_callables(root, &sources)?;
@@ -770,6 +895,7 @@ pub fn compile_with_sources(
     Ok(CompiledFile {
         programs: compiled,
         pages,
+        modals,
         migrations,
         warnings,
     })
@@ -1694,8 +1820,16 @@ impl<'r> Compiler<'r> {
                 return Err(CompileError::new("Page render source must be an object")
                     .at(render.span, render.span));
             };
+            let render_type = program
+                .properties
+                .get("render_type")
+                .and_then(|value| match &value.kind {
+                    PropertyValueKind::Literal(LiteralKind::String(name)) => Some(name.as_str()),
+                    _ => None,
+                })
+                .unwrap_or("Page");
             let tree = self.alloc();
-            self.compile_render_element(page, "Page", tree)?;
+            self.compile_render_element(page, render_type, tree)?;
             self.emit(Kind::Return {
                 addr: Address::new(tree),
             });

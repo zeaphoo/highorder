@@ -10,7 +10,7 @@ use hola_system::{ConsoleHost, StdConsole};
 use crate::app::App;
 use crate::config::ServerConfig;
 use crate::router::router;
-use crate::state::{AppState, PageApp, PageEventApp};
+use crate::state::{AppState, ModalApp, PageApp, PageEventApp};
 
 /// Runs the HighOrder HTTP server until a shutdown signal is received.
 ///
@@ -21,14 +21,14 @@ pub async fn serve(config: ServerConfig) -> anyhow::Result<()> {
 
     let mut state = match config.program() {
         Some(path) => {
-            let (app, pages) = assemble(path)?;
+            let (app, pages, modals) = assemble(path)?;
             if app.is_some() {
                 tracing::info!(program = %path.display(), "serving a Hola program on /run");
             }
             if !pages.is_empty() {
                 tracing::info!(program = %path.display(), pages = pages.len(), "serving Pages");
             }
-            AppState::new(app).with_pages(pages)
+            AppState::new(app).with_pages(pages).with_modals(modals)
         }
         None => {
             tracing::info!("no program configured; only /health answers (use --program <file>)");
@@ -64,7 +64,9 @@ pub async fn serve(config: ServerConfig) -> anyhow::Result<()> {
 }
 
 /// Compile a file into the main `Program` app and every `Page` app.
-fn assemble(path: &std::path::Path) -> anyhow::Result<(Option<Arc<App>>, Vec<PageApp>)> {
+fn assemble(
+    path: &std::path::Path,
+) -> anyhow::Result<(Option<Arc<App>>, Vec<PageApp>, Vec<ModalApp>)> {
     let inputs = crate::source::load_input(path).map_err(|error| anyhow::anyhow!(error))?;
     let registry = crate::functions::standard();
     let compiled = compile_sources(&inputs, &registry)
@@ -75,6 +77,7 @@ fn assemble(path: &std::path::Path) -> anyhow::Result<(Option<Arc<App>>, Vec<Pag
     }
 
     let pages = compiled.pages.clone();
+    let modals = compiled.modals.clone();
     let has_program = compiled.programs.iter().any(|program| {
         !program
             .name
@@ -132,10 +135,31 @@ fn assemble(path: &std::path::Path) -> anyhow::Result<(Option<Arc<App>>, Vec<Pag
             route: page.route,
             app: Arc::new(app),
             events,
+            valid: page.valid,
+            refresh: page.refresh,
         });
     }
 
-    Ok((app, page_apps))
+    let mut modal_apps = Vec::with_capacity(modals.len());
+    for modal in modals {
+        let compiled = compile_sources(&inputs, &registry)
+            .map_err(|error| anyhow::anyhow!("{}", error.render_sources(&inputs)))?;
+        let app = App::from_file(
+            compiled,
+            Some(&modal.program),
+            |context: &mut RuntimeContext| {
+                ConsoleHost::new(Shared::new(StdConsole)).install(context);
+                hola_http::install(context);
+            },
+        )
+        .map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))?;
+        modal_apps.push(ModalApp {
+            name: modal.name,
+            app: Arc::new(app),
+        });
+    }
+
+    Ok((app, page_apps, modal_apps))
 }
 
 /// Resolves once the process should shut down (Ctrl-C).

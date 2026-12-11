@@ -32,6 +32,13 @@ pub struct PageEventApp {
     pub app: Arc<App>,
 }
 
+/// One compiled `Modal` plus its name.
+#[derive(Clone)]
+pub struct ModalApp {
+    pub name: String,
+    pub app: Arc<App>,
+}
+
 /// One compiled `Page` plus the route it answers.
 #[derive(Clone)]
 pub struct PageApp {
@@ -39,9 +46,38 @@ pub struct PageApp {
     pub route: String,
     pub app: Arc<App>,
     pub events: Vec<PageEventApp>,
+    pub valid: Vec<(String, Vec<String>)>,
+    pub refresh: Option<i64>,
 }
 
 impl PageApp {
+    /// Whether this page is valid for the request's reported facts.
+    pub fn valid_for(&self, headers: &axum::http::HeaderMap, query: Option<&str>) -> bool {
+        if self.valid.is_empty() {
+            return true;
+        }
+
+        let facts = query
+            .unwrap_or_default()
+            .split('&')
+            .filter_map(|pair| pair.split_once('='))
+            .collect::<std::collections::BTreeMap<_, _>>();
+
+        self.valid.iter().all(|(name, accepted)| {
+            let header = match name.as_str() {
+                "page_size" => "x-page-size",
+                "platform" => "x-platform",
+                _ => name.as_str(),
+            };
+            let value = facts
+                .get(name.as_str())
+                .copied()
+                .or_else(|| headers.get(header).and_then(|value| value.to_str().ok()));
+
+            value.is_some_and(|value| accepted.iter().any(|candidate| candidate == value))
+        })
+    }
+
     /// Whether `path` matches this page's route (`:id` segments are wildcards).
     pub fn matches(&self, path: &str) -> bool {
         let route = self.route.split('/').filter(|part| !part.is_empty());
@@ -82,6 +118,8 @@ pub struct AppState {
     next_session: Arc<AtomicU64>,
     /// Page routes and their compiled apps.
     pages: Arc<Vec<PageApp>>,
+    /// Modal trees compiled once and rendered per open_modal effect.
+    modals: Arc<Vec<ModalApp>>,
     /// Per-session, per-page render revisions.
     revisions: Arc<Mutex<BTreeMap<String, u64>>>,
 }
@@ -106,6 +144,7 @@ impl AppState {
             store: Arc::new(MemoryStore::new()),
             next_session: Arc::new(AtomicU64::new(1)),
             pages: Arc::new(Vec::new()),
+            modals: Arc::new(Vec::new()),
             revisions: Arc::new(Mutex::new(BTreeMap::new())),
         }
     }
@@ -295,6 +334,18 @@ impl AppState {
     #[inline]
     pub fn pages(&self) -> &[PageApp] {
         &self.pages
+    }
+
+    /// Attach compiled Modal trees.
+    #[must_use]
+    pub fn with_modals(mut self, modals: Vec<ModalApp>) -> Self {
+        self.modals = Arc::new(modals);
+        self
+    }
+
+    /// Find a compiled Modal by name.
+    pub fn modal_for(&self, name: &str) -> Option<ModalApp> {
+        self.modals.iter().find(|modal| modal.name == name).cloned()
     }
 
     /// Find the page for a request path.

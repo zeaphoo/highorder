@@ -537,7 +537,8 @@ Page {
 ### 6.6 本版状态
 
 `Page` 的 `events` 已编译成独立事件 Program，POST 返回 `effects` 并重渲染；
-`hooks.load` 已接入，其它 hook、`Page.valid`、Modal 树与客户端资源协商仍在 P6。
+`hooks.load`、`Page.valid`、`refresh`、`Modal` 树与 `open_modal` 已接入；
+其它 hook、`ComponentUse` 与客户端资源协商仍在 P6。
 
 ## 7. 内置函数（`fn.*`）
 
