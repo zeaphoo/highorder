@@ -19,8 +19,8 @@ pub mod store;
 pub use app::{App, AppError};
 pub use config::ServerConfig;
 pub use execute::{
-    execute, execute_with_data, execute_with_data_status, execute_with_event_status, ExecError,
-    Limits,
+    execute, execute_with_data, execute_with_data_status, execute_with_effects_status,
+    execute_with_event_status, ExecError, Limits,
 };
 pub use functions::standard;
 pub use migration::{render as render_migrations, run_migrations, MigrationReport};

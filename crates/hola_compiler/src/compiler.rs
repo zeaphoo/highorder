@@ -2782,7 +2782,14 @@ impl<'r> Compiler<'r> {
                 self.compile_local_value(node, out)?;
                 return Ok(Some(out));
             }
-            "ShowAlert" | "RouteTo" | "Refresh" | "ShowModal" | "CloseModal" => {
+            "ShowAlert"
+            | "RouteTo"
+            | "Refresh"
+            | "ShowModal"
+            | "CloseModal"
+            | "Subscribe"
+            | "Unsubscribe"
+            | "Publish" => {
                 return self.compile_effect(node);
             }
             "Transaction" => return self.compile_transaction(node),
@@ -3708,6 +3715,9 @@ impl<'r> Compiler<'r> {
             "Refresh" => "refresh",
             "ShowModal" => "open_modal",
             "CloseModal" => "close_modal",
+            "Subscribe" => "subscribe",
+            "Unsubscribe" => "unsubscribe",
+            "Publish" => "publish",
             _ => unreachable!(),
         };
 

@@ -29,11 +29,14 @@ use axum::{
     routing::{any, get, post},
     Json, Router,
 };
+use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 
-use crate::execute::{execute_with_data_status, execute_with_event_status, ExecError};
+use crate::execute::{
+    execute_with_data_status, execute_with_effects_status, execute_with_event_status, ExecError,
+};
 use crate::state::AppState;
 
 /// Builds the HighOrder application router.
@@ -438,81 +441,112 @@ async fn page_ws(
     ws.on_upgrade(move |socket| ws_loop(state, socket, session_id, headers))
 }
 
-async fn ws_loop(state: AppState, mut socket: WebSocket, session_id: String, headers: HeaderMap) {
+async fn ws_loop(state: AppState, socket: WebSocket, session_id: String, headers: HeaderMap) {
+    let connection = state.next_connection_id();
+    let (mut sink, mut stream) = socket.split();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
     let mut session = state.session(&session_id).await;
     let mut store = state.store().await;
 
-    while let Some(Ok(message)) = socket.recv().await {
-        let Message::Text(text) = message else {
-            continue;
-        };
+    loop {
+        tokio::select! {
+            Some(message) = stream.next() => {
+                let Ok(message) = message else { break };
+                let Message::Text(text) = message else { continue };
+                let Ok(envelope) = serde_json::from_str::<Value>(&text) else {
+                    let reply = json!({ "v": 1, "ok": false, "error": { "code": "protocol_mismatch", "message": "invalid JSON" } });
+                    let _ = sink.send(Message::Text(reply.to_string().into())).await;
+                    continue;
+                };
 
-        let Ok(envelope) = serde_json::from_str::<Value>(&text) else {
-            let reply = json!({ "v": 1, "ok": false, "error": { "code": "protocol_mismatch", "message": "invalid JSON" } });
-            let _ = socket.send(Message::Text(reply.to_string().into())).await;
-            continue;
-        };
+                let operation = envelope.get("operation").and_then(Value::as_str).unwrap_or("");
+                let Some(service) = state.service_by_path(operation) else {
+                    let reply = json!({ "v": 1, "ok": false, "error": { "code": "no_route", "message": "no such operation" } });
+                    let _ = sink.send(Message::Text(reply.to_string().into())).await;
+                    continue;
+                };
+                if !service_authorized(&service, &headers) {
+                    let reply = json!({ "v": 1, "ok": false, "error": { "code": "permission_denied", "message": "authentication required" } });
+                    let _ = sink.send(Message::Text(reply.to_string().into())).await;
+                    continue;
+                }
 
-        let operation = envelope
-            .get("operation")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let Some(service) = state.service_by_path(operation) else {
-            let reply = json!({ "v": 1, "ok": false, "error": { "code": "no_route", "message": "no such operation" } });
-            let _ = socket.send(Message::Text(reply.to_string().into())).await;
-            continue;
-        };
-        if !service_authorized(&service, &headers) {
-            let reply = json!({ "v": 1, "ok": false, "error": { "code": "permission_denied", "message": "authentication required" } });
-            let _ = socket.send(Message::Text(reply.to_string().into())).await;
-            continue;
+                let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Object(serde_json::Map::new()));
+                let event = if matches!(payload, serde_json::Value::Object(_)) {
+                    hola_http::json::to_value(&payload)
+                } else {
+                    hola_bytecode::value::Value::object(hola_bytecode::value::Object::new())
+                };
+
+                let execution = execute_with_effects_status(
+                    service.app,
+                    hola_vm::CancelFlag::new(),
+                    state.limits(),
+                    &session,
+                    &store,
+                    Some(&event),
+                );
+
+                match tokio::time::timeout(state.deadline(), execution).await {
+                    Ok(Ok((value, effects, next_session, next_store, _))) => {
+                        session = next_session;
+                        store = next_store;
+                        state.save_store(store.clone()).await;
+                        state.save_session(session_id.clone(), session.clone()).await;
+
+                        let effect_list = effects
+                            .as_vec()
+                            .map(|values| values.as_slice().to_vec())
+                            .unwrap_or_default();
+                        {
+                            for effect in &effect_list {
+                                let Some(object) = effect.as_object().map(|object| (*object).clone()) else { continue };
+                                let op = object.get("op").and_then(|value| value.as_string().map(|value| value.as_str().to_owned())).unwrap_or_default();
+                                let topic = object.get("topic").and_then(|value| value.as_string().map(|value| value.as_str().to_owned())).unwrap_or_default();
+                                match op.as_str() {
+                                    "subscribe" => state.subscribe(connection, &topic, tx.clone()).await,
+                                    "unsubscribe" => state.unsubscribe(connection, &topic).await,
+                                    "publish" => {
+                                        let data = hola_http::json::to_json(
+                                            &object.get("value").cloned().unwrap_or_else(hola_bytecode::value::Value::null),
+                                        );
+                                        let message = json!({ "v": 1, "event": "topic", "topic": topic, "data": data });
+                                        state.publish(&topic, message.to_string()).await;
+                                    }
+                                    _ => {}
+                                }
+                            }
+                        }
+
+                        let reply = json!({ "v": 1, "ok": true, "data": hola_http::json::to_json(&value) });
+                        let _ = sink.send(Message::Text(reply.to_string().into())).await;
+                    }
+                    Ok(Err(ExecError::Budget)) => {
+                        let reply = json!({ "v": 1, "ok": false, "error": { "code": "host", "message": "instruction budget exhausted" } });
+                        let _ = sink.send(Message::Text(reply.to_string().into())).await;
+                    }
+                    Ok(Err(ExecError::Cancelled)) => {
+                        let reply = json!({ "v": 1, "ok": false, "error": { "code": "host", "message": "cancelled" } });
+                        let _ = sink.send(Message::Text(reply.to_string().into())).await;
+                    }
+                    Ok(Err(error)) => {
+                        let reply = json!({ "v": 1, "ok": false, "error": { "code": "host", "message": error.to_string() } });
+                        let _ = sink.send(Message::Text(reply.to_string().into())).await;
+                    }
+                    Err(_) => {
+                        let reply = json!({ "v": 1, "ok": false, "error": { "code": "host", "message": "timeout" } });
+                        let _ = sink.send(Message::Text(reply.to_string().into())).await;
+                    }
+                }
+            }
+            Some(message) = rx.recv() => {
+                let _ = sink.send(Message::Text(message.into())).await;
+            }
+            else => break,
         }
-
-        let payload = envelope
-            .get("payload")
-            .cloned()
-            .unwrap_or(serde_json::Value::Object(serde_json::Map::new()));
-        let event = if matches!(payload, serde_json::Value::Object(_)) {
-            hola_http::json::to_value(&payload)
-        } else {
-            hola_bytecode::value::Value::object(hola_bytecode::value::Object::new())
-        };
-
-        let execution = execute_with_event_status(
-            service.app,
-            hola_vm::CancelFlag::new(),
-            state.limits(),
-            &session,
-            &store,
-            Some(&event),
-        );
-
-        let reply = match tokio::time::timeout(state.deadline(), execution).await {
-            Ok(Ok((value, next_session, next_store, _))) => {
-                session = next_session;
-                store = next_store;
-                state.save_store(store.clone()).await;
-                state
-                    .save_session(session_id.clone(), session.clone())
-                    .await;
-                json!({ "v": 1, "ok": true, "data": hola_http::json::to_json(&value) })
-            }
-            Ok(Err(ExecError::Budget)) => {
-                json!({ "v": 1, "ok": false, "error": { "code": "host", "message": "instruction budget exhausted" } })
-            }
-            Ok(Err(ExecError::Cancelled)) => {
-                json!({ "v": 1, "ok": false, "error": { "code": "host", "message": "cancelled" } })
-            }
-            Ok(Err(error)) => {
-                json!({ "v": 1, "ok": false, "error": { "code": "host", "message": error.to_string() } })
-            }
-            Err(_) => {
-                json!({ "v": 1, "ok": false, "error": { "code": "host", "message": "timeout" } })
-            }
-        };
-
-        let _ = socket.send(Message::Text(reply.to_string().into())).await;
     }
+
+    state.drop_connection(connection).await;
 }
 
 fn accepts_html(headers: &HeaderMap) -> bool {

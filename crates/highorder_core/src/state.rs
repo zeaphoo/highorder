@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use hola_bytecode::value::Value;
-use tokio::sync::{Mutex, Semaphore};
+use tokio::sync::{mpsc::UnboundedSender, Mutex, Semaphore};
 
 use crate::store::{MemoryStore, StoreBackend};
 
@@ -153,6 +153,10 @@ pub struct AppState {
     static_dirs: Arc<Vec<(String, PathBuf)>>,
     /// Whether `/_ho/api/ws` is enabled.
     websocket: bool,
+    /// WebSocket subscribers by topic.
+    topics: Arc<Mutex<BTreeMap<String, BTreeMap<u64, UnboundedSender<String>>>>>,
+    /// Monotonic WebSocket connection id.
+    next_connection: Arc<AtomicU64>,
     /// Per-session, per-page render revisions.
     revisions: Arc<Mutex<BTreeMap<String, u64>>>,
 }
@@ -182,6 +186,8 @@ impl AppState {
             services: Arc::new(Vec::new()),
             static_dirs: Arc::new(Vec::new()),
             websocket: false,
+            topics: Arc::new(Mutex::new(BTreeMap::new())),
+            next_connection: Arc::new(AtomicU64::new(1)),
             revisions: Arc::new(Mutex::new(BTreeMap::new())),
         }
     }
@@ -475,6 +481,56 @@ impl AppState {
         *value
     }
 
+    /// The id for a new WebSocket connection.
+    pub fn next_connection_id(&self) -> u64 {
+        self.next_connection.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// Subscribe a connection to a topic.
+    pub async fn subscribe(&self, connection: u64, topic: &str, sender: UnboundedSender<String>) {
+        self.topics
+            .lock()
+            .await
+            .entry(topic.to_owned())
+            .or_default()
+            .insert(connection, sender);
+    }
+
+    /// Remove one connection from one topic.
+    pub async fn unsubscribe(&self, connection: u64, topic: &str) {
+        let mut topics = self.topics.lock().await;
+        if let Some(senders) = topics.get_mut(topic) {
+            senders.remove(&connection);
+            if senders.is_empty() {
+                topics.remove(topic);
+            }
+        }
+    }
+
+    /// Drop every subscription a closed connection had.
+    pub async fn drop_connection(&self, connection: u64) {
+        let mut topics = self.topics.lock().await;
+        topics.retain(|_, senders| {
+            senders.remove(&connection);
+            !senders.is_empty()
+        });
+    }
+
+    /// Send one topic message to every subscriber; no subscribers is fine.
+    pub async fn publish(&self, topic: &str, message: String) {
+        let senders = self
+            .topics
+            .lock()
+            .await
+            .get(topic)
+            .map(|senders| senders.values().cloned().collect::<Vec<_>>())
+            .unwrap_or_default();
+
+        for sender in senders {
+            let _ = sender.send(message.clone());
+        }
+    }
+
     /// Take a permit to run an execution.
     ///
     /// `None` means the server is already running as many as it allows, which
@@ -551,6 +607,20 @@ mod tests {
 
     fn empty() -> BTreeMap<String, Value> {
         BTreeMap::new()
+    }
+
+    #[tokio::test]
+    async fn topic_publish_reaches_subscribers() {
+        let state = AppState::new(None);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        state.subscribe(1, "todo.u1", tx).await;
+
+        state.publish("todo.u1", "hello".to_owned()).await;
+        assert_eq!(rx.recv().await.as_deref(), Some("hello"));
+
+        state.unsubscribe(1, "todo.u1").await;
+        state.publish("todo.u1", "ignored".to_owned()).await;
+        assert!(rx.try_recv().is_err());
     }
 
     #[tokio::test]

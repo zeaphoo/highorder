@@ -56,6 +56,8 @@ pub struct App {
     user_slot: Option<usize>,
     /// The event object injected for a Page event handler.
     event_slot: Option<usize>,
+    /// Effects appended by UI/topic commands.
+    effects_slot: Option<usize>,
 }
 
 impl App {
@@ -73,6 +75,7 @@ impl App {
         let logout_slot = program.unit.global_slot(&Hash::type_hash(["_ho_logout"]));
         let user_slot = program.unit.global_slot(&Hash::type_hash(["user"]));
         let event_slot = program.unit.global_slot(&Hash::type_hash(["event"]));
+        let effects_slot = program.unit.global_slot(&Hash::type_hash(["_ho_effects"]));
         let unit = Arc::new(program.unit);
 
         let hash = entry_hash(&unit, &name).ok_or(AppError::MissingEntry { hash: name })?;
@@ -87,6 +90,7 @@ impl App {
             logout_slot,
             user_slot,
             event_slot,
+            effects_slot,
         })
     }
 
@@ -144,6 +148,12 @@ impl App {
     #[inline]
     pub fn event_slot(&self) -> Option<usize> {
         self.event_slot
+    }
+
+    /// The slot holding effects appended by commands.
+    #[inline]
+    pub fn effects_slot(&self) -> Option<usize> {
+        self.effects_slot
     }
 
     /// A machine for one execution.

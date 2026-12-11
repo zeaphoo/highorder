@@ -374,9 +374,9 @@ pub static OBJECTS: &[ObjectSpec] = &[
     // -- services --------------------------------------------------------
     row("Serve", Protocol, Specified, "service.md", "§2"),
     row("Service", Protocol, Implemented, "service.md", "§3"),
-    row("Subscribe", Command, Specified, "service.md", "§5.2"),
-    row("Unsubscribe", Command, Specified, "service.md", "§5.2"),
-    row("Publish", Command, Specified, "service.md", "§5.2"),
+    row("Subscribe", Command, Implemented, "service.md", "§5.2"),
+    row("Unsubscribe", Command, Implemented, "service.md", "§5.2"),
+    row("Publish", Command, Implemented, "service.md", "§5.2"),
     // -- UI objects ------------------------------------------------------
     row("Column", Ui, Specified, "ui-objects.md", "§1"),
     row("Row", Ui, Specified, "ui-objects.md", "§1"),
@@ -470,6 +470,9 @@ pub fn implemented_callables() -> impl Iterator<Item = &'static str> {
         "ShowAlert",
         "Refresh",
         "CloseModal",
+        "Subscribe",
+        "Unsubscribe",
+        "Publish",
         "Transaction",
         "map",
         "fn.map",

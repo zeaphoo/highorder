@@ -195,6 +195,29 @@ pub async fn execute_with_event_status(
     ),
     ExecError,
 > {
+    let (value, _, session, store, logged_out) =
+        execute_with_effects_status(app, cancel, limits, session, store, event).await?;
+    Ok((value, session, store, logged_out))
+}
+
+/// Like [`execute_with_event_status`], also returning the effects list.
+pub async fn execute_with_effects_status(
+    app: Arc<App>,
+    cancel: CancelFlag,
+    limits: Limits,
+    session: &BTreeMap<String, Value>,
+    store: &BTreeMap<String, Value>,
+    event: Option<&Value>,
+) -> Result<
+    (
+        Value,
+        Value,
+        BTreeMap<String, Value>,
+        BTreeMap<String, Value>,
+        bool,
+    ),
+    ExecError,
+> {
     let mut vm = app
         .vm()
         .with_cancel(cancel)
@@ -255,7 +278,12 @@ pub async fn execute_with_event_status(
         .and_then(|value| value.as_bool())
         .unwrap_or(false);
 
-    Ok((value, next_session, next_store, logged_out))
+    let effects = app
+        .effects_slot()
+        .and_then(|slot| execution.vm().globals().get(slot).ok())
+        .unwrap_or_else(|| Value::vec(Vec::new()));
+
+    Ok((value, effects, next_session, next_store, logged_out))
 }
 
 #[cfg(test)]
