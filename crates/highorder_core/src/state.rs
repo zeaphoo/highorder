@@ -141,6 +141,13 @@ pub struct AppState {
     session_capacity: usize,
     /// Store backend shared by every request of this server.
     store: Arc<dyn StoreBackend>,
+    /// Serializes load → execute → save for the Store.
+    ///
+    /// The language assumes one host process owns a store (`data-model.md` §10);
+    /// without this guard two requests can both read the same snapshot and the
+    /// later save silently erases the earlier one. Sessions are not serialized:
+    /// their contract is last-write-wins.
+    store_lock: Arc<Mutex<()>>,
     /// Monotonic id source; the host owns session identity (`session.md` §2).
     next_session: Arc<AtomicU64>,
     /// Page routes and their compiled apps.
@@ -180,6 +187,7 @@ impl AppState {
             session_ttl: None,
             session_capacity: DEFAULT_SESSION_CAPACITY,
             store: Arc::new(MemoryStore::new()),
+            store_lock: Arc::new(Mutex::new(())),
             next_session: Arc::new(AtomicU64::new(1)),
             pages: Arc::new(Vec::new()),
             modals: Arc::new(Vec::new()),
@@ -340,6 +348,16 @@ impl AppState {
     pub fn with_store_backend(mut self, backend: Arc<dyn StoreBackend>) -> Self {
         self.store = backend;
         self
+    }
+
+    /// Take the Store transaction lock.
+    ///
+    /// Hold it from the snapshot read until `save_store`; this is what turns
+    /// two read-modify-write requests into a serial history. It is deliberately
+    /// not re-entrant: a handler calls it once and passes the same snapshot
+    /// through every execution it performs.
+    pub async fn lock_store(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.store_lock.lock().await
     }
 
     /// The store snapshot shared by this server.
@@ -662,5 +680,53 @@ mod tests {
 
         assert!(state.session("a").await.is_empty());
         assert_eq!(state.session_count().await, 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_session_ids_are_unique() {
+        let state = AppState::new(None);
+        let mut tasks = Vec::new();
+
+        for _ in 0..64 {
+            let state = state.clone();
+            tasks.push(tokio::spawn(async move { state.next_session_id() }));
+        }
+
+        let mut ids = std::collections::BTreeSet::new();
+        for task in tasks {
+            assert!(
+                ids.insert(task.await.expect("task")),
+                "duplicate session id"
+            );
+        }
+        assert_eq!(ids.len(), 64);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_writes_keep_distinct_sessions() {
+        let state = AppState::new(None).with_session_capacity(128);
+        let mut tasks = Vec::new();
+
+        for index in 0..64 {
+            let state = state.clone();
+            tasks.push(tokio::spawn(async move {
+                let mut data = BTreeMap::new();
+                data.insert(format!("session.s{index}"), Value::integer(index));
+                state.save_session(format!("s{index}"), data).await;
+            }));
+        }
+
+        for task in tasks {
+            task.await.expect("task");
+        }
+
+        assert_eq!(state.session_count().await, 64);
+        for index in 0..64 {
+            let data = state.session(&format!("s{index}")).await;
+            assert_eq!(
+                data.get(&format!("session.s{index}")),
+                Some(&Value::integer(index))
+            );
+        }
     }
 }

@@ -184,6 +184,7 @@ async fn run(State(state): State<AppState>, headers: HeaderMap) -> Response {
     // session, and the language only sees the resulting `session.*` values.
     let session_id = session_cookie(&headers).unwrap_or_else(|| state.next_session_id());
     let session = state.session(&session_id).await;
+    let _store_guard = state.lock_store().await;
     let store = state.store().await;
 
     // A machine of its own per request: its own stack, globals, budget and
@@ -293,6 +294,7 @@ async fn call_envelope(
 
     let session_id = session_cookie(&headers).unwrap_or_else(|| state.next_session_id());
     let session = state.session(&session_id).await;
+    let _store_guard = state.lock_store().await;
     let store = state.store().await;
     let budget = state.limits();
     let deadline = state.deadline();
@@ -381,6 +383,7 @@ async fn call_service(
 
     let session_id = session_cookie(&headers).unwrap_or_else(|| state.next_session_id());
     let session = state.session(&session_id).await;
+    let _store_guard = state.lock_store().await;
     let store = state.store().await;
     let payload = if body.is_empty() {
         serde_json::Value::Null
@@ -482,8 +485,6 @@ async fn ws_loop(state: AppState, socket: WebSocket, session_id: String, headers
     let connection = state.next_connection_id();
     let (mut sink, mut stream) = socket.split();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
-    let mut session = state.session(&session_id).await;
-    let mut store = state.store().await;
 
     loop {
         tokio::select! {
@@ -515,6 +516,10 @@ async fn ws_loop(state: AppState, socket: WebSocket, session_id: String, headers
                     hola_bytecode::value::Value::object(hola_bytecode::value::Object::new())
                 };
 
+                let _store_guard = state.lock_store().await;
+                let mut session = state.session(&session_id).await;
+                let mut store = state.store().await;
+
                 let execution = execute_with_effects_status(
                     service.app,
                     hola_vm::CancelFlag::new(),
@@ -530,6 +535,9 @@ async fn ws_loop(state: AppState, socket: WebSocket, session_id: String, headers
                         store = next_store;
                         state.save_store(store.clone()).await;
                         state.save_session(session_id.clone(), session.clone()).await;
+                        // Topic fan-out and the socket write can wait on another
+                        // peer; neither needs the store lock.
+                        drop(_store_guard);
 
                         let effect_list = effects
                             .as_vec()
@@ -648,6 +656,7 @@ async fn render_page(
 
     let session_id = session_cookie(&headers).unwrap_or_else(|| state.next_session_id());
     let session = state.session(&session_id).await;
+    let _store_guard = state.lock_store().await;
     let store = state.store().await;
     let budget = state.limits();
     let deadline = state.deadline();
@@ -750,6 +759,7 @@ async fn page_event(
 
     let session_id = session_cookie(&headers).unwrap_or_else(|| state.next_session_id());
     let mut session = state.session(&session_id).await;
+    let _store_guard = state.lock_store().await;
     let mut store = state.store().await;
 
     let mut event = hola_bytecode::value::Object::new();
@@ -992,6 +1002,7 @@ pub const DEADLINE: Duration = crate::state::DEFAULT_DEADLINE;
 mod tests {
     use super::*;
 
+    use std::collections::BTreeMap;
     use std::sync::Arc;
 
     use axum::body::Body;
@@ -1855,5 +1866,108 @@ Program {
         assert!(cookie.starts_with("ho_session=;"), "{cookie}");
         assert!(cookie.contains("Max-Age=0"), "{cookie}");
         assert_eq!(state.session_count().await, 0);
+    }
+
+    /// A backend which records whether two snapshot operations overlap.
+    ///
+    /// `StoreBackend` is synchronous, so a short sleep is enough to expose a
+    /// handler that reads a snapshot without taking the store lock.
+    struct ProbeStore {
+        data: std::sync::Mutex<BTreeMap<String, hola_bytecode::value::Value>>,
+        delay: Duration,
+        active: std::sync::atomic::AtomicUsize,
+        max_active: std::sync::atomic::AtomicUsize,
+    }
+
+    impl ProbeStore {
+        fn new(delay: Duration) -> Self {
+            Self {
+                data: std::sync::Mutex::new(BTreeMap::new()),
+                delay,
+                active: std::sync::atomic::AtomicUsize::new(0),
+                max_active: std::sync::atomic::AtomicUsize::new(0),
+            }
+        }
+
+        fn enter(&self) {
+            use std::sync::atomic::Ordering;
+            let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
+            self.max_active.fetch_max(active, Ordering::SeqCst);
+            std::thread::sleep(self.delay);
+        }
+
+        fn leave(&self) {
+            self.active
+                .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    impl crate::store::StoreBackend for ProbeStore {
+        fn load(
+            &self,
+        ) -> Result<BTreeMap<String, hola_bytecode::value::Value>, crate::store::StoreError>
+        {
+            self.enter();
+            let snapshot = self.data.lock().unwrap().clone();
+            self.leave();
+            Ok(snapshot)
+        }
+
+        fn save(
+            &self,
+            snapshot: &BTreeMap<String, hola_bytecode::value::Value>,
+        ) -> Result<(), crate::store::StoreError> {
+            self.enter();
+            *self.data.lock().unwrap() = snapshot.clone();
+            self.leave();
+            Ok(())
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_store_executions_take_one_snapshot_at_a_time() {
+        let source = r#"
+Store {
+    Shape {
+        name: "counter"
+        Property { name: "n" data_type: "int" default: 0 }
+    }
+}
+
+Program {
+    Load { from: "object.counter" into: "c" }
+    Update {
+        to: "object.counter"
+        value: { n: {{ locals.c.n + 1 }} }
+        into: "c"
+    }
+}
+"#;
+        let compiled = compile_source(source).expect("the source should compile");
+        let app = Arc::new(
+            App::from_file(compiled, None, |context: &mut RuntimeContext| {
+                ConsoleHost::new(Shared::new(MemoryConsole::new())).install(context);
+            })
+            .expect("the app should assemble"),
+        );
+        let backend = Arc::new(ProbeStore::new(Duration::from_millis(10)));
+        let state = AppState::new(Some(app)).with_store_backend(backend.clone());
+
+        let (first, second) = tokio::join!(post_run(state.clone()), post_run(state.clone()));
+        assert_eq!(first.0, StatusCode::OK, "body: {}", first.1);
+        assert_eq!(second.0, StatusCode::OK, "body: {}", second.1);
+
+        let snapshot = backend.data.lock().unwrap();
+        let counter = snapshot.get("object.counter").expect("counter");
+        let n = counter
+            .as_object()
+            .and_then(|object| object.get("n").cloned())
+            .and_then(|value| value.as_signed());
+        assert_eq!(n, Some(2), "both increments survive");
+        assert_eq!(
+            backend.max_active.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "load/save never overlap"
+        );
     }
 }

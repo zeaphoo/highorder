@@ -148,7 +148,7 @@ Branch {
 | 写入超过容量上限 | 命令失败，`code: "session_too_large"`（可被 `on_error` 接，[failure.md](./failure.md)） |
 | 会话已过期 | **不是失败**：读得 `default`，写入则新建（§2） |
 | 宿主无法识别会话 | 读得 `default`；写则新建一个匿名会话 |
-| 并发写 | last-write-wins；需要严格语义时用 `if_version` |
+| 并发写 | last-write-wins；需要严格语义时用 `if_version`。宿主只保证每个会话的读写不撕裂，不把不同会话串行化 |
 
 ## 6. 与其它对象的关系
 

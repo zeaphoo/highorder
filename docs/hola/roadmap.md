@@ -286,7 +286,7 @@ native/wasm 同语料。
 `Program` 时到控制台，声明了 `Page`/`Service`/`Modal`/`Serve` 就默认起服务
 （即使同时有 `Program`）；`--program` 显式指定控制台入口并覆盖这个默认，
 `--serve` 强制服务模式；`--program` 是控制台覆盖，`migrate` 仍是子命令。
-`highorder build` 已能校验输入并写 v1 `.hob`（带源码与版本号的输入包，格式见
+`highorder build` 已能校验输入并写 `.hob`（v2 为序列化 `Unit` 的编译产物，格式见
 [artifact.md](./artifact.md)），
 `.hob` 可直接交给同一个 CLI，round-trip 与源码执行一致；`--watch` 已按内容指纹
 重跑 Program 或重启服务，编译/运行错误不退出监听。
@@ -298,14 +298,15 @@ diagnostic 表直接复用它的消息与 span。`Function.name` 自动允许，
 native/wasm 有同一输入的消息/span 对照测试。
 
 验收已满足：语法语料共享同一棵树；未知属性/对象有诊断；`.hob` round-trip 与源码
-执行一致；`--watch` 已接入。v1 `.hob` 仍是输入包，`Unit` 序列化进入 P8 加固。
+执行一致；`--watch` 已接入。`.hob` v2 已把 `Unit` 序列化进产物，加载时不重新编译；
+v1 仍按输入包读取。
 
 ### P8 一致性与加固
 
 - `spec-status.md`、`expressions.md §9`、`registry.rs`、语料四方对齐；
 - 覆盖率报告：spec 章节 → 用例数；✅ 无用例 → CI 失败；
 - `vm-testing.md §3.1` 的"无生产者"列表随阶段减少；
-- `.hob` 的 `Unit` 序列化版本；
+- `.hob` 的 `Unit` 序列化版本；✅ v2 已落地（见 [artifact.md](./artifact.md)）；
 - fuzz（tokenizer/parser/VM）、Miri、bench、CI 分片。
 
 已落地：`scripts/spec-coverage.required` 门禁、`spec-status`/`registry`/`vm-testing`
@@ -317,7 +318,13 @@ Page golden（含 30 个 UI 名称），门禁要求 `page.md §2` 至少 40 条
 `serve.md §6` 至少 30 条；`tests/services/` 20 条 Service 端点（方法、结果类型、
 auth、坏请求、`/_ho/api/call` 信封），门禁要求 `service.md §3` 至少 20 条；`tests/serve/` 15 条静态站点/文件、fallback、缓存与保留前缀，
 门禁要求 `service.md §2` 至少 15 条；`tests/ws.rs` 10 条真实 WebSocket 测试（call、结果类型、
-auth、坏信封、订阅、推送、取消订阅、payload 边界）。
+auth、坏信封、订阅、推送、取消订阅、payload 边界）；`tests/ui-contract.test.jsx` 从
+Page golden 收集 38 个 UI 名称并逐个要求注册组件，`tests/visual-mapping.test.jsx`
+逐项渲染 57 个对象（含 `Unknown` 保留 children 的兜底）；e2e 补到 14 条（健康检查、
+保留前缀、入口脚本、深链接 query）。Store/Session 并发已加进程内 Store 事务锁：
+`AppState::lock_store` 覆盖读快照 → 执行 → 写回，单进程不再丢更新；Session 保持
+last-write-wins，但不同会话互不覆盖，并新增 64 路并发 id/写入测试；`.hob` v2 序列化
+`CompiledFile`/`Unit`，加载走 `load_compiled` 不再读源码重编译，v1 仍可读。
 细节见 [hardening.md](./hardening.md)。
 
 ## 4. 测试资源怎么放
