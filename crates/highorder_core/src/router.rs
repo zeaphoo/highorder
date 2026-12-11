@@ -20,7 +20,8 @@ use std::time::Duration;
 
 use axum::{
     extract::State,
-    http::StatusCode,
+    http::{header, HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
     routing::{any, get, post},
     Json, Router,
 };
@@ -28,7 +29,7 @@ use serde_json::{json, Value};
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 
-use crate::execute::{execute, ExecError};
+use crate::execute::{execute_with_data, ExecError};
 use crate::state::AppState;
 
 /// Builds the HighOrder application router.
@@ -89,55 +90,103 @@ async fn health() -> Json<Value> {
 }
 
 /// Run the configured program once.
-async fn run(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
+async fn run(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let Some(app) = state.app().cloned() else {
-        return (
+        return reply(
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({ "error": "this server was started without a program" })),
+            json!({ "error": "this server was started without a program" }),
+            None,
         );
     };
 
     // Refuse rather than queue: a queue lets the response time grow without
     // bound, and the program behind it is already too slow.
     let Some(_permit) = state.try_acquire() else {
-        return (
+        return reply(
             StatusCode::TOO_MANY_REQUESTS,
-            Json(json!({ "error": "too many executions in flight" })),
+            json!({ "error": "too many executions in flight" }),
+            None,
         );
     };
 
     let budget = state.limits();
     let deadline = state.deadline();
 
+    // The host owns session identity (`session.md` §2): a cookie names the
+    // session, and the language only sees the resulting `session.*` values.
+    let session_id = session_cookie(&headers).unwrap_or_else(|| state.next_session_id());
+    let session = state.session(&session_id).await;
+    let store = state.store().await;
+
     // A machine of its own per request: its own stack, globals, budget and
     // cancellation flag (`App` only shares the unit and the context).
-    let execution = execute(app, hola_vm::CancelFlag::new(), budget);
+    let execution = execute_with_data(app, hola_vm::CancelFlag::new(), budget, &session, &store);
 
     let outcome = match tokio::time::timeout(deadline, execution).await {
         Ok(outcome) => outcome,
         Err(_) => {
-            return (
+            return reply(
                 StatusCode::GATEWAY_TIMEOUT,
-                Json(json!({ "error": format!("no result within {deadline:?}") })),
+                json!({ "error": format!("no result within {deadline:?}") }),
+                None,
             )
         }
     };
 
     match outcome {
-        Ok(value) => (StatusCode::OK, Json(json!({ "value": display(&value) }))),
-        Err(ExecError::Budget) => (
+        Ok((value, session, store)) => {
+            state.save_session(session_id.clone(), session).await;
+            state.save_store(store).await;
+            reply(
+                StatusCode::OK,
+                json!({ "value": display(&value) }),
+                Some(session_cookie_header(&session_id)),
+            )
+        }
+        Err(ExecError::Budget) => reply(
             StatusCode::UNPROCESSABLE_ENTITY,
-            Json(json!({ "error": "the program ran out of its instruction budget" })),
+            json!({ "error": "the program ran out of its instruction budget" }),
+            None,
         ),
-        Err(ExecError::Cancelled) => (
+        Err(ExecError::Cancelled) => reply(
             StatusCode::REQUEST_TIMEOUT,
-            Json(json!({ "error": "the execution was cancelled" })),
+            json!({ "error": "the execution was cancelled" }),
+            None,
         ),
-        Err(error) => (
+        Err(error) => reply(
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": error.to_string() })),
+            json!({ "error": error.to_string() }),
+            None,
         ),
     }
+}
+
+fn reply(status: StatusCode, body: Value, cookie: Option<String>) -> Response {
+    let mut response = (status, Json(body)).into_response();
+
+    if let Some(cookie) = cookie {
+        if let Ok(value) = cookie.parse() {
+            response.headers_mut().insert(header::SET_COOKIE, value);
+        }
+    }
+
+    response
+}
+
+fn session_cookie(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get(header::COOKIE)?
+        .to_str()
+        .ok()?
+        .split(';')
+        .find_map(|part| {
+            let (name, value) = part.trim().split_once('=')?;
+            (name == "ho_session").then(|| value.to_owned())
+        })
+}
+
+fn session_cookie_header(id: &str) -> String {
+    format!("ho_session={id}; Path=/; HttpOnly; SameSite=Lax")
 }
 
 /// How a value is reported to a client.
@@ -198,6 +247,34 @@ mod tests {
             .unwrap();
 
         (status, serde_json::from_slice(&body).unwrap())
+    }
+
+    async fn post_run_with_cookie(
+        state: AppState,
+        cookie: Option<&str>,
+    ) -> (StatusCode, Value, Option<String>) {
+        let mut request = Request::builder().method("POST").uri("/run");
+
+        if let Some(cookie) = cookie {
+            request = request.header(header::COOKIE, cookie);
+        }
+
+        let response = router(state)
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+
+        let status = response.status();
+        let cookie = response
+            .headers()
+            .get(header::SET_COOKIE)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        let body = axum::body::to_bytes(response.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+
+        (status, serde_json::from_slice(&body).unwrap(), cookie)
     }
 
     #[tokio::test]
@@ -416,5 +493,51 @@ mod tests {
             .unwrap();
 
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+    #[tokio::test]
+    async fn a_session_cookie_carries_state_between_requests() {
+        let source = r#"
+Session {
+    Shape {
+        name: "wizard"
+        Property { name: "step" data_type: "int" default: 1 }
+    }
+}
+
+Program {
+    Load { from: "session.wizard" into: "w" }
+    Update {
+        to: "session.wizard"
+        value: { step: {{ locals.w.step + 1 }} }
+        into: "w"
+    }
+    ConsoleOut { text: {{ str(locals.w.step) }} }
+}
+"#;
+        let console = Shared::new(MemoryConsole::new());
+        let compiled = compile_source(source).expect("the source should compile");
+        let app = Arc::new(
+            App::from_file(compiled, None, |context: &mut RuntimeContext| {
+                ConsoleHost::new(console.clone()).install(context);
+            })
+            .expect("the app should assemble"),
+        );
+        let state = AppState::new(Some(app));
+
+        let (status, _, cookie) = post_run_with_cookie(state.clone(), None).await;
+        assert_eq!(status, StatusCode::OK);
+        let cookie = cookie.expect("the first request should set a cookie");
+        assert!(cookie.starts_with("ho_session="), "{cookie}");
+        let pair = cookie.split(';').next().unwrap().to_owned();
+
+        let (status, _, _) = post_run_with_cookie(state.clone(), Some(&pair)).await;
+        assert_eq!(status, StatusCode::OK);
+
+        assert_eq!(console.borrow().unwrap().output(), "2\n3\n");
+        assert_eq!(
+            state.session_count().await,
+            1,
+            "the cookie reuses one session"
+        );
     }
 }

@@ -5,11 +5,14 @@
 //! (`docs/hola/vm-architecture.md` §0), a fresh cancellation flag and a slice of
 //! the concurrency budget.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::sync::Semaphore;
+use hola_bytecode::value::Value;
+use tokio::sync::{Mutex, Semaphore};
 
 use crate::app::App;
 use crate::execute::Limits;
@@ -27,6 +30,12 @@ pub struct AppState {
     deadline: Duration,
     /// Where the built web client is served from, when there is one.
     assets: Option<Arc<PathBuf>>,
+    /// Session snapshots keyed by the host-assigned session id.
+    sessions: Arc<Mutex<BTreeMap<String, BTreeMap<String, Value>>>>,
+    /// Store snapshot shared by every request of this server.
+    store: Arc<Mutex<BTreeMap<String, Value>>>,
+    /// Monotonic id source; the host owns session identity (`session.md` §2).
+    next_session: Arc<AtomicU64>,
 }
 
 impl AppState {
@@ -43,6 +52,9 @@ impl AppState {
             limits: Limits::budget(DEFAULT_BUDGET),
             deadline: DEFAULT_DEADLINE,
             assets: None,
+            sessions: Arc::new(Mutex::new(BTreeMap::new())),
+            store: Arc::new(Mutex::new(BTreeMap::new())),
+            next_session: Arc::new(AtomicU64::new(1)),
         }
     }
 
@@ -96,6 +108,56 @@ impl AppState {
     #[inline]
     pub fn deadline(&self) -> Duration {
         self.deadline
+    }
+
+    /// The snapshot for `id`, or an empty one when the id is unknown/expired.
+    pub async fn session(&self, id: &str) -> BTreeMap<String, Value> {
+        self.sessions
+            .lock()
+            .await
+            .get(id)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Save a session snapshot.
+    pub async fn save_session(&self, id: String, snapshot: BTreeMap<String, Value>) {
+        self.sessions.lock().await.insert(id, snapshot);
+    }
+
+    /// A fresh session id. The host owns identity; the language never sees it.
+    ///
+    /// The id is unguessable when the OS random source is available; the
+    /// counter fallback only exists so a broken RNG cannot stop the server.
+    pub fn next_session_id(&self) -> String {
+        let counter = self.next_session.fetch_add(1, Ordering::Relaxed);
+        let mut bytes = [0u8; 16];
+
+        if getrandom::getrandom(&mut bytes).is_ok() {
+            let mut id = String::with_capacity(32);
+            for byte in bytes {
+                use std::fmt::Write;
+                let _ = write!(id, "{byte:02x}");
+            }
+            return id;
+        }
+
+        format!("s{}-{counter}", std::process::id())
+    }
+
+    /// The store snapshot shared by this server.
+    pub async fn store(&self) -> BTreeMap<String, Value> {
+        self.store.lock().await.clone()
+    }
+
+    /// Replace the store snapshot after an execution.
+    pub async fn save_store(&self, snapshot: BTreeMap<String, Value>) {
+        *self.store.lock().await = snapshot;
+    }
+
+    /// How many sessions are currently held, for diagnostics and tests.
+    pub async fn session_count(&self) -> usize {
+        self.sessions.lock().await.len()
     }
 
     /// Take a permit to run an execution.

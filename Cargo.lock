@@ -467,6 +467,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "getrandom",
  "hola_bytecode",
  "hola_compiler",
  "hola_core",
