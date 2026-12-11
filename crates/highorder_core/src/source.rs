@@ -5,7 +5,9 @@
 //! an error rather than an empty app. The order is sorted so a build is
 //! reproducible; semantics never depend on it.
 
+use std::collections::hash_map::DefaultHasher;
 use std::fs;
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 /// Read one file or a directory into `(file name, source)` pairs.
@@ -43,6 +45,48 @@ pub fn load_input(path: &Path) -> Result<Vec<(String, String)>, String> {
             Ok((file.display().to_string(), source))
         })
         .collect()
+}
+
+/// The files a watch loop must observe for this input.
+///
+/// An artifact is one file even though it contains many sources; a source file
+/// is itself; a directory is every `.hola` file [`load_input`] would read.
+pub fn watch_files(path: &Path) -> Result<Vec<PathBuf>, String> {
+    if crate::artifact::is_artifact(path) {
+        return Ok(vec![path.to_path_buf()]);
+    }
+
+    let metadata = fs::metadata(path).map_err(|error| format!("{}: {error}", path.display()))?;
+
+    if metadata.is_file() {
+        return Ok(vec![path.to_path_buf()]);
+    }
+
+    if !metadata.is_dir() {
+        return Err(format!("{}: not a file or directory", path.display()));
+    }
+
+    let mut files = Vec::new();
+    collect(path, &mut files)?;
+    files.sort();
+    Ok(files)
+}
+
+/// A content fingerprint of every file [`watch_files`] returns.
+///
+/// Paths are hashed together with bytes, so adding, deleting or renaming a
+/// source changes the value even when two files have identical contents.
+pub fn fingerprint(path: &Path) -> Result<u64, String> {
+    let files = watch_files(path)?;
+    let mut hasher = DefaultHasher::new();
+
+    for file in files {
+        file.hash(&mut hasher);
+        let bytes = fs::read(&file).map_err(|error| format!("{}: {error}", file.display()))?;
+        bytes.hash(&mut hasher);
+    }
+
+    Ok(hasher.finish())
 }
 
 /// The directory relative `Serve` paths use for a source or artifact input.
@@ -93,6 +137,32 @@ fn collect(directory: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fingerprint_changes_when_a_source_changes() {
+        let directory = std::env::temp_dir().join(format!(
+            "highorder-fingerprint-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&directory).unwrap();
+        let file = directory.join("app.hola");
+        fs::write(&file, "Program { }").unwrap();
+
+        let first = fingerprint(&directory).unwrap();
+        fs::write(&file, "Program { ConsoleOut { text: \"x\" } }").unwrap();
+        let second = fingerprint(&directory).unwrap();
+        assert_ne!(first, second);
+
+        fs::write(directory.join("second.hola"), "Program { }").unwrap();
+        let third = fingerprint(&directory).unwrap();
+        assert_ne!(second, third);
+
+        fs::remove_dir_all(directory).unwrap();
+    }
 
     #[test]
     fn an_empty_directory_is_an_error() {

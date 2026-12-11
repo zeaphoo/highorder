@@ -126,6 +126,7 @@ shop/
 highorder app.hola               # 只有 Program 到控制台；有 Page/Service 等则起服务
 highorder app.hola --program main  # 指定 Program：即使有 Page/Service 也到控制台
 highorder app.hola --serve       # 强制起服务（只有 Program 也可以走 HTTP）
+highorder app.hola --watch       # 改文件后重跑 Program / 重启服务
 highorder shop/                  # 目录同理：只有 Program 才到控制台
 highorder shop/ --program hello  # 多个 Program 时选一个到控制台
 highorder                        # 起服务，但不加载应用（只有 /health）
@@ -138,6 +139,7 @@ highorder migrate app.hola --store data.json
 |---|---|
 | 位置参数（可选） | 编译输入：`.hola` 文件或目录 |
 | `--serve` | 强制起 HTTP 服务，即使输入只有 `Program` |
+| `--watch` | 监听输入；控制台重新执行，服务重启；错误不退出监听 |
 | `--program <name>` | 指定控制台入口；即使输入是应用也不起服务 |
 | `--session` / `--store` | 控制台执行用的 JSON 快照；`--store` 也给服务端用 |
 | `--host` / `--port` / `--assets` / `--log` | 服务端参数 |
@@ -155,6 +157,19 @@ round-trip 执行结果与源码一致；它不是缓存，改了源码不会悄
 
 以后的格式版本可以把源码替换成序列化的 `Unit`，版本号已经在文件里；在做到那一步
 之前，不把 v1 叫做“字节码产物”。
+
+### 7.2 监听模式
+
+`--watch` 只适用于运行输入（不能和 `build` / `migrate` 子命令一起用）。它每 250ms
+比较一次输入集合的内容指纹：
+
+- 输入是目录时，新增、删除、改名、改内容都会触发；
+- 输入是 `.hob` 时，监听产物的单个文件；
+- 控制台程序重新执行；应用重启 HTTP 服务；
+- 编译或运行失败只打印错误并继续监听，下一次改动再重试。
+
+监听不依赖文件系统事件，因此编辑器“先删后写”的保存方式不会丢事件；代价是轮询
+期间会读取输入文件。
 
 > 这一段是**最可能变**的：工具还在长（`build`、`watch`、默认端口、配置文件都可能加）。
 > 语言层只依赖一句"存在一个编译输入集合"，不依赖命令名。

@@ -9,6 +9,7 @@
 //! highorder app.hola                 # only a Program: console; otherwise: server
 //! highorder app.hola --program main  # name a Program: console, even inside an app
 //! highorder app.hola --serve         # force the server even for a Program-only input
+//! highorder app.hola --watch         # re-run or restart when an input changes
 //! highorder shop/                    # same rule for every file in the directory
 //! highorder                          # serve, but load no application
 //! highorder build app.hola            # validate and write app.hob
@@ -20,7 +21,8 @@
 //! wins over a console Program when a tree declares both and no Program is
 //! named.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 use highorder_core::{RunOptions, ServerConfig};
@@ -40,6 +42,10 @@ struct Cli {
     /// Start the HTTP server even when the input has only a Program.
     #[arg(long)]
     serve: bool,
+
+    /// Re-run a Program or restart the server when an input changes.
+    #[arg(long)]
+    watch: bool,
 
     /// Program name when the input has multiple top-level Programs.
     #[arg(long, value_name = "NAME")]
@@ -101,6 +107,10 @@ async fn main() -> anyhow::Result<()> {
         .with_env_filter(EnvFilter::new(cli.log.clone()))
         .init();
 
+    if cli.watch && cli.command.is_some() {
+        anyhow::bail!("--watch only applies to running an INPUT; build and migrate are one-shot");
+    }
+
     match cli.command {
         Some(Command::Build { input, output }) => {
             let output = output.unwrap_or_else(|| highorder_core::artifact::default_path(&input));
@@ -139,6 +149,13 @@ async fn main() -> anyhow::Result<()> {
         anyhow::bail!("--session only applies to console runs; do not combine it with --serve");
     }
 
+    if cli.watch {
+        if cli.input.is_none() {
+            anyhow::bail!("--watch needs an INPUT file or directory");
+        }
+        return watch(&cli).await;
+    }
+
     let Some(input) = cli.input.as_deref() else {
         return serve(&cli).await;
     };
@@ -164,6 +181,80 @@ async fn main() -> anyhow::Result<()> {
             eprintln!("error: {}", error.message);
             std::process::exit(error.code);
         }
+    }
+}
+
+/// Poll an input until its content fingerprint changes.
+async fn wait_for_change(input: &Path, previous: u64) -> u64 {
+    loop {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+
+        // A half-written file, a deleted directory or an editor's rename must
+        // not stop the watcher: the next poll sees the settled state.
+        match highorder_core::source::fingerprint(input) {
+            Ok(next) if next != previous => return next,
+            Ok(_) => {}
+            Err(_) => {}
+        }
+    }
+}
+
+/// Run a server until the input changes; `None` means the server shut down.
+async fn serve_until_change(cli: &Cli, input: &Path, stamp: u64) -> anyhow::Result<Option<u64>> {
+    let server = serve(cli);
+    tokio::pin!(server);
+
+    tokio::select! {
+        result = &mut server => {
+            result?;
+            Ok(None)
+        }
+        next = wait_for_change(input, stamp) => {
+            eprintln!("change detected; restarting");
+            Ok(Some(next))
+        }
+    }
+}
+
+/// Watch an input: console runs repeat, a server restarts, errors keep watching.
+async fn watch(cli: &Cli) -> anyhow::Result<()> {
+    let Some(input) = cli.input.as_deref() else {
+        anyhow::bail!("--watch needs an INPUT file or directory");
+    };
+
+    let mut stamp = highorder_core::source::fingerprint(input).map_err(anyhow::Error::msg)?;
+
+    loop {
+        if cli.serve {
+            match serve_until_change(cli, input, stamp).await? {
+                Some(next) => stamp = next,
+                None => return Ok(()),
+            }
+            continue;
+        }
+
+        let options = RunOptions {
+            file: input,
+            program: cli.program.as_deref(),
+            session: cli.session.as_deref(),
+            store: cli.store.as_deref(),
+        };
+
+        match highorder_core::run_file(options).await {
+            Ok(0) => {}
+            Ok(code) => eprintln!("program exited with status {code}; watching for changes"),
+            Err(error) if error.needs_server() => {
+                match serve_until_change(cli, input, stamp).await? {
+                    Some(next) => stamp = next,
+                    None => return Ok(()),
+                }
+                continue;
+            }
+            Err(error) => eprintln!("error: {}; watching for changes", error.message),
+        }
+
+        stamp = wait_for_change(input, stamp).await;
+        eprintln!("change detected; re-running");
     }
 }
 
@@ -258,6 +349,15 @@ mod tests {
 
         assert_eq!(cli.input, Some(PathBuf::from("examples/hello.hola")));
         assert!(cli.serve);
+    }
+
+    #[test]
+    fn watch_is_a_flag() {
+        let cli = Cli::try_parse_from(["highorder", "app.hola", "--watch"])
+            .expect("the watch flag should parse");
+
+        assert_eq!(cli.input, Some(PathBuf::from("app.hola")));
+        assert!(cli.watch);
     }
 
     #[test]
