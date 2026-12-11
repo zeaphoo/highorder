@@ -7,15 +7,17 @@
 //!
 //! ```text
 //! highorder app.hola                 # only a Program: console; otherwise: server
+//! highorder app.hola --program main  # name a Program: console, even inside an app
 //! highorder app.hola --serve         # force the server even for a Program-only input
 //! highorder shop/                    # same rule for every file in the directory
 //! highorder                          # serve, but load no application
 //! highorder migrate app.hola --store data.json
 //! ```
 //!
-//! `run` and `serve` are not subcommands: the input decides, and `--serve`
-//! overrides the decision. An application wins over a console Program when a
-//! tree declares both, so one input has exactly one default mode.
+//! `run` and `serve` are not subcommands: the input decides, `--program`
+//! selects a console entry, and `--serve` forces the server. An application
+//! wins over a console Program when a tree declares both and no Program is
+//! named.
 
 use std::path::PathBuf;
 

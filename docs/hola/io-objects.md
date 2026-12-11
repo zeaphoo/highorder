@@ -56,7 +56,9 @@ Program {
 - 一个文件可以只有 `Program`（命令行程序），也可以只有 `Page`（界面程序）。
 - 默认执行方式看**是不是应用**：只有 `Program` 才到控制台；声明了 `Page`、
   `Service`、`Modal` 或 `Serve` 就起服务，即使同时有 `Program` 也以服务为准。
-- `--serve` 可以强制起服务，包括只有 `Program` 的输入。
+- `--program <name>` 显式指定控制台入口：即使同时有 `Page`/`Service`，也跑这个
+  `Program` 而不起服务。
+- `--serve` 可以强制起服务，包括只有 `Program` 的输入；它与 `--program` 不能同时用。
 
 ### 3.1 多个 Program 与入口选择
 
@@ -71,6 +73,7 @@ Program {
 | 多个 `Program` 中有缺名 | 编译期错误 |
 | 多个 `Program` 中有重名 | 编译期错误 |
 | 有 `Page` / `Service` / `Modal` / `Serve` | 默认起服务；`Program` 不作为控制台入口 |
+| 有应用，但指定了 `--program <name>` | 在控制台执行该 `Program`，不起服务 |
 | 没有 `Program` 且不是应用 | 编译期报错 |
 
 ```bash
@@ -80,6 +83,9 @@ highorder examples/hello.hola
 # 多个 Program：必须指定名字
 highorder examples/multi.hola --program hello
 highorder examples/multi.hola --program bye
+
+# 应用里也有 Program：--program 显式选择控制台入口
+highorder shop.hola --program healthcheck
 
 # 省略 --program：报错并列出可用名字
 highorder examples/multi.hola

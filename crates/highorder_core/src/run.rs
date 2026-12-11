@@ -110,18 +110,29 @@ pub async fn run_file_with_console<C: Console + Send + Sync + 'static>(
     let compiled = compile_sources(&inputs, &crate::functions::standard())
         .map_err(|error| RunError::compile(error.render_sources(&inputs)))?;
 
-    // A Program is the console entry only when the input is not an
-    // application. Page/Service/Serve inputs are served, even if they also
-    // declare a Program: one input tree, one default execution mode.
-    if compiled.has_application() {
-        return Err(RunError::application(format!(
-            "{display}: this input declares an application; starting the server"
+    if !compiled.has_user_program() {
+        if options.program.is_some() {
+            return Err(RunError::compile(format!(
+                "{display}: no Program entry found; --program can only select a declared Program"
+            )));
+        }
+
+        if compiled.has_application() {
+            return Err(RunError::application(format!(
+                "{display}: this input declares an application; starting the server"
+            )));
+        }
+
+        return Err(RunError::compile(format!(
+            "{display}: no Program entry found; use `highorder migrate` for a migration-only input"
         )));
     }
 
-    if !compiled.has_user_program() {
-        return Err(RunError::compile(format!(
-            "{display}: no Program entry found; use `highorder migrate` for a migration-only input"
+    // An application is the default mode unless the author explicitly names a
+    // console Program with --program. The flag is the override.
+    if options.program.is_none() && compiled.has_application() {
+        return Err(RunError::application(format!(
+            "{display}: this input declares an application; starting the server"
         )));
     }
 
@@ -257,6 +268,43 @@ Page {
 
         assert_eq!(error.kind, RunErrorKind::Application);
         assert!(error.needs_server());
+
+        let _ = fs::remove_file(path);
+    }
+
+    #[tokio::test]
+    async fn program_flag_runs_a_program_inside_an_application() {
+        let path = temp_file(
+            "application-with-console-entry",
+            r#"
+Program {
+    name: "console"
+    ConsoleOut { text: "console" }
+}
+
+Page {
+    name: "home"
+    route: "/"
+    elements: [ PlainText { text: "page" } ]
+}
+"#,
+        );
+        let console = Shared::new(MemoryConsole::new());
+
+        let code = run_file_with_console(
+            RunOptions {
+                file: &path,
+                program: Some("console"),
+                session: None,
+                store: None,
+            },
+            console.clone(),
+        )
+        .await
+        .expect("--program explicitly selects the console entry");
+
+        assert_eq!(code, 0);
+        assert_eq!(console.borrow().unwrap().output(), "console\n");
 
         let _ = fs::remove_file(path);
     }

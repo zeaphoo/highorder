@@ -124,6 +124,7 @@ shop/
 
 ```sh
 highorder app.hola               # 只有 Program 到控制台；有 Page/Service 等则起服务
+highorder app.hola --program main  # 指定 Program：即使有 Page/Service 也到控制台
 highorder app.hola --serve       # 强制起服务（只有 Program 也可以走 HTTP）
 highorder shop/                  # 目录同理：只有 Program 才到控制台
 highorder shop/ --program hello  # 多个 Program 时选一个到控制台
@@ -135,7 +136,7 @@ highorder migrate app.hola --store data.json
 |---|---|
 | 位置参数（可选） | 编译输入：`.hola` 文件或目录 |
 | `--serve` | 强制起 HTTP 服务，即使输入只有 `Program` |
-| `--program <name>` | 多个 `Program` 时选一个（只用于控制台执行） |
+| `--program <name>` | 指定控制台入口；即使输入是应用也不起服务 |
 | `--session` / `--store` | 控制台执行用的 JSON 快照；`--store` 也给服务端用 |
 | `--host` / `--port` / `--assets` / `--log` | 服务端参数 |
 

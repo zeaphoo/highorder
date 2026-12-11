@@ -284,8 +284,8 @@ native/wasm 同语料。
 
 已落地：CLI 去掉 `run`/`serve` 子命令，位置参数是唯一编译输入；只有
 `Program` 时到控制台，声明了 `Page`/`Service`/`Modal`/`Serve` 就默认起服务
-（即使同时有 `Program`），`--serve` 强制服务模式；`--program` 只用于选择
-控制台入口，`migrate` 仍是子命令。
+（即使同时有 `Program`）；`--program` 显式指定控制台入口并覆盖这个默认，
+`--serve` 强制服务模式；`migrate` 仍是子命令。
 
 待做：`highorder build` 产物与 round-trip、`--watch`、编辑器语义诊断
 （对象/属性/函数名/元数）、native/wasm 编译诊断同语料。
