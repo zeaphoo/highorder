@@ -489,6 +489,324 @@ function HolaChart({ props }) {
   )
 }
 
+function Header({ props, children }) {
+  if (!visible(props)) return null
+  return (
+    <header className="ho-header" style={css(props)} data-ho="Header">
+      {children}
+    </header>
+  )
+}
+
+function Footer({ props, children }) {
+  if (!visible(props)) return null
+  return (
+    <footer className="ho-footer" style={css(props)} data-ho="Footer">
+      {children}
+    </footer>
+  )
+}
+
+function Navbar({ props, children }) {
+  if (!visible(props)) return null
+  return (
+    <nav className="ho-navbar" style={css(props)} data-ho="Navbar">
+      {text(props, 'title') ? <span className="ho-navbar__title">{text(props, 'title')}</span> : null}
+      {children}
+    </nav>
+  )
+}
+
+function SideBar({ props, children }) {
+  if (!visible(props)) return null
+  return (
+    <aside className="ho-sidebar" style={css(props)} data-ho="SideBar">
+      {children}
+    </aside>
+  )
+}
+
+function Toolbar({ props, children }) {
+  if (!visible(props)) return null
+  return (
+    <div className="ho-toolbar" role="toolbar" style={css(props)} data-ho="Toolbar">
+      {children}
+    </div>
+  )
+}
+
+function ActionBar({ props, children }) {
+  if (!visible(props)) return null
+  return (
+    <div className="ho-actionbar" role="toolbar" style={css(props)} data-ho="ActionBar">
+      {children}
+    </div>
+  )
+}
+
+function CardSwiper({ props, children }) {
+  if (!visible(props)) return null
+  return (
+    <div className="ho-swiper" style={css(props)} data-ho="CardSwiper">
+      {children}
+    </div>
+  )
+}
+
+function NavMenu({ props, children }) {
+  if (!visible(props)) return null
+  return (
+    <nav className="ho-navmenu" style={css(props)} data-ho="NavMenu">
+      {children}
+    </nav>
+  )
+}
+
+function PopupMenu({ props, children }) {
+  if (!visible(props)) return null
+  return (
+    <details className="ho-popup" style={css(props)} data-ho="PopupMenu">
+      <summary>{text(props, 'label') ?? text(props, 'icon') ?? 'menu'}</summary>
+      {children}
+    </details>
+  )
+}
+
+function AnnotationText({ props }) {
+  if (!visible(props)) return null
+  return (
+    <p className="ho-annotation" style={css(props)} data-ho="AnnotationText">
+      <span>{text(props)}</span>
+      {text(props, 'annotation') ? (
+        <span className="ho-annotation__note">{text(props, 'annotation')}</span>
+      ) : null}
+    </p>
+  )
+}
+
+function Icon({ props }) {
+  if (!visible(props)) return null
+  return (
+    <span className="ho-icon" aria-hidden="true" style={css(props)} data-ho="Icon">
+      {text(props, 'icon')}
+    </span>
+  )
+}
+
+function IconNumber({ props }) {
+  if (!visible(props)) return null
+  return (
+    <span className="ho-icon-number" style={css(props)} data-ho="IconNumber">
+      <Icon props={props} />
+      <span>{text(props, 'number')}</span>
+    </span>
+  )
+}
+
+function IconTitle({ props }) {
+  if (!visible(props)) return null
+  return (
+    <span className="ho-icon-title" style={css(props)} data-ho="IconTitle">
+      <Icon props={props} />
+      <span>{text(props, 'title')}</span>
+      {props?.count != null ? <span className="ho-badge">{String(props.count)}</span> : null}
+    </span>
+  )
+}
+
+function IconNumberText({ props }) {
+  if (!visible(props)) return null
+  return (
+    <span className="ho-icon-number-text" style={css(props)} data-ho="IconNumberText">
+      <Icon props={props} />
+      <span>{text(props, 'number')}</span>
+      <span>{text(props)}</span>
+    </span>
+  )
+}
+
+function IconNumberButton({ props }) {
+  if (!visible(props)) return null
+  return (
+    <button
+      type="button"
+      className="ho-icon-number-button"
+      style={css(props)}
+      data-ho="IconNumberButton"
+      disabled={props?.disable === true}
+    >
+      <Icon props={props} />
+      <span>{text(props, 'number')}</span>
+    </button>
+  )
+}
+
+function IconButton({ props, onAction }) {
+  if (!visible(props)) return null
+  return (
+    <Button
+      variant="ghost"
+      size={props?.size}
+      disabled={props?.disable === true}
+      style={css(props)}
+      onClick={onAction ? () => onAction('IconButton', props) : undefined}
+    >
+      <Icon props={props} />
+      {text(props) ? <span>{text(props)}</span> : null}
+    </Button>
+  )
+}
+
+function Video({ props }) {
+  if (!visible(props)) return null
+  return (
+    <video
+      className="ho-video"
+      src={props?.video_url}
+      poster={props?.poster_url}
+      controls
+      autoPlay={props?.autoplay === true}
+      muted={props?.muted === true}
+      width={props?.width}
+      height={props?.height}
+      style={css(props)}
+      data-ho="Video"
+    />
+  )
+}
+
+function StarRating({ props }) {
+  if (!visible(props)) return null
+  const rating = Math.max(0, Math.min(5, Math.round(Number(props?.rating) || 0)))
+
+  return (
+    <span
+      className="ho-stars"
+      aria-label={`${rating} out of 5`}
+      style={css(props)}
+      data-ho="StarRating"
+    >
+      {'★'.repeat(rating)}
+      {'☆'.repeat(5 - rating)}
+    </span>
+  )
+}
+
+function InputSwitch({ props }) {
+  if (!visible(props)) return null
+  const id = props?.name ? `ho-switch-${props.name}` : undefined
+
+  return (
+    <label className="ho-switch" htmlFor={id} style={css(props)} data-ho="InputSwitch">
+      <input id={id} name={props?.name} type="checkbox" role="switch" defaultChecked={props?.value === true} />
+      <span>{text(props)}</span>
+    </label>
+  )
+}
+
+function MultiSelect({ props }) {
+  if (!visible(props)) return null
+  const values = Array.isArray(props?.values) ? props.values : []
+  const options = (Array.isArray(props?.options) ? props.options : []).map((option) =>
+    typeof option === 'object' && option !== null ? option : { value: option, label: String(option) },
+  )
+  const id = props?.name ? `ho-multi-${props.name}` : undefined
+
+  return (
+    <Field label={text(props, 'label')} htmlFor={id} style={css(props)}>
+      <div id={id} className="ho-multi" data-ho="MultiSelect">
+        {options.map((option, index) => (
+          <label key={String(option.value ?? index)}>
+            <input
+              type="checkbox"
+              name={props?.name}
+              value={option.value ?? ''}
+              defaultChecked={values.includes(option.value)}
+            />
+            <span>{option.label ?? String(option.value ?? '')}</span>
+          </label>
+        ))}
+      </div>
+    </Field>
+  )
+}
+
+function Calendar({ props }) {
+  if (!visible(props)) return null
+  const id = props?.name ? `ho-calendar-${props.name}` : undefined
+
+  return (
+    <Field label={text(props, 'label')} htmlFor={id} style={css(props)}>
+      <input
+        id={id}
+        name={props?.name}
+        type="date"
+        className="ho-input"
+        defaultValue={props?.value ?? props?.default ?? ''}
+        data-ho="Calendar"
+      />
+    </Field>
+  )
+}
+
+function Qrcode({ props }) {
+  if (!visible(props)) return null
+  return (
+    <div className="ho-qrcode" style={css(props)} data-ho="Qrcode" data-code={text(props, 'code') ?? ''}>
+      {text(props, 'text') ?? text(props, 'code') ?? ''}
+    </div>
+  )
+}
+
+function Hero({ props, children }) {
+  if (!visible(props)) return null
+  return (
+    <section className="ho-hero" style={css(props)} data-ho="Hero">
+      {text(props, 'title') ? <h1>{text(props, 'title')}</h1> : null}
+      {text(props) ? <p>{text(props)}</p> : null}
+      {props?.image_src ? <img src={props.image_src} alt="" /> : null}
+      {children}
+    </section>
+  )
+}
+
+function Logo({ props }) {
+  if (!visible(props)) return null
+  return (
+    <span className="ho-logo" style={css(props)} data-ho="Logo">
+      {props?.image_src ? <img src={props.image_src} alt={text(props) ?? 'logo'} /> : null}
+      {text(props) ? <span>{text(props)}</span> : null}
+    </span>
+  )
+}
+
+function Clock({ props }) {
+  if (!visible(props)) return null
+  return (
+    <time className="ho-clock" style={css(props)} data-ho="Clock">
+      {text(props, 'time') ?? text(props)}
+    </time>
+  )
+}
+
+function Decoration({ props, children }) {
+  if (!visible(props)) return null
+  return (
+    <div className="ho-decoration" style={css(props)} aria-hidden="true" data-ho="Decoration">
+      {children}
+    </div>
+  )
+}
+
+function ElementOption({ props, children }) {
+  if (!visible(props)) return null
+  return (
+    <span className="ho-option" style={css(props)} data-ho="ElementOption">
+      {children ?? text(props)}
+    </span>
+  )
+}
+
 /** `TableColumn` only means something inside a `DataTable`. */
 function TableColumn() {
   return null
@@ -539,6 +857,33 @@ export const defaultComponents = {
   Menu: HolaMenu,
   MenuItem: HolaMenuItem,
   Chart: HolaChart,
+  Header,
+  Footer,
+  Navbar,
+  SideBar,
+  Toolbar,
+  ActionBar,
+  CardSwiper,
+  NavMenu,
+  PopupMenu,
+  AnnotationText,
+  Icon,
+  IconNumber,
+  IconTitle,
+  IconNumberText,
+  IconNumberButton,
+  IconButton,
+  Video,
+  StarRating,
+  InputSwitch,
+  MultiSelect,
+  Calendar,
+  Qrcode,
+  Hero,
+  Logo,
+  Clock,
+  Decoration,
+  ElementOption,
 }
 
 /** The default set with entries replaced or added; `undefined` removes one. */

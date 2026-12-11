@@ -2,6 +2,10 @@
 
 > 本文列出 HighOrder 运行时默认的界面对象、常用属性和样式。
 > 语法、核心对象、数据对象和内置函数见 [builtin-objects.md](./builtin-objects.md)。
+>
+> 状态：**对象名已实现，视觉映射覆盖 57 个对象**。Page golden 实际产出的 38 个
+> UI 名称都有 React 注册组件（`packages/webclient-react/src/render/components.jsx`），
+> 不会落到 `Unknown`；`Qrcode`/`Clock`/`Decoration` 等仍是语义占位，像素由主题包决定。
 
 ## 1. 界面容器对象
 

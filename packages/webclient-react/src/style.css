@@ -109,3 +109,78 @@
     text-decoration: none;
   }
 }
+
+/*
+ * Layout objects the server can emit but which carry no skin of their own.
+ * They are deliberately plain: a theme pack can restyle them by class, and the
+ * mapping tests in `tests/visual-mapping.test.jsx` keep the names honest.
+ */
+.ho-header,
+.ho-footer,
+.ho-navbar,
+.ho-sidebar,
+.ho-toolbar,
+.ho-actionbar,
+.ho-navmenu,
+.ho-popup,
+.ho-swiper {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.ho-header,
+.ho-footer {
+  justify-content: space-between;
+}
+
+.ho-navbar,
+.ho-toolbar,
+.ho-actionbar {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--ho-color-border);
+}
+
+.ho-sidebar {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.ho-navbar__title,
+.ho-icon-title,
+.ho-icon-number,
+.ho-icon-number-text,
+.ho-logo,
+.ho-stars {
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.ho-swiper {
+  overflow-x: auto;
+}
+
+.ho-annotation__note,
+.ho-clock {
+  color: var(--ho-color-muted);
+}
+
+.ho-qrcode {
+  padding: 0.75rem;
+  border: 1px dashed var(--ho-color-border);
+  border-radius: var(--ho-radius);
+  font-family: var(--ho-font-family);
+}
+
+.ho-hero {
+  padding: 1.25rem;
+  border: 1px solid var(--ho-color-border);
+  border-radius: var(--ho-radius);
+  background: var(--ho-color-surface);
+}
+
+.ho-video {
+  max-width: 100%;
+  border-radius: var(--ho-radius);
+}

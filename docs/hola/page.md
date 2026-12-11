@@ -12,7 +12,8 @@
 > `Page.valid`、`refresh.interval` 与 `open_modal` 的 Modal 树已接入；其他 hooks、
 > `ComponentUse`、客户端 `Accept: text/html` 协商、通配路由（`:param` / `*rest`）
 > 与基础 Service/WS 已接入；事件 `values` 只保留当前页面树声明过的 `name`。
-> P6 服务端路径已完成；客户端视觉映射与 golden/e2e 语料留到 P8。
+> P6 服务端路径已完成；P8 已补齐客户端映射：Page golden 里的 38 个 UI 名称全部有
+> 注册组件（不是 `Unknown` 兜底），57 个对象有视觉映射，e2e 覆盖真浏览器与真服务端。
 
 ## 1. 模型
 
@@ -132,6 +133,10 @@ POST /inbox          { event, name, meta, … }   → { page, url, revision, tre
 客户端拿 `type` 查注册表（`packages/webclient-react/src/render/components.jsx`，一张数据表，
 可以整体替换）：查到就画；查不到就是 `Unknown`，**仍然画 `children`** —— 所以服务端可以
 先产出客户端还不认识的对象，页面不会因此空白。
+
+`tests/ui-contract.test.jsx` 从 `tests/pages/` 的实际 golden 里收集对象名，要求每个
+在 `ui-objects.md` 中列出的名字都有注册组件；`tests/visual-mapping.test.jsx` 逐项
+渲染 57 个对象，防止某个名字悄悄退回 `Unknown`。
 
 ### 3.2 属性 → 视觉
 

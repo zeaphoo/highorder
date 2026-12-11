@@ -97,3 +97,36 @@ test('a recording can drive the client without a server', async ({ page }) => {
 
   await expect(shell(page).locator('.ho-badge').first()).toContainText('已连接')
 })
+
+test('health is JSON, and the reserved prefix never falls back to the page', async ({ request }) => {
+  const health = await request.get('/health')
+  expect(health.status()).toBe(200)
+  expect(health.headers()['content-type']).toContain('json')
+  expect(await health.json()).toEqual({ status: 'ok' })
+
+  const reserved = await request.get('/_ho/nope')
+  expect(reserved.status()).toBe(404)
+  expect(reserved.headers()['content-type']).toContain('json')
+  expect(await reserved.json()).toEqual({ error: 'no such operation' })
+})
+
+test('serves the script the entry HTML points at', async ({ request }) => {
+  const entry = await request.get('/')
+  const html = await entry.text()
+  const script = /<script[^>]+src="([^"]+)"/.exec(html)?.[1]
+
+  expect(script).toBeTruthy()
+  const asset = await request.get(script)
+  expect(asset.status()).toBe(200)
+  expect(asset.headers()['content-type']).toContain('javascript')
+  expect(await asset.text()).not.toBe('')
+})
+
+test('a deep link keeps the query that selected the theme', async ({ page }) => {
+  await page.goto('/inbox/42?theme=jarvis')
+
+  const app = shell(page).locator('[data-testid="highorder-app"]')
+  await expect(app).toHaveAttribute('data-theme', 'jarvis')
+  // The route is client state, not a server 404: the app still owns the path.
+  expect(new URL(page.url()).pathname).toBe('/inbox/42')
+})
