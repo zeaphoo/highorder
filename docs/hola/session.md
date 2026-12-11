@@ -3,8 +3,10 @@
 界面与服务端来回交互，必须有两样东西是**跨请求**的：**这个请求是谁发的**（`user`），
 以及**这次会话里已经知道了什么**（`session`）。本文定义这两件事。
 
-> 状态：**部分实现**。`Session` 声明、`session.` 地址与 P4 的数据动词已接通，但后端
-> 仍是执行内存储；跨请求会话、TTL/容量、`Logout`/`ClearSession` 尚未接入。
+> 状态：**部分实现**。`Session` 声明、`session.` 地址与 P4 的数据动词已接通；
+> 跨执行快照由 `highorder_core::App::execute_with_session` 负责（传入上一份
+> `session.*` 映射，取回更新后的映射）。HTTP 会话、TTL/容量、
+> `Logout`/`ClearSession` 尚未接入。
 >
 > 相关：[data-model.md](./data-model.md)（`Shape` / `Schema` / 容器）、
 > [data-objects.md](./data-objects.md)（动词）、[failure.md](./failure.md)（失败）、

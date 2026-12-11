@@ -593,18 +593,32 @@ fn create_object(
         return Err(VmError::host_code("validation", "a row must be an object"));
     };
 
-    object.insert("_id", Value::integer(seq));
-    object.insert("_version", Value::integer(1));
-    row = Value::object(object);
-
     let mut rows = global(host, slot)
         .as_vec()
         .map(|rows| rows.as_slice().to_vec())
         .unwrap_or_default();
+
+    // Session rows outlive the machine's counter, so the next id is the larger
+    // of the counter and the highest id already stored in this table.
+    let existing = rows
+        .iter()
+        .filter_map(|row| {
+            row.as_object()
+                .and_then(|object| object.get("_id").cloned())
+                .and_then(|value| value.as_signed())
+        })
+        .max()
+        .map_or(0, |id| id + 1);
+    let id = seq.max(existing);
+
+    object.insert("_id", Value::integer(id));
+    object.insert("_version", Value::integer(1));
+    row = Value::object(object);
+
     check_unique(&rows, &row, &keys, None)?;
     rows.push(row.clone());
     set_global(host, slot, Value::vec(rows))?;
-    set_global(host, seq_slot, Value::integer(seq + 1))?;
+    set_global(host, seq_slot, Value::integer(id + 1))?;
 
     stack.store(out, row).map_err(VmError::from)
 }

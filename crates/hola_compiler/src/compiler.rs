@@ -18,7 +18,9 @@ use hola_parser::ast::{
     Properties, PropertyValue, PropertyValueKind, UnaryOperator,
 };
 
-use crate::{CompileError, CompiledFile, CompiledProgram, FunctionRegistry};
+use crate::{
+    CompileError, CompiledFile, CompiledProgram, DataContainer, DataDecl, FunctionRegistry,
+};
 
 /// The parser's span type: byte offsets, as the AST records them.
 type ParserSpan = hola_parser::ast::Span;
@@ -218,7 +220,28 @@ pub fn compile_with_sources(
             memory.clone(),
         )
         .compile_program(program)?;
-        compiled.push(CompiledProgram { name, unit });
+
+        let data = memory
+            .iter()
+            .filter_map(|def| {
+                let hash = Hash::type_hash([def.name.as_str()]);
+                let slot = unit.global_slot(&hash)?;
+                let container = if def.name.starts_with("session.") {
+                    DataContainer::Session
+                } else if def.name.starts_with("object.") {
+                    DataContainer::Store
+                } else {
+                    DataContainer::Memory
+                };
+                Some(DataDecl {
+                    address: def.name.clone(),
+                    container,
+                    slot,
+                })
+            })
+            .collect();
+
+        compiled.push(CompiledProgram { name, unit, data });
     }
 
     Ok(CompiledFile {

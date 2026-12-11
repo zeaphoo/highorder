@@ -30,11 +30,28 @@ use hola_parser::position::LineOffsets;
 
 pub use compiler::{compile, line_starts};
 
+/// Which container a data declaration lives in (`docs/hola/data-model.md` §1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DataContainer {
+    Memory,
+    Session,
+    Store,
+}
+
+/// One data declaration and the global slot it was compiled into.
+#[derive(Debug, Clone)]
+pub struct DataDecl {
+    pub address: String,
+    pub container: DataContainer,
+    pub slot: usize,
+}
+
 /// One compiled `Program` object.
 #[derive(Debug)]
 pub struct CompiledProgram {
     pub name: Option<String>,
     pub unit: Unit,
+    pub data: Vec<DataDecl>,
 }
 
 impl CompiledProgram {
@@ -377,6 +394,7 @@ mod tests {
                 .map(|name| CompiledProgram {
                     name: name.map(str::to_owned),
                     unit: Unit::new(),
+                    data: Vec::new(),
                 })
                 .collect(),
             warnings: Vec::new(),

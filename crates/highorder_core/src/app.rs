@@ -30,13 +30,14 @@
 //! them. They need no capability, which is why they are default; anything with
 //! a side effect (console, clock, network) is installed by the caller.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use hola_bytecode::error::{VmError, VmErrorKind};
 use hola_bytecode::handler::RuntimeContext;
 use hola_bytecode::unit::Unit;
 use hola_bytecode::value::Value;
-use hola_compiler::{CompileError, CompiledFile, CompiledProgram};
+use hola_compiler::{CompileError, CompiledFile, CompiledProgram, DataContainer, DataDecl};
 use hola_core::{Hash, ToTypeHash};
 use hola_vm::Vm;
 
@@ -47,6 +48,8 @@ pub struct App {
     context: Arc<RuntimeContext>,
     /// The function the `Program` entry resolved to.
     entry: Hash,
+    /// Data declarations and the global slot each one owns.
+    data: Vec<DataDecl>,
 }
 
 impl App {
@@ -55,8 +58,12 @@ impl App {
     /// The unit is moved into the app, so assembling costs no copy of the
     /// bytecode. The entry is resolved here rather than on the first execution,
     /// so a program whose entry is missing fails when it is loaded.
-    pub fn new(program: CompiledProgram, mut context: RuntimeContext) -> Result<Self, AppError> {
+    pub fn new(
+        mut program: CompiledProgram,
+        mut context: RuntimeContext,
+    ) -> Result<Self, AppError> {
         let name = [program.entry()].to_type_hash();
+        let data = std::mem::take(&mut program.data);
         let unit = Arc::new(program.unit);
 
         let hash = entry_hash(&unit, &name).ok_or(AppError::MissingEntry { hash: name })?;
@@ -67,6 +74,7 @@ impl App {
             unit,
             context: Arc::new(context),
             entry: hash,
+            data,
         })
     }
 
@@ -108,6 +116,12 @@ impl App {
         self.entry
     }
 
+    /// Data declarations in the unit, with their global slots.
+    #[inline]
+    pub fn data(&self) -> &[DataDecl] {
+        &self.data
+    }
+
     /// A machine for one execution.
     ///
     /// This is the cheap part: an empty stack and no globals written yet. The
@@ -138,6 +152,41 @@ impl App {
         );
 
         vm.call(self.entry, args)
+    }
+
+    /// Run one execution with a caller-held `Session` snapshot.
+    ///
+    /// The map is keyed by the language address (`session.<name>`). Values in
+    /// it seed the corresponding slots before the entry runs; every session slot
+    /// is copied back into the returned map afterwards. Passing the returned map
+    /// to the next call is what makes the session outlive one execution.
+    pub fn execute_with_session(
+        &self,
+        session: &BTreeMap<String, Value>,
+        args: impl IntoIterator<Item = Value>,
+    ) -> Result<(Value, BTreeMap<String, Value>), VmError> {
+        let mut vm = self.vm();
+
+        for decl in &self.data {
+            if decl.container != DataContainer::Session {
+                continue;
+            }
+
+            if let Some(value) = session.get(&decl.address) {
+                vm.globals().set(decl.slot, value.clone())?;
+            }
+        }
+
+        let value = self.execute_on(&mut vm, args)?;
+
+        let mut next = session.clone();
+        for decl in &self.data {
+            if decl.container == DataContainer::Session {
+                next.insert(decl.address.clone(), vm.globals().get(decl.slot)?);
+            }
+        }
+
+        Ok((value, next))
     }
 }
 
@@ -319,6 +368,7 @@ mod tests {
         let program = CompiledProgram {
             name: None,
             unit: Unit::new(),
+            data: Vec::new(),
         };
 
         let error =
