@@ -46,6 +46,7 @@ pub fn router(state: AppState) -> Router {
 
     let mut router = Router::new()
         .route("/health", get(health))
+        .route("/_ho/api/health", get(health))
         .route("/run", post(run))
         // An unknown path under the API prefix is a wrong call, not a client
         // route: answer in JSON instead of handing back index.html.
