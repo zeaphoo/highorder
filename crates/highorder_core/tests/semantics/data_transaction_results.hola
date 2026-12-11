@@ -1,0 +1,31 @@
+// spec: data-objects.md §4.3
+// tags: data transaction results steps
+// output:
+// 2
+// a
+// 2
+Memory {
+    Schema {
+        name: "todo"
+        Property { name: "title" data_type: "string" }
+    }
+}
+
+Program {
+    Transaction {
+        CreateObject { name: "memory.todo" value: { title: "a" } }
+        CreateObject { name: "memory.todo" value: { title: "b" } }
+        into: "out"
+    }
+    ConsoleOut { text: {{ str(len(locals.out.results)) }} }
+    ConsoleOut { text: {{ locals.out.results[0].title }} }
+
+    Transaction {
+        steps: [
+            CreateObject { name: "memory.todo" value: { title: "c" } }
+            CreateObject { name: "memory.todo" value: { title: "d" } }
+        ]
+        into: "more"
+    }
+    ConsoleOut { text: {{ str(len(locals.more.results)) }} }
+}

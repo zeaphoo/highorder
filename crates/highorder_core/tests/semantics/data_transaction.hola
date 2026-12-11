@@ -7,6 +7,7 @@
 Memory {
     Schema {
         name: "todo"
+        unique_keys: ["title"]
         Property { name: "title" data_type: "string" }
     }
 }
@@ -14,7 +15,7 @@ Memory {
 Program {
     Transaction {
         CreateObject { name: "memory.todo" value: { title: "a" } }
-        ConsoleOut { }
+        CreateObject { name: "memory.todo" value: { title: "a" } }
         on_error: ConsoleOut { text: "rolled back" }
     }
 

@@ -1,0 +1,10 @@
+// spec: data-objects.md §4.2
+// tags: data transaction compile-error
+// error: Transaction accepts either child steps or `steps:`, not both
+// at: 4:16
+Program {
+    Transaction {
+        CreateObject { name: "memory.todo" value: { title: "a" } }
+        steps: [CreateObject { name: "memory.todo" value: { title: "b" } }]
+    }
+}

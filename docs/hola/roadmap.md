@@ -213,12 +213,15 @@ file id；CLI 位置参数接受文件或目录。
 已落地：`Memory` + `Shape`/`Schema` 声明、`Load`/`Save`/`Update`、
 `CreateObject`/`UpdateObject`/`DeleteObject`（`_id`/`_version`）、`patch`/`unset`、
 `LocalValue`、`Query.from`+`filter`+`into`（Memory）。
-`Transaction` 已有 Memory 快照/提交/回滚（步骤预求值仍待做）。
+`Transaction` 已支持 Memory 快照/提交/回滚、两种步骤写法、白名单、`into.results`；
+步骤级 `when`/`on_error`/`into` 被拒绝，因此步骤之间不可观察彼此结果。
 `Query` 已支持 filter、单/多键稳定排序、limit/offset、total_into。
 写入校验（`required`/类型/`Enum`/`default`/`unique_keys`）与读侧 `default`/`null`
 合成已实现。`Schema.index` 解析但当前实现忽略（规范允许）；`Aggregate` 已实现。
 `Validate` 已支持 required/长度/min/max/equals/required_if/format/pattern；
 `shape:` 目前只复用 required 基线。
+`Transaction` 已支持快照/回滚、子对象与 `steps:`、步骤白名单、`into.results`，
+并拒绝步骤级 `when`/`on_error`/`into`（因此步骤之间不可观察彼此结果）。
 未做：`Store`/`Session`、`Validate.validate`、`Property.pattern`。
 
 ### P5 Store + Session + Migration

@@ -4,8 +4,8 @@
 （[design.md](./design.md) §2），所以这三件事都必须由**对象**表达。
 
 > 状态：**部分实现**：`Load`/`Save`/`Update`、`CreateObject`/`UpdateObject`/
-> `DeleteObject` 已在 `Memory` 上落地；`Transaction` 有全局快照/回滚，但步骤仍是
-> 执行时求值，尚未做到"进入事务前求值成清单"。
+> `DeleteObject` 已在 `Memory` 上落地；`Transaction` 已支持全局快照/回滚、两种步骤
+> 写法、步骤白名单、`into: { results }`，并禁止步骤自带 `when`/`on_error`/`into`。
 >
 > 这些命令操作的东西（表、行、`_id`、版本、权限）定义在
 > [data-model.md](./data-model.md)。

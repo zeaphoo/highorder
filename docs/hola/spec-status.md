@@ -39,7 +39,7 @@
 | `LocalValue` | [query-objects.md](./query-objects.md) §1.2 | ✅ `field` 读取 `locals`（支持点分路径） |
 | `CreateObject` / `UpdateObject` / `DeleteObject` | [data-objects.md](./data-objects.md) §3 | ✅ Memory 上实现；Store/Session 与字段校验 📝 |
 | `Load` / `Save` / `Update` | [data-model.md](./data-model.md) §6.1 | ✅ Memory 上实现 |
-| `Transaction` | [data-objects.md](./data-objects.md) §4 | ✅ Memory 快照/回滚；步骤预求值、Store 事务、幂等键 📝 |
+| `Transaction` | [data-objects.md](./data-objects.md) §4 | ✅ Memory 快照/回滚、两种步骤写法、白名单、`results`；幂等键与 Store 事务 📝 |
 | 数据模型（`Shape`/`Schema`/`Property`/`data_type`/`_id`/版本/权限）与三个容器（`Memory`/`Session`/`Store`） | [data-model.md](./data-model.md) | `Memory` + Shape/Schema + `_id`/`_version` + 写入校验（required/type/Enum/default/unique_keys）+ 读侧合成 ✅；`Store`/`Session` 📝；引用完整性未定 |
 | 迁移（`Migration`、`pending`、分批/幂等/记账、空库基线） | [migration.md](./migration.md) | 📝 形状、执行语义、失败与限制已定义；未实现 |
 | `Format` / `Expr` | [query-objects.md](./query-objects.md) §1.5 | 📝 模板语法已定义；`DatetimeFormat` ❓（没有日期类型） |

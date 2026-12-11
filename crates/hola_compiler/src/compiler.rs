@@ -1601,14 +1601,16 @@ impl<'r> Compiler<'r> {
     }
 
     fn compile_transaction(&mut self, node: &ObjectNode) -> Result<Option<usize>, CompileError> {
-        if node.properties.get("into").is_some() {
-            return Err(CompileError::new("Transaction.into is not implemented yet")
-                .at(node.name_span_or_whole(), node.span));
-        }
-
         let mut steps = node.children.clone();
 
         if let Some(value) = node.properties.get("steps") {
+            if !steps.is_empty() {
+                return Err(CompileError::new(
+                    "Transaction accepts either child steps or `steps:`, not both",
+                )
+                .at(value.span, value.span));
+            }
+
             let PropertyValueKind::List(items) = &value.kind else {
                 return Err(CompileError::new("Transaction.steps must be a list")
                     .at(value.span, value.span));
@@ -1623,6 +1625,28 @@ impl<'r> Compiler<'r> {
                 };
 
                 steps.push(step.clone());
+            }
+        }
+
+        for step in &steps {
+            if !matches!(
+                step.name.as_str(),
+                "Query" | "CreateObject" | "UpdateObject" | "DeleteObject"
+            ) {
+                return Err(CompileError::new(format!(
+                    "a transaction may only contain data operations; `{}` cannot be rolled back",
+                    step.name
+                ))
+                .at(step.name_span_or_whole(), step.span));
+            }
+
+            for key in ["when", "on_error", "into"] {
+                if let Some(value) = step.properties.get(key) {
+                    return Err(CompileError::new(format!(
+                        "Transaction steps cannot have `{key}`: the whole step list is evaluated before the transaction starts"
+                    ))
+                    .at(value.span, value.span));
+                }
             }
         }
 
@@ -1645,7 +1669,21 @@ impl<'r> Compiler<'r> {
         });
         self.pending_jumps.push((push, handler_label));
 
-        self.compile_commands(&steps)?;
+        let results = self.alloc();
+        self.emit(Kind::Vec {
+            addr: Address::ZERO,
+            count: 0,
+            out: Output::keep(Address::new(results)),
+        });
+
+        for step in &steps {
+            if let Some(result) = self.compile_command(step)? {
+                self.emit(Kind::VecPush {
+                    target: Address::new(results),
+                    value: Address::new(result),
+                });
+            }
+        }
 
         self.emit(Kind::PopHandler);
         self.emit(Kind::CommitTransaction);
@@ -1664,9 +1702,22 @@ impl<'r> Compiler<'r> {
         }
 
         self.place_label(done);
+
+        let object = self.alloc();
+        let keys = self.unit.insert_object_keys(vec!["results".to_owned()]);
+        self.emit(Kind::Object {
+            addr: Address::new(results),
+            slot: keys,
+            out: Output::keep(Address::new(object)),
+        });
+
+        if let Some(name) = self.compile_into_name(node)? {
+            self.emit_into(&name, object)?;
+        }
+
         self.place_label(end);
 
-        Ok(None)
+        Ok(Some(object))
     }
 
     /// `Validate`: turn `locals` into a `{ field: code }` error object.

@@ -1,0 +1,9 @@
+// spec: data-objects.md §4.4
+// tags: data transaction compile-error
+// error: a transaction may only contain data operations; `ConsoleOut` cannot be rolled back
+// at: 3:9
+Program {
+    Transaction {
+        ConsoleOut { text: "x" }
+    }
+}
