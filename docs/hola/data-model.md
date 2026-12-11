@@ -10,8 +10,8 @@
 > 读侧 `default`/`null` 合成已落地。`Session` / `Store` 的声明与三个地址前缀已接通，
 > `Session` / `Store` 已有跨执行快照：`App::execute_with_data`；`highorder`
 > 的 `--session` / `--store` 用 JSON 文件读写快照，HTTP 服务端的 `--store` 也接同一套
-> `StoreBackend`（JSON / 内存可替换）。多块同名声明会合并（字段相同则去重，冲突则
-> 编译期错误）。
+> `StoreBackend`（JSON / 内存可替换）。一个 Store 文件在进程启动时加 `.lock` 排它锁，
+> 第二个进程会直接报错退出。多块同名声明会合并（字段相同则去重，冲突则编译期错误）。
 
 ## 1. 一张表看完
 
@@ -598,11 +598,18 @@ JSON 数字装不下任意精度，写成 `12.50` 会被某个解析器变成 `1
 | `if_version` | 版本不符 → 冲突错误（[data-objects.md](./data-objects.md) §3.4） |
 | 无 `if_version` 的更新 | last-write-wins |
 | `Transaction` | 事务外不可见，提交后一次可见 |
-| 多进程 | 不在本版范围（假定一个 store 由一个宿主进程拥有） |
+| 多进程 | **禁止**：启动时对 `--store` 的 sidecar `*.lock` 加排它锁；第二个进程报错退出 |
 
-实现上，`AppState` 持有一把进程内的 Store 锁：HTTP handler 从 `store()` 读快照前拿锁，
-执行完到 `save_store` 之后释放。因此同一进程内两个请求的“读-改-写”不会交错，后写覆盖先写
-的丢更新被消除；代价是 Store 请求串行。Session 不拿这把锁，仍是 last-write-wins。
+实现分两层：
+
+- **文件锁**：`highorder` 启动时对 `data.json` 旁的 `data.json.lock` 做
+  `flock(LOCK_EX | LOCK_NB)`。第二个使用同一 `--store` 的进程直接启动失败，不会出现
+  两个进程同时服务一个 app。锁文件本身保留，锁随进程退出释放；保存快照是 temp + rename，
+  所以锁放在 sidecar 而不是快照 inode 上。
+- **进程内锁**：`AppState::lock_store` 覆盖“读快照 → 执行 → 写回”，同一进程的并发请求
+  不会交错丢更新。Session 不拿这把锁，仍是 last-write-wins。
+
+代价是 Store 请求串行；这是单写者模型的直接结果。
 
 `Memory` 不需要任何一条：一次执行内单线程、按文档顺序、写完立刻可见，执行结束整个
 命名空间消失。**"内存里的并发"在本版不是被忽略，是不存在**。

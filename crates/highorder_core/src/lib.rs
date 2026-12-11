@@ -39,4 +39,4 @@ pub use server::{serve, shutdown_signal};
 pub use source::load_input;
 pub use state::AppState;
 pub use state::{ModalApp, PageApp, PageEventApp, ServiceApp};
-pub use store::{JsonStore, MemoryStore, StoreBackend, StoreError};
+pub use store::{JsonStore, MemoryStore, StoreBackend, StoreError, StoreLock};

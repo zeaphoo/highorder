@@ -125,6 +125,8 @@ async fn main() -> anyhow::Result<()> {
         Some(Command::Migrate { file, store }) => {
             let loaded = highorder_core::load_compiled(&file, &highorder_core::standard())
                 .map_err(anyhow::Error::msg)?;
+            let _store_lock = highorder_core::StoreLock::acquire(&store)
+                .map_err(|error| anyhow::anyhow!(error.to_string()))?;
             let mut snapshot = highorder_core::load_snapshot(Some(&store))
                 .map_err(|error| anyhow::anyhow!(error.message))?;
 

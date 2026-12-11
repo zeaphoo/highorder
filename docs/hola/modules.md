@@ -141,7 +141,7 @@ highorder migrate app.hola --store data.json
 | `--serve` | 强制起 HTTP 服务，即使输入只有 `Program` |
 | `--watch` | 监听输入；控制台重新执行，服务重启；错误不退出监听 |
 | `--program <name>` | 指定控制台入口；即使输入是应用也不起服务 |
-| `--session` / `--store` | 控制台执行用的 JSON 快照；`--store` 也给服务端用 |
+| `--session` / `--store` | 控制台执行用的 JSON 快照；`--store` 也给服务端用，并按进程排它（`PATH.lock`） |
 | `--host` / `--port` / `--assets` / `--log` | 服务端参数 |
 
 ### 7.1 构建产物

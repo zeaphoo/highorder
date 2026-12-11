@@ -563,6 +563,7 @@ dependencies = [
  "hola_http",
  "hola_system",
  "hola_vm",
+ "libc",
  "serde",
  "serde_json",
  "tokio",

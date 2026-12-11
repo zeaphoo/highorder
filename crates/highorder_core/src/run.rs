@@ -147,6 +147,12 @@ pub async fn run_file_with_console<C: Console + Send + Sync + 'static>(
     })
     .map_err(|error| RunError::compile(format!("{display}: {error}")))?;
 
+    let _store_lock = options
+        .store
+        .map(crate::store::StoreLock::acquire)
+        .transpose()
+        .map_err(|error| RunError::runtime(error.to_string()))?;
+
     let session = load_snapshot(options.session)?;
     let store = load_snapshot(options.store)?;
 
@@ -813,6 +819,53 @@ Program {
         assert_eq!(console.borrow().unwrap().output(), "0->1\n1->2\n");
         let saved = fs::read_to_string(&snapshot).expect("the snapshot should be written");
         assert!(saved.contains("object.todo"), "{saved}");
+
+        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(snapshot);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_console_run_is_refused_when_the_store_is_locked() {
+        let path = temp_file("locked-store", r#"Program { }"#);
+        let snapshot = std::env::temp_dir().join(format!(
+            "highorder-locked-store-{}.json",
+            std::process::id()
+        ));
+        let _ = fs::remove_file(&snapshot);
+
+        let lock = crate::store::StoreLock::acquire(&snapshot).expect("first lock");
+        let console = Shared::new(MemoryConsole::new());
+        let error = run_file_with_console(
+            RunOptions {
+                file: &path,
+                program: None,
+                session: None,
+                store: Some(&snapshot),
+            },
+            console.clone(),
+        )
+        .await
+        .expect_err("a locked store must be refused");
+
+        assert!(
+            error.message.contains("already using this store"),
+            "{}",
+            error.message
+        );
+
+        drop(lock);
+        run_file_with_console(
+            RunOptions {
+                file: &path,
+                program: None,
+                session: None,
+                store: Some(&snapshot),
+            },
+            console,
+        )
+        .await
+        .expect("dropping the lock allows the run");
 
         let _ = fs::remove_file(path);
         let _ = fs::remove_file(snapshot);

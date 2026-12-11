@@ -18,6 +18,17 @@ use crate::state::{AppState, ModalApp, PageApp, PageEventApp, ServiceApp};
 pub async fn serve(config: ServerConfig) -> anyhow::Result<()> {
     let addr = config.socket_addr()?;
 
+    // One process owns one store. Take the filesystem lock before compiling or
+    // binding, so a second server exits with a clear error instead of racing
+    // the first over the JSON snapshot.
+    let _store_lock = match config.store() {
+        Some(path) => Some(
+            crate::store::StoreLock::acquire(path)
+                .map_err(|error| anyhow::anyhow!(error.to_string()))?,
+        ),
+        None => None,
+    };
+
     let mut state = match config.program() {
         Some(path) => {
             let (app, pages, modals, services, serve) = assemble(path)?;
@@ -274,6 +285,34 @@ Service { method: "GET" path: "/api/hello" result: "ok" }
             .expect("the serialized service unit should run");
         assert_eq!(value.to_string(), "\"ok\"");
 
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_second_server_cannot_use_the_same_store() {
+        let directory = std::env::temp_dir().join(format!(
+            "highorder-server-lock-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        let store = directory.join("data.json");
+        let _lock = crate::store::StoreLock::acquire(&store).expect("first lock");
+
+        let config = ServerConfig::new("127.0.0.1", 0).with_store(&store);
+        let error = tokio::time::timeout(std::time::Duration::from_secs(2), serve(config))
+            .await
+            .expect("the lock check must not wait")
+            .expect_err("a second server must be refused");
+
+        assert!(
+            error.to_string().contains("already using this store"),
+            "{error}"
+        );
         let _ = std::fs::remove_dir_all(directory);
     }
 }

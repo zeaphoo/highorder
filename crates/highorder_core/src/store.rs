@@ -6,6 +6,7 @@
 //! remote store.
 
 use std::collections::BTreeMap;
+use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -22,6 +23,83 @@ impl std::fmt::Display for StoreError {
 }
 
 impl std::error::Error for StoreError {}
+
+/// An exclusive, process-lifetime lock on one Store path.
+///
+/// The lock is a sidecar (`data.json.lock`), not the snapshot itself: saving a
+/// snapshot replaces its inode, which would silently drop a lock held on the
+/// snapshot file. The sidecar file is left in place after the process exits;
+/// only its advisory lock matters.
+///
+/// On Unix this is `flock(LOCK_EX | LOCK_NB)`. On other platforms the sidecar is
+/// created but not enforced; the supported deployment is a single Unix host.
+#[derive(Debug)]
+pub struct StoreLock {
+    path: PathBuf,
+    _file: File,
+}
+
+impl StoreLock {
+    /// Acquire the lock, failing immediately when another process owns it.
+    pub fn acquire(store: &Path) -> Result<Self, StoreError> {
+        let path = lock_path(store);
+        let file = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .open(&path)
+            .map_err(|error| {
+                StoreError(format!(
+                    "{}: cannot open store lock {}: {error}",
+                    store.display(),
+                    path.display()
+                ))
+            })?;
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::io::AsRawFd;
+
+            // SAFETY: `file` owns a valid descriptor for the duration of the
+            // call and for as long as the returned `StoreLock` lives.
+            let result = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+            if result != 0 {
+                let error = std::io::Error::last_os_error();
+                let busy = error
+                    .raw_os_error()
+                    .is_some_and(|code| code == libc::EWOULDBLOCK || code == libc::EAGAIN);
+                let message = if busy {
+                    format!(
+                        "{}: another highorder process is already using this store (lock file {})",
+                        store.display(),
+                        path.display()
+                    )
+                } else {
+                    format!(
+                        "{}: cannot lock store ({}): {error}",
+                        store.display(),
+                        path.display()
+                    )
+                };
+                return Err(StoreError(message));
+            }
+        }
+
+        Ok(Self { path, _file: file })
+    }
+
+    /// The sidecar path which carries the lock.
+    #[inline]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+fn lock_path(store: &Path) -> PathBuf {
+    let mut path = store.as_os_str().to_owned();
+    path.push(".lock");
+    PathBuf::from(path)
+}
 
 /// Read and write the whole `Store` snapshot.
 pub trait StoreBackend: Send + Sync {
@@ -178,5 +256,43 @@ mod tests {
         assert_eq!(store.load().unwrap(), snapshot());
 
         let _ = std::fs::remove_file(path);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_store_is_exclusive_to_one_process_and_released_on_drop() {
+        let path = std::env::temp_dir().join(format!(
+            "highorder-store-lock-{}-{}.json",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+
+        let first = StoreLock::acquire(&path).expect("first lock");
+        assert!(first.path().to_string_lossy().ends_with(".json.lock"));
+
+        let error = StoreLock::acquire(&path).expect_err("second lock must fail");
+        assert!(error.0.contains("already using this store"), "{error}");
+
+        drop(first);
+        StoreLock::acquire(&path).expect("the lock is released");
+
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn different_stores_do_not_block_each_other() {
+        let directory = std::env::temp_dir();
+        let a = directory.join(format!("highorder-lock-a-{}.json", std::process::id()));
+        let b = directory.join(format!("highorder-lock-b-{}.json", std::process::id()));
+
+        let _a = StoreLock::acquire(&a).expect("a");
+        let _b = StoreLock::acquire(&b).expect("b");
+
+        let _ = std::fs::remove_file(a);
+        let _ = std::fs::remove_file(b);
     }
 }
