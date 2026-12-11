@@ -208,7 +208,7 @@ pub fn parse(source: &str) -> ParseOutput {
 
     let mut root = ast_node(source, &ast);
 
-    for error in semantic::check_calls(&ast, semantic_registry()) {
+    for error in semantic::check(&ast, semantic_registry()) {
         if let Some(span) = error.span {
             diagnostics.push(Diagnostic {
                 start: span.start.0,
@@ -1020,10 +1020,67 @@ Program {
     fn the_syntax_corpus_produces_a_tree() {
         // The same corpus the parser is checked against, so the editor's tree
         // builder cannot silently stop handling a construct the language
-        // accepts. The files live next to the parser because they are its
-        // contract; this reads them rather than keeping a second copy.
+        // accepts. Syntax-only cases may carry semantic diagnostics (for
+        // example `Child { }` as a command name); those do not make the tree
+        // invalid, and the parser's own tests pin syntax errors.
         let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../hola_parser/tests/syntax/accept");
+
+        let mut checked = 0;
+
+        for entry in std::fs::read_dir(&directory).expect("the corpus should exist") {
+            let path = entry.expect("a directory entry").path();
+
+            if path.extension().is_none_or(|extension| extension != "hola") {
+                continue;
+            }
+
+            let source = std::fs::read_to_string(&path).expect("a readable case");
+            let output = parse(&source);
+
+            check(&output.nodes, source.len() as u32, None);
+            checked += 1;
+        }
+
+        assert!(checked >= 10, "only {checked} cases were found");
+    }
+
+    #[test]
+    fn the_compiler_and_the_editor_report_the_same_semantic_error() {
+        let registry =
+            FunctionRegistry::new().allow_all(hola_bytecode::registry::implemented_callables());
+        let sources = [
+            r#"Program { a: {{ fn.nope(1) }} }"#,
+            r#"Program { ConsoleOut { nope: 1 text: "x" } }"#,
+            "Program { }\nFrobnicator { }",
+        ];
+
+        for source in sources {
+            let compiled = hola_compiler::compile_source_with(source, &registry)
+                .expect_err("the compiler should reject the source");
+            let output = parse(source);
+
+            assert_eq!(
+                output.diagnostics.len(),
+                1,
+                "{source}: {:?}",
+                output.diagnostics
+            );
+            assert_eq!(output.diagnostics[0].message, compiled.message);
+
+            let span = compiled.span.expect("compile errors carry a span");
+            assert_eq!(output.diagnostics[0].start, span.start.0);
+            assert_eq!(output.diagnostics[0].end, span.end.0);
+        }
+    }
+
+    #[test]
+    fn the_semantics_corpus_has_no_semantic_diagnostics() {
+        // Runnable language cases are valid inputs, not syntax probes. They are
+        // the guard against a closed property list being narrower than the
+        // compiler that accepts the same programs.
+        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../highorder_core/tests/semantics");
 
         let mut checked = 0;
 
@@ -1044,7 +1101,6 @@ Program {
                 output.diagnostics
             );
 
-            check(&output.nodes, source.len() as u32, None);
             checked += 1;
         }
 

@@ -1,0 +1,7 @@
+// spec: editor-support.md §2
+// tags: compile semantic object
+// error: unknown top-level object `Frobnicator`
+// at: 3:1
+Program { }
+
+Frobnicator { }

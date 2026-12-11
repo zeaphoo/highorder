@@ -6,15 +6,18 @@
 //! reuses the compiler's call-site check, so a name the editor accepts is a
 //! name the compiler accepts.
 //!
-//! Scope is intentionally small: function calls in `{{ ... }}` and
-//! application-declared `Function` names. Object/property schemas are a later
-//! table; guessing them here would produce false errors on UI trees.
+//! Scope: calls in `{{ ... }}`, application-declared `Function` names,
+//! unknown top-level declarations, command names in command position, and
+//! properties of objects whose shape is closed ([`crate::schema`]). UI object
+//! types are open by design, so they are never checked for an unknown name or
+//! property here.
 
 use std::collections::BTreeSet;
 
 use hola_parser::ast::{AstRoot, Expr, ExprKind, ObjectNode, PropertyValue, PropertyValueKind};
 
 use crate::compiler::resolve_name;
+use crate::schema;
 use crate::{CompileError, FunctionRegistry};
 
 /// Names the compiler lowers itself instead of dispatching to a host function.
@@ -31,11 +34,11 @@ const COMPILER_LOWERED_CALLS: &[&str] = &[
     "fn.all",
 ];
 
-/// Check every call in `root`, using `registry` as the installed set.
+/// Check calls, object names in command position, and closed property lists.
 ///
 /// `Function` declarations in the document are added to the allowed set, since
 /// their call target exists only in this compilation.
-pub fn check_calls(root: &AstRoot, registry: &FunctionRegistry) -> Vec<CompileError> {
+pub fn check(root: &AstRoot, registry: &FunctionRegistry) -> Vec<CompileError> {
     let mut functions = BTreeSet::new();
 
     for object in &root.objects {
@@ -59,10 +62,18 @@ pub fn check_calls(root: &AstRoot, registry: &FunctionRegistry) -> Vec<CompileEr
     };
 
     for object in &root.objects {
-        checker.object(object);
+        checker.top_level(object);
     }
 
     checker.errors
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Context {
+    /// A command position: the name must be callable by the standard host.
+    Command,
+    /// A UI/declaration position: object types are open, so no name check.
+    Ui,
 }
 
 struct Checker<'a> {
@@ -72,19 +83,87 @@ struct Checker<'a> {
 }
 
 impl Checker<'_> {
-    fn object(&mut self, object: &ObjectNode) {
-        for property in object.properties.iter() {
-            self.value(&property.value, object.file);
+    fn top_level(&mut self, object: &ObjectNode) {
+        if !object.name.is_empty()
+            && !object.name.contains('.')
+            && hola_bytecode::registry::find(&object.name).is_none()
+        {
+            self.errors.push(
+                CompileError::new(format!("unknown top-level object `{}`", object.name))
+                    .at(object.name_span_or_whole(), object.span)
+                    .with_file(object.file),
+            );
         }
 
+        self.properties(object);
+        let context = match object.name.as_str() {
+            "Program" | "Action" | "Routine" | "Service" | "Migration" => Context::Command,
+            _ => Context::Ui,
+        };
+
         for child in &object.children {
-            self.object(child);
+            self.object(child, context);
+        }
+    }
+
+    fn object(&mut self, object: &ObjectNode, context: Context) {
+        if context == Context::Command && !object.name.is_empty() {
+            if object.name == "DataProcess" {
+                self.errors.push(
+                    CompileError::new(
+                        "`DataProcess` was removed: commands already run in document order, so write them as siblings",
+                    )
+                    .at(object.name_span_or_whole(), object.span)
+                    .with_file(object.file),
+                );
+            } else if hola_bytecode::registry::find(&object.name).is_none() {
+                match resolve_name(self.registry, &object.name, object.name_span_or_whole()) {
+                    Ok(()) => {}
+                    Err(error) => self.errors.push(error.with_file(object.file)),
+                }
+            }
+        }
+
+        self.properties(object);
+
+        let child_context = match object.name.as_str() {
+            // These containers hold commands. Match/CaseValue hold values, so
+            // they keep the UI/open treatment.
+            "Program" | "Action" | "Routine" | "Service" | "Migration" | "Branch" | "Each"
+            | "OnError" | "Transaction" => Context::Command,
+            _ => Context::Ui,
+        };
+
+        for child in &object.children {
+            self.object(child, child_context);
+        }
+    }
+
+    fn properties(&mut self, object: &ObjectNode) {
+        if let Some(schema) = schema::find(&object.name) {
+            for property in object.properties.iter() {
+                if !schema.allows(&property.key) {
+                    let known = schema.properties.join(", ");
+                    self.errors.push(
+                        CompileError::new(format!(
+                            "`{}` has no property `{}` (known: {known})",
+                            object.name, property.key
+                        ))
+                        .at(property.key_span, property.span)
+                        .with_file(object.file),
+                    );
+                }
+            }
+        }
+
+        for property in object.properties.iter() {
+            self.value(&property.value, object.file);
         }
     }
 
     fn value(&mut self, value: &PropertyValue, file: u32) {
         match &value.kind {
-            PropertyValueKind::Object(object) => self.object(object),
+            PropertyValueKind::Object(object) => self.object(object, Context::Ui),
             PropertyValueKind::List(items) => {
                 for item in items {
                     self.value(item, file);
@@ -193,7 +272,7 @@ mod tests {
             .allow_all(hola_bytecode::registry::implemented_callables())
             .allow("ConsoleOut");
 
-        check_calls(&root, &registry)
+        super::check(&root, &registry)
     }
 
     #[test]
@@ -209,6 +288,75 @@ mod tests {
     fn known_builtins_and_compiler_lowered_calls_are_allowed() {
         assert!(check(r#"Program { a: {{ len("x") }} }"#).is_empty());
         assert!(check(r#"Program { a: {{ map([1], "f") }} }"#).is_empty());
+    }
+
+    #[test]
+    fn an_unknown_command_object_is_reported() {
+        let errors = check("Program { Frobnicator { text: \"x\" } }");
+
+        assert_eq!(errors.len(), 1);
+        assert!(errors[0]
+            .message
+            .contains("no function named `Frobnicator`"));
+    }
+
+    #[test]
+    fn an_unknown_top_level_object_is_reported_but_dotted_types_are_not() {
+        assert_eq!(
+            check("Program { }\nFrobnicator { }").len(),
+            1,
+            "a top-level typo is a declaration error"
+        );
+        assert!(
+            check("System.String { value: \"x\" }\nProgram { }").is_empty(),
+            "dotted type names are syntax-level constructs, not declarations"
+        );
+    }
+
+    #[test]
+    fn a_closed_object_rejects_an_unknown_property() {
+        let errors = check(r#"Program { ConsoleOut { nope: 1 text: "x" } }"#);
+
+        assert_eq!(errors.len(), 1);
+        assert!(errors[0]
+            .message
+            .contains("`ConsoleOut` has no property `nope`"));
+        assert!(errors[0].message.contains("text"));
+    }
+
+    #[test]
+    fn open_ui_objects_and_anonymous_objects_are_not_property_checked() {
+        let page = r#"
+Page {
+    name: "home"
+    route: "/"
+    elements: [
+        Frobnicator { totally_custom: 1 }
+        Card { custom_property: true }
+    ]
+}
+"#;
+
+        assert!(check(page).is_empty(), "UI object types are open");
+        assert!(
+            check(r#"Program { ConsoleOut { text: "x" } }"#).is_empty(),
+            "known properties on a closed object are fine"
+        );
+    }
+
+    #[test]
+    fn match_cases_are_not_checked_as_commands() {
+        let source = r#"
+Program {
+    Match {
+        value: {{ 1 }}
+        CaseValue { case: "x" value: "X" }
+        default: "D"
+    }
+}
+"#;
+
+        assert!(check(source).is_empty());
     }
 
     #[test]

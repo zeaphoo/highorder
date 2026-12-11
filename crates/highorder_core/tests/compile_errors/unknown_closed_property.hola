@@ -1,0 +1,7 @@
+// spec: editor-support.md §2
+// tags: compile semantic property
+// error: `ConsoleOut` has no property `nope` (known: text, end, mode, into, when, on_error)
+// at: 2:18
+Program {
+    ConsoleOut { nope: 1 text: "x" }
+}

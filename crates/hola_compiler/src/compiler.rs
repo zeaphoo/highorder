@@ -1087,6 +1087,13 @@ pub fn compile_with_sources(
     registry: &FunctionRegistry,
     sources: Vec<(String, Vec<usize>)>,
 ) -> Result<CompiledFile, CompileError> {
+    // The editor runs the same pass before it draws a squiggle. Keeping the
+    // check here means native and wasm reject the same trees, including
+    // unknown command names and typos in closed property lists.
+    if let Some(error) = crate::semantic::check(root, registry).into_iter().next() {
+        return Err(error);
+    }
+
     let user_programs: Vec<&ObjectNode> = root
         .objects
         .iter()

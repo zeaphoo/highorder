@@ -8,7 +8,7 @@
 
 > 状态：P0（基建）、P3a（值层纯函数）、P3b（`bigint`/`decimal`）、P3c（正则）、
 > P0–P5 已完成；P6 服务端路径已完成（客户端视觉映射与 golden/e2e 语料留到 P8）；
-> P7 进行中（CLI 已统一为位置参数，`build`/编辑器语义诊断待做）。
+> P7 工具链/编辑器已完成；下一阶段是 P8 一致性与加固。
 
 ## 1. 原则
 
@@ -274,7 +274,7 @@ HTTP 矩阵与 `serve.md` §6 一致；Service 的 HTTP/WS 同结果；UI 对象
 **新增语料**：Page ≥ 40、HTTP ≥ 30、Service ≥ 20、Serve ≥ 15、WS ≥ 10、客户端 ≥ 40、
 UI 契约 ≥ 30、e2e ≥ 12。
 
-### P7 工具链与编辑器（进行中）
+### P7 工具链与编辑器（✅ 已完成）
 
 **范围**：多文件 CLI、`highorder build`、`--watch`（可选）、编辑器语义诊断、
 native/wasm 同语料。
@@ -291,19 +291,22 @@ native/wasm 同语料。
 `.hob` 可直接交给同一个 CLI，round-trip 与源码执行一致；`--watch` 已按内容指纹
 重跑 Program 或重启服务，编译/运行错误不退出监听。
 
-编辑器语义诊断已覆盖 `{{ ... }}` 的调用名：wasm 走
-`hola_compiler::semantic::check_calls`，与编译器共用 `resolve_name`，未声明函数
-和编译器自己 lowering 的 `map`/`filter` 等已分清；`Function.name` 自动允许。
-native 与 wasm 的语法语料本来就共用，调用诊断也有各自测试。
+编辑器语义诊断已覆盖：`{{ ... }}` 调用名、命令位置的未知对象、未知顶层对象、
+闭合对象的未知属性；编译器在 lowering 前跑同一个 `semantic::check`，wasm 的
+diagnostic 表直接复用它的消息与 span。`Function.name` 自动允许，`map`/`filter`
+等编译器 lowering 的名字放行；`Page`/UI 子树保持开放，不做对象/属性猜测。
+native/wasm 有同一输入的消息/span 对照测试。
 
-待做：`.hob` 的 `Unit` 序列化格式、对象/属性语义诊断（需要属性表）、函数元数
-与高阶函数第二参数校验、native/wasm 编译诊断的整批同语料。
+验收已满足：语法语料共享同一棵树；未知属性/对象有诊断；`.hob` round-trip 与源码
+执行一致；`--watch` 已接入。v1 `.hob` 仍是输入包，`Unit` 序列化与函数元数/
+高阶函数第二参数校验进入 P8 加固。
 
 ### P8 一致性与加固
 
 - `spec-status.md`、`expressions.md §9`、`registry.rs`、语料四方对齐；
 - 覆盖率报告：spec 章节 → 用例数；✅ 无用例 → CI 失败；
 - `vm-testing.md §3.1` 的"无生产者"列表随阶段减少；
+- `.hob` 的 `Unit` 序列化版本；函数元数与高阶函数第二参数校验；
 - fuzz（tokenizer/parser/VM）、Miri、bench、CI 分片。
 
 ## 4. 测试资源怎么放

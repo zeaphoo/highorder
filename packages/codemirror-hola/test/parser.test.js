@@ -62,6 +62,15 @@ describe('the wasm module', () => {
         expect(source.slice(diagnostics[0].from, diagnostics[0].to)).toBe('fn.nope(1)')
     })
 
+    it('reports an unknown property on a closed object', () => {
+        const source = 'Program { ConsoleOut { nope: 1 text: "x" } }\n'
+        const { diagnostics } = wasm.parse(source)
+
+        expect(diagnostics).toHaveLength(1)
+        expect(diagnostics[0].message).toContain('`ConsoleOut` has no property `nope`')
+        expect(source.slice(diagnostics[0].from, diagnostics[0].to)).toBe('nope')
+    })
+
     it('reports a diagnostic for text the runtime would reject', () => {
         const { diagnostics } = wasm.parse('Program {\n    a: 1e3\n}\n')
 

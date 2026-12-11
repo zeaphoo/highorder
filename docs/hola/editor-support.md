@@ -29,12 +29,12 @@ crates/hola_parser ──▶ crates/hola_wasm (wasm32) ──▶ packages/codemi
 |---|---|---|
 | 语法高亮 | wasm 的节点表 + 本包的 `styleTags` | 结构、字面量、注释、运算符、标点都由同一棵树给出 |
 | 语法诊断 | wasm（`SyntaxError` 的 span） | 与 `highorder` 报的是同一个错 |
-| 调用语义诊断 | wasm（`hola_compiler::semantic::check_calls`） | 未声明的函数名/命令名在编辑器里就报错，消息与编译器同一份 |
+| 语义诊断 | wasm（`hola_compiler::semantic::check`） | 未知调用、未知命令对象、未知顶层对象、闭合对象的未知属性；消息与编译器同一份 |
 | 折叠 / 缩进 / 括号配对 | `@codemirror/language` 的 props | 由节点名驱动（`Object`、`List`、`ExprList`） |
 | 补全 | 本包手写的很小一份 | 只有 `locals` 和 `builtins` 的函数名 |
 | 悬停 / 跳转 | **不做** | 需要语义信息（哪个对象、哪个字段），当前语言层还没有 |
 | 运行 / 预览 | **不做** | 程序只在 CLI 与服务端跑；编辑器不执行用户代码 |
-| 对象/属性语义诊断 | **部分** | 已检查 `{{ ... }}` 里的调用名；未知属性还需要每个对象的属性表，尚未做 |
+| 开放 UI 对象 | **不检查** | UI 对象类型开放，客户端/插件可以新增；不猜属性表，避免假错误 |
 
 编辑器**不产出任何被信任的东西**：即使它的诊断与运行时不符，影响也只是少一条
 红线或多一条红线，不会改变程序的行为。
@@ -73,15 +73,22 @@ ASCII 上完全看不出来，在任何非 ASCII 文本上都是错的 —— �
 
 ### 3.2 语义诊断走同一个检查
 
-语法树建好后，wasm 调 `hola_compiler::semantic::check_calls`：它遍历所有
-`{{ ... }}` 和对象子节点，复用编译器的 `resolve_name` 检查调用点。因此：
+语法树建好后，wasm 调 `hola_compiler::semantic::check`。它遍历：
 
-- 编辑器标出的未知调用与 `highorder` 编译错误是同一份消息、同一个 span；
-- 文档里声明的 `Function.name` 自动加入允许集；
-- 编译器自己 lowering 的名字（`map` 等）不会误报；
-- 只检查调用，不检查对象/属性，避免对 UI 树产生假错误。
+- `{{ ... }}` 调用：复用编译器的 `resolve_name`；
+- 命令位置的命名对象：检查标准宿主是否认识这个名字；
+- 顶层对象：只检查不含点的简单名，避免把 `System.String` 这类类型名当声明；
+- 闭合对象：按 `hola_compiler::schema` 的属性清单报未知属性。
 
-诊断仍然编码在同一个 blob 的 diagnostic 表里，JS 侧不需要区分“语法”与“语义”。
+因此：
+
+- 编辑器标出的错误与 `highorder` 编译错误是同一份消息、同一个 span；
+- `Function.name` 自动加入允许集，`map`/`filter` 等编译器 lowering 的名字放行；
+- `Branch`/`Each`/`OnError`/`Transaction` 的子对象按命令检查；
+- `Page`/UI 子树按开放对象处理，不检查未知对象名或属性。
+
+编译器在 lowering 前也跑同一个 `semantic::check`，所以 native 与 wasm 不是两套
+规则。诊断仍然编码在同一个 blob 的 diagnostic 表里，JS 侧不需要区分语法与语义。
 
 ## 4. 怎么保持同步
 
@@ -124,8 +131,8 @@ CI 里也有一条 `scripts/build-wasm.sh`。
   注意 wasm 侧现在还是「一次性返回整棵树」，增量需要它按区间返回，ABI 也要扩。
 - **补全很小**：只列 `locals` 与 builtins。宿主对象（`ConsoleOut`、`Fetch`…）
   的名字还没有一份可查询的注册表，编一份假的比不补全更糟。
-- **语义诊断只覆盖调用名**：`{{ fn.nope(1) }}` 现在会和编译器一样在编辑器里报
-  「no function named」。`Function` 声明的名字也计入；`map` / `filter` /
-  `reduce` / `any` / `all` 这类编译器自己 lowering 的名字由同一个 pass 放行。
-  未知**属性**仍不检查：那需要每个对象的属性表，不能靠函数注册表猜。
+- **语义诊断按闭合表工作**：调用名、命令对象名、顶层对象名，以及
+  `hola_compiler::schema` 里列出的对象属性会报错。UI 对象类型是开放的，
+  `Page` 子树里的自定义对象/属性不会报错——这是为了避免假错误，不是遗漏。
+  函数元数、高阶函数第二参数的名字仍是 P8 的加固项。
 - ~~`packages/hola-compiler`~~：已删除（无调用者）。
