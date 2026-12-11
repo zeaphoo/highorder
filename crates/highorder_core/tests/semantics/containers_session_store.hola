@@ -1,0 +1,34 @@
+// spec: data-model.md §1
+// tags: data session store container address
+// output:
+// 1
+// 2
+// 0:a:1
+// 1
+Session {
+    Shape {
+        name: "wizard"
+        Property { name: "step" data_type: "int" default: 1 }
+    }
+}
+
+Store {
+    Schema {
+        name: "todo"
+        Property { name: "title" data_type: "string" required: true }
+    }
+}
+
+Program {
+    Load { from: "session.wizard" into: "w" }
+    ConsoleOut { text: {{ str(locals.w.step) }} }
+
+    Update { to: "session.wizard" value: { step: 2 } into: "w" }
+    ConsoleOut { text: {{ str(locals.w.step) }} }
+
+    CreateObject { name: "object.todo" value: { title: "a" } into: "a" }
+    ConsoleOut { text: {{ str(locals.a._id) + ":" + locals.a.title + ":" + str(locals.a._version) }} }
+
+    Query { from: "object.todo" into: "rows" }
+    ConsoleOut { text: {{ str(len(locals.rows)) }} }
+}

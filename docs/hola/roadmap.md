@@ -229,7 +229,11 @@ file id；CLI 位置参数接受文件或目录。
 `Property.unique` 与 `ValidateLocals` 兼容写法也已落地。
 未做：`Store`/`Session`、`Property.validate` / `Validate.validate`。
 
-### P5 Store + Session + Migration
+### P5 Store + Session + Migration（已开始）
+
+已完成：`Session` / `Store` 声明、`session.` / `object.` 地址、跨容器重名检查；
+P4 数据动词可在三种地址上运行（当前后端仍为执行内存储）。
+剩余：跨请求会话、持久化 Store、`Logout`/`ClearSession`、`Migration`。
 
 **范围**：`Store` 后端、`Session` 后端与宿主接口、`user` 注入、`Logout`/`ClearSession`、
 `Migration` 与 `highorder migrate`。

@@ -1,0 +1,13 @@
+// spec: data-model.md §7.2
+// tags: data session store compile-error
+// error: data name `prefs` is declared in both `memory.prefs` and `session.prefs`; a name has exactly one container
+// at: 6:5
+Memory {
+    Shape { name: "prefs" Property { name: "a" data_type: "string" } }
+}
+
+Session {
+    Shape { name: "prefs" Property { name: "b" data_type: "string" } }
+}
+
+Program { ConsoleOut { text: "x" } }

@@ -1,5 +1,5 @@
 // spec: data-model.md §5.1
 // tags: compile data memory missing
-// error: `memory.nope` is not a declared Memory slot; Store/Session are not implemented yet
+// error: `memory.nope` is not a declared Memory/Session/Store slot
 // at: 1:11
 Program { Load { from: "memory.nope" into: "x" } }

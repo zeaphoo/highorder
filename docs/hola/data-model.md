@@ -7,7 +7,8 @@
 > 状态：**部分实现**：`Memory`、`Shape`/`Schema` 声明、`Load`/`Save`/`Update`、
 > `_id`/`_version`、写入校验（`required`/类型/`Enum`/`default`/`unique`/
 > `unique_keys`/`min_length`/`max_length`/`min`/`max`/`pattern`/`format`）、
-> 读侧 `default`/`null` 合成已落地；`Store`/`Session`、`Migration` 尚未实现。
+> 读侧 `default`/`null` 合成已落地。`Session` / `Store` 的声明与三个地址前缀已接通，
+> 但当前后端仍是**执行内**存储：跨请求会话与持久化尚未接入；`Migration` 未实现。
 
 ## 1. 一张表看完
 

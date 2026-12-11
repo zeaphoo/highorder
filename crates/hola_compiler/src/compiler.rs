@@ -252,11 +252,15 @@ pub fn line_starts(source: &str) -> Vec<usize> {
 fn collect_memory(root: &AstRoot) -> Result<Vec<MemoryDef>, CompileError> {
     let mut defs = Vec::new();
     let mut seen = std::collections::HashSet::new();
+    let mut homes: std::collections::HashMap<String, String> = std::collections::HashMap::new();
 
     for object in &root.objects {
-        if object.name != "Memory" {
-            continue;
-        }
+        let prefix = match object.name.as_str() {
+            "Memory" => "memory",
+            "Session" => "session",
+            "Store" => "object",
+            _ => continue,
+        };
 
         for child in &object.children {
             if child.name != "Shape" && child.name != "Schema" {
@@ -264,14 +268,24 @@ fn collect_memory(root: &AstRoot) -> Result<Vec<MemoryDef>, CompileError> {
             }
 
             let name = string_property(child, "name", &child.name)?;
-            let address = format!("memory.{name}");
+            let address = format!("{prefix}.{name}");
 
             if !seen.insert(address.clone()) {
                 return Err(
-                    CompileError::new(format!("duplicate Memory declaration `{address}`"))
+                    CompileError::new(format!("duplicate data declaration `{address}`"))
                         .at(child.name_span_or_whole(), child.span)
                         .with_file(child.file),
                 );
+            }
+
+            if let Some(home) = homes.insert(name.to_owned(), address.clone()) {
+                if home != address {
+                    return Err(CompileError::new(format!(
+                        "data name `{name}` is declared in both `{home}` and `{address}`; a name has exactly one container"
+                    ))
+                    .at(child.name_span_or_whole(), child.span)
+                    .with_file(child.file));
+                }
             }
 
             let fields = memory_fields(child)?;
@@ -1379,7 +1393,7 @@ impl<'r> Compiler<'r> {
                 .unwrap_or("<missing>");
 
             return Err(CompileError::new(format!(
-                "`{address}` is not a declared Memory slot; Store/Session are not implemented yet"
+                "`{address}` is not a declared Memory/Session/Store slot"
             ))
             .at(node.name_span_or_whole(), node.span));
         }
@@ -2237,7 +2251,7 @@ impl<'r> Compiler<'r> {
 
         let Some(slot) = self.globals.get(address).copied() else {
             return Err(CompileError::new(format!(
-                "Aggregate.from `{address}` is not a declared Memory Schema"
+                "Aggregate.from `{address}` is not a declared data Schema"
             ))
             .at(from.span, from.span));
         };
@@ -2675,7 +2689,7 @@ impl<'r> Compiler<'r> {
 
         let Some(slot) = self.globals.get(address).copied() else {
             return Err(CompileError::new(format!(
-                "Query.from `{address}` is not a declared Memory Schema"
+                "Query.from `{address}` is not a declared data Schema"
             ))
             .at(from.span, from.span));
         };
