@@ -31,6 +31,7 @@
 //! [`Budget`]: hola_vm::Budget
 //! [`CancelFlag`]: hola_vm::CancelFlag
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use hola_bytecode::error::VmError;
@@ -39,6 +40,7 @@ use hola_bytecode::value::Value;
 use hola_vm::{CancelFlag, VmExecution, VmOutcome};
 
 use crate::app::App;
+use hola_compiler::DataContainer;
 
 /// What one execution is allowed to spend.
 #[derive(Debug, Clone, Copy)]
@@ -135,6 +137,23 @@ pub async fn execute(
     cancel: CancelFlag,
     limits: Limits,
 ) -> Result<Value, ExecError> {
+    let (value, _, _) =
+        execute_with_data(app, cancel, limits, &BTreeMap::new(), &BTreeMap::new()).await?;
+    Ok(value)
+}
+
+/// Run one execution with caller-held `Session` and `Store` snapshots.
+///
+/// The maps are keyed by the language address (`session.<name>` /
+/// `object.<name>`), matching [`App::execute_with_data`]. The returned maps are
+/// the snapshots after the execution; persisting them is the caller's job.
+pub async fn execute_with_data(
+    app: Arc<App>,
+    cancel: CancelFlag,
+    limits: Limits,
+    session: &BTreeMap<String, Value>,
+    store: &BTreeMap<String, Value>,
+) -> Result<(Value, BTreeMap<String, Value>, BTreeMap<String, Value>), ExecError> {
     let mut vm = app
         .vm()
         .with_cancel(cancel)
@@ -144,20 +163,48 @@ pub async fn execute(
         vm.set_budget(budget);
     }
 
-    // Enter the entry properly: `push_entry_frame` alone would start at
-    // instruction zero, which is the entry only by accident.
+    for decl in app.data() {
+        let seed = match decl.container {
+            DataContainer::Session => session.get(&decl.address),
+            DataContainer::Store => store.get(&decl.address),
+            DataContainer::Memory => None,
+        };
+        if let Some(value) = seed {
+            vm.globals().set(decl.slot, value.clone())?;
+        }
+    }
+
     vm.enter(app.entry(), [])?;
 
     let mut execution = VmExecution::new(vm);
 
-    match execution.resume().await? {
-        VmOutcome::Complete(value) => Ok(value),
-        VmOutcome::Limited => Err(ExecError::Budget),
-        VmOutcome::Cancelled => Err(ExecError::Cancelled),
-        _ => Err(ExecError::Unsupported(
-            "a program which yields or awaits without completing",
-        )),
+    let value = match execution.resume().await? {
+        VmOutcome::Complete(value) => value,
+        VmOutcome::Limited => return Err(ExecError::Budget),
+        VmOutcome::Cancelled => return Err(ExecError::Cancelled),
+        _ => {
+            return Err(ExecError::Unsupported(
+                "a program which yields or awaits without completing",
+            ))
+        }
+    };
+
+    let mut next_session = session.clone();
+    let mut next_store = store.clone();
+    for decl in app.data() {
+        let value = execution.vm().globals().get(decl.slot)?;
+        match decl.container {
+            DataContainer::Session => {
+                next_session.insert(decl.address.clone(), value);
+            }
+            DataContainer::Store => {
+                next_store.insert(decl.address.clone(), value);
+            }
+            DataContainer::Memory => {}
+        }
     }
+
+    Ok((value, next_session, next_store))
 }
 
 #[cfg(test)]

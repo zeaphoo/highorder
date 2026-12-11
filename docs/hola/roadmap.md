@@ -232,9 +232,10 @@ file id；CLI 位置参数接受文件或目录。
 ### P5 Store + Session + Migration（已开始）
 
 已完成：`Session` / `Store` 声明、`session.` / `object.` 地址、跨容器重名检查、
-多块同名声明合并；P4 数据动词可在三种地址上运行。`Session` 已支持跨执行快照
-（`App::execute_with_session`），行 `_id` 会跟随已有行继续分配。
-剩余：HTTP 会话接线、持久化 Store、`Logout`/`ClearSession`、`Migration`。
+多块同名声明合并；P4 数据动词可在三种地址上运行。`Session` / `Store` 已支持跨执行
+快照（`App::execute_with_data`），`highorder run --session/--store FILE` 用 JSON
+文件保存；行 `_id` 会跟随已有行继续分配。
+剩余：HTTP 会话接线、可替换的 Store 后端、`Logout`/`ClearSession`、`Migration`。
 
 **范围**：`Store` 后端、`Session` 后端与宿主接口、`user` 注入、`Logout`/`ClearSession`、
 `Migration` 与 `highorder migrate`。

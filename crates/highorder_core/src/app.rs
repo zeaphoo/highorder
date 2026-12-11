@@ -154,39 +154,69 @@ impl App {
         vm.call(self.entry, args)
     }
 
-    /// Run one execution with a caller-held `Session` snapshot.
+    /// Run one execution with caller-held `Session` and `Store` snapshots.
     ///
-    /// The map is keyed by the language address (`session.<name>`). Values in
-    /// it seed the corresponding slots before the entry runs; every session slot
-    /// is copied back into the returned map afterwards. Passing the returned map
-    /// to the next call is what makes the session outlive one execution.
-    pub fn execute_with_session(
+    /// Maps are keyed by the language address (`session.<name>` /
+    /// `object.<name>`). Values seed the slots before the entry runs and every
+    /// slot of the corresponding container is copied back afterwards.
+    pub fn execute_with_data(
         &self,
         session: &BTreeMap<String, Value>,
+        store: &BTreeMap<String, Value>,
         args: impl IntoIterator<Item = Value>,
-    ) -> Result<(Value, BTreeMap<String, Value>), VmError> {
+    ) -> Result<(Value, BTreeMap<String, Value>, BTreeMap<String, Value>), VmError> {
         let mut vm = self.vm();
 
         for decl in &self.data {
-            if decl.container != DataContainer::Session {
-                continue;
-            }
+            let seed = match decl.container {
+                DataContainer::Session => session.get(&decl.address),
+                DataContainer::Store => store.get(&decl.address),
+                DataContainer::Memory => None,
+            };
 
-            if let Some(value) = session.get(&decl.address) {
+            if let Some(value) = seed {
                 vm.globals().set(decl.slot, value.clone())?;
             }
         }
 
         let value = self.execute_on(&mut vm, args)?;
 
-        let mut next = session.clone();
+        let mut next_session = session.clone();
+        let mut next_store = store.clone();
         for decl in &self.data {
-            if decl.container == DataContainer::Session {
-                next.insert(decl.address.clone(), vm.globals().get(decl.slot)?);
+            let value = vm.globals().get(decl.slot)?;
+            match decl.container {
+                DataContainer::Session => {
+                    next_session.insert(decl.address.clone(), value);
+                }
+                DataContainer::Store => {
+                    next_store.insert(decl.address.clone(), value);
+                }
+                DataContainer::Memory => {}
             }
         }
 
-        Ok((value, next))
+        Ok((value, next_session, next_store))
+    }
+
+    /// Run one execution with a caller-held `Session` snapshot.
+    pub fn execute_with_session(
+        &self,
+        session: &BTreeMap<String, Value>,
+        args: impl IntoIterator<Item = Value>,
+    ) -> Result<(Value, BTreeMap<String, Value>), VmError> {
+        let (value, session, _) = self.execute_with_data(session, &BTreeMap::new(), args)?;
+        Ok((value, session))
+    }
+
+    /// Run one execution with a caller-held `Store` snapshot.
+    pub fn execute_with_store(
+        &self,
+        store: &BTreeMap<String, Value>,
+        args: impl IntoIterator<Item = Value>,
+    ) -> Result<(Value, BTreeMap<String, Value>), VmError> {
+        let (value, _, store) = self.execute_with_data(&BTreeMap::new(), store, args)?;
+        Ok((value, store))
     }
 }
 

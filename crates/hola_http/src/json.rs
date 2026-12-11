@@ -48,6 +48,49 @@ pub fn to_value(value: &Json) -> Value {
     }
 }
 
+/// Convert a HOLA value back into JSON, for snapshots and diagnostics.
+///
+/// Only the documented data-model shapes are numbers/strings/lists/objects;
+/// anything else is written as its display string rather than failing a save.
+pub fn to_json(value: &Value) -> Json {
+    if value.is_null() {
+        return Json::Null;
+    }
+    if let Some(value) = value.as_bool() {
+        return Json::Bool(value);
+    }
+    if let Some(value) = value.as_signed() {
+        return Json::from(value);
+    }
+    if let Some(value) = value.as_unsigned() {
+        return Json::from(value);
+    }
+    if let Some(value) = value.as_float() {
+        return Json::from(value);
+    }
+    if value.is_bigint() || value.is_decimal() {
+        return serde_json::from_str(&value.to_string()).unwrap_or(Json::Null);
+    }
+    if let Some(value) = value.as_string() {
+        return Json::String(value.as_str().to_owned());
+    }
+    if let Some(values) = value.as_vec() {
+        return Json::Array(values.iter().map(to_json).collect());
+    }
+    if let Some(values) = value.as_tuple() {
+        return Json::Array(values.iter().map(to_json).collect());
+    }
+    if let Some(object) = value.as_object() {
+        let mut map = serde_json::Map::new();
+        for (key, value) in object.iter() {
+            map.insert(key.to_string(), to_json(value));
+        }
+        return Json::Object(map);
+    }
+
+    Json::String(value.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

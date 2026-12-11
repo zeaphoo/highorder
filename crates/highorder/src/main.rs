@@ -48,6 +48,14 @@ enum Command {
         /// Program name when the file has multiple top-level Programs.
         #[arg(long, value_name = "NAME")]
         program: Option<String>,
+
+        /// JSON file for the cross-execution session snapshot.
+        #[arg(long, value_name = "PATH")]
+        session: Option<PathBuf>,
+
+        /// JSON file for the cross-execution store snapshot.
+        #[arg(long, value_name = "PATH")]
+        store: Option<PathBuf>,
     },
 }
 
@@ -60,10 +68,17 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     match cli.command {
-        Some(Command::Run { file, program }) => {
+        Some(Command::Run {
+            file,
+            program,
+            session,
+            store,
+        }) => {
             let options = RunOptions {
                 file: &file,
                 program: program.as_deref(),
+                session: session.as_deref(),
+                store: store.as_deref(),
             };
 
             match highorder_core::run_file(options).await {
@@ -167,9 +182,16 @@ mod tests {
         .expect("args should parse");
 
         match cli.command {
-            Some(Command::Run { file, program }) => {
+            Some(Command::Run {
+                file,
+                program,
+                session,
+                store,
+            }) => {
                 assert_eq!(file, PathBuf::from("examples/multi.hola"));
                 assert_eq!(program.as_deref(), Some("hello"));
+                assert!(session.is_none());
+                assert!(store.is_none());
             }
             other => panic!("expected run subcommand, got {other:?}"),
         }

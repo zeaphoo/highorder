@@ -52,6 +52,8 @@ async fn every_case_writes_what_it_says_it_writes() {
             RunOptions {
                 file: &path,
                 program: None,
+                session: None,
+                store: None,
             },
             console.clone(),
         )
