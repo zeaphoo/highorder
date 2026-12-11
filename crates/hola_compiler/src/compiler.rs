@@ -91,6 +91,7 @@ struct FieldDef {
     required: bool,
     default: Option<ConstValue>,
     values: Option<Vec<String>>,
+    unique: bool,
     min_length: Option<ConstValue>,
     max_length: Option<ConstValue>,
     min: Option<ConstValue>,
@@ -430,6 +431,14 @@ fn memory_fields(shape: &ObjectNode) -> Result<Vec<FieldDef>, CompileError> {
             .unwrap_or(false);
 
         let default = child.properties.get("default").map(const_value);
+        let unique = child
+            .properties
+            .get("unique")
+            .and_then(|value| match &value.kind {
+                PropertyValueKind::Literal(LiteralKind::Bool(value)) => Some(*value),
+                _ => None,
+            })
+            .unwrap_or(false);
 
         let min_length = child.properties.get("min_length").map(const_value);
         let max_length = child.properties.get("max_length").map(const_value);
@@ -485,6 +494,7 @@ fn memory_fields(shape: &ObjectNode) -> Result<Vec<FieldDef>, CompileError> {
             required,
             default,
             values,
+            unique,
             min_length,
             max_length,
             min,
@@ -1298,7 +1308,7 @@ impl<'r> Compiler<'r> {
             "Each" => return self.compile_each(node),
             "Query" => return self.compile_query(node),
             "Aggregate" => return self.compile_aggregate(node),
-            "Validate" => return self.compile_validate(node),
+            "Validate" | "ValidateLocals" => return self.compile_validate(node),
             "Transaction" => return self.compile_transaction(node),
             "InvokeFunction" => return self.compile_invoke_function(node),
             "InvokeAction" => return self.compile_invoke_action(node),
@@ -2906,6 +2916,7 @@ impl<'r> Compiler<'r> {
                     "default".to_owned(),
                     field.default.clone().unwrap_or(ConstValue::Null),
                 );
+                object.insert("unique".to_owned(), ConstValue::Bool(field.unique));
                 object.insert(
                     "values".to_owned(),
                     field

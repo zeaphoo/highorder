@@ -40,7 +40,7 @@
 | `CreateObject` / `UpdateObject` / `DeleteObject` | [data-objects.md](./data-objects.md) §3 | ✅ Memory 上实现；Store/Session 与字段校验 📝 |
 | `Load` / `Save` / `Update` | [data-model.md](./data-model.md) §6.1 | ✅ Memory 上实现 |
 | `Transaction` | [data-objects.md](./data-objects.md) §4 | ✅ Memory 快照/回滚、两种步骤写法、白名单、`results`；幂等键与 Store 事务 📝 |
-| 数据模型（`Shape`/`Schema`/`Property`/`data_type`/`_id`/版本/权限）与三个容器（`Memory`/`Session`/`Store`） | [data-model.md](./data-model.md) | `Memory` + Shape/Schema + `_id`/`_version` + 写入校验（required/type/Enum/default/unique_keys/长度/范围/pattern/format）+ 读侧合成 ✅；`Store`/`Session` 📝；引用完整性未定 |
+| 数据模型（`Shape`/`Schema`/`Property`/`data_type`/`_id`/版本/权限）与三个容器（`Memory`/`Session`/`Store`） | [data-model.md](./data-model.md) | `Memory` + Shape/Schema + `_id`/`_version` + 写入校验（required/type/Enum/default/unique/unique_keys/长度/范围/pattern/format）+ 读侧合成 ✅；`Store`/`Session` 📝；引用完整性未定 |
 | 迁移（`Migration`、`pending`、分批/幂等/记账、空库基线） | [migration.md](./migration.md) | 📝 形状、执行语义、失败与限制已定义；未实现 |
 | `Format` / `Expr` | [query-objects.md](./query-objects.md) §1.5 | 📝 模板语法已定义；`DatetimeFormat` ❓（没有日期类型） |
 | 失败（`on_error` / `OnError` / `error` / `Assert`） | [failure.md](./failure.md) | ✅ 已实现：分类、同形形式、冒泡、`when`/`rethrow`、`Assert` 不可捕获；顶层失败报告 JSON 📝 |
@@ -50,7 +50,7 @@
 | `Page` / `Modal` / `Component` / `ComponentUse` | [builtin-objects.md](./builtin-objects.md) §3 | 📝 属性表 + [page.md](./page.md) §2.1 的展开规则；`Modal` 只能随 `ShowModal` 的 `effects` 下发（§6.1） |
 | UI 对象（54 行 / 55 个名字） | [ui-objects.md](./ui-objects.md) | 📝 属性→组件映射、`style` 映射、`Unknown` 兜底已定；一半对象已接入（`webclient-react`） |
 | `Foreach` / `Match` | [query-objects.md](./query-objects.md) §1 | `Match` ✅；`Foreach` 📝 随 P6（`it` 绑定/`alt` 已由 `Each` 验证） |
-| `Validate` | [builtin-objects.md](./builtin-objects.md) §5.3 | 常用规则（required/长度/min/max/equals/required_if/format/pattern）与错误码 ✅；`shape:` 复用 `Property` 基线 ✅；`validate:`/`ValidateLocals` 📝 |
+| `Validate` | [builtin-objects.md](./builtin-objects.md) §5.3 | 常用规则（required/长度/min/max/equals/required_if/format/pattern）与错误码 ✅；`shape:` 复用 `Property` 基线 ✅；`ValidateLocals` ✅；`validate:` 📝 |
 | `ConditionCheck` | §5.3 | 📝 定义为 `when` 的兼容写法（[flow.md](./flow.md) §2.2），未实现 |
 | 导航/界面命令（`RouteTo`/`ShowModal`/…） | §5.4 | 📝 服务端执行、结果变响应的 `effects`（[page.md](./page.md) §6）；未实现 |
 | 会话与身份（`Session` / `user` / `Logout` / `ClearSession`） | [session.md](./session.md) | 📝 容器、动词、重签会话、容量上限、`user` 字段已定义；`SetSession` 为兼容写法 |

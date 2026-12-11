@@ -423,7 +423,7 @@ Validate {
 >
 > **当前实现**：`required` / `min_length` / `max_length` / `min` / `max` /
 > `equals` / `required_if` / `format` / `pattern` 已落地；`shape:` 复用完整的
-> `Property` 约束基线；`validate:` 与 `ValidateLocals` 兼容写法未实现。
+> `Property` 约束基线；`ValidateLocals` 兼容写法已接通；`validate:` 未实现。
 
 | 对象 | 常用属性 | 说明 |
 |---|---|---|

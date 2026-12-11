@@ -308,7 +308,7 @@ pub static OBJECTS: &[ObjectSpec] = &[
     row(
         "ValidateLocals",
         Command,
-        Specified,
+        Implemented,
         "builtin-objects.md",
         "§5.3",
     ),
@@ -450,6 +450,7 @@ pub fn implemented_callables() -> impl Iterator<Item = &'static str> {
         "Query",
         "Aggregate",
         "Validate",
+        "ValidateLocals",
         "Transaction",
         "map",
         "fn.map",

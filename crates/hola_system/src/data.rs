@@ -77,6 +77,7 @@ struct Field {
     required: bool,
     default: Option<Value>,
     values: Vec<String>,
+    unique: bool,
     min_length: Option<Value>,
     max_length: Option<Value>,
     min: Option<Value>,
@@ -121,6 +122,10 @@ fn schema(argument: &Object) -> Result<Vec<Field>, VmError> {
             .get("required")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let unique = field
+            .get("unique")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
 
         let default = field
             .get("default")
@@ -161,6 +166,7 @@ fn schema(argument: &Object) -> Result<Vec<Field>, VmError> {
             required,
             default,
             values,
+            unique,
             min_length: constraint("min_length"),
             max_length: constraint("max_length"),
             min: constraint("min"),
@@ -205,6 +211,18 @@ fn unique_keys(argument: &Object) -> Result<Vec<Vec<String>>, VmError> {
     }
 
     Ok(result)
+}
+
+fn all_unique_keys(fields: &[Field], mut keys: Vec<Vec<String>>) -> Vec<Vec<String>> {
+    for field in fields {
+        if field.unique {
+            let key = vec![field.name.clone()];
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+    }
+    keys
 }
 
 fn unique_conflict(field: &str) -> VmError {
@@ -565,6 +583,7 @@ fn create_object(
         let value = argument.get("value").cloned().unwrap_or_else(Value::null);
         let fields = schema(&argument)?;
         let keys = unique_keys(&argument)?;
+        let keys = all_unique_keys(&fields, keys);
         (slot, seq_slot, validate_create(value, &fields)?, keys)
     };
 
@@ -610,6 +629,7 @@ fn update_object(
             .cloned()
             .unwrap_or_else(Value::null);
         let if_version = argument.get("if_version").and_then(Value::as_signed);
+        let keys = all_unique_keys(&fields, keys);
         (slot, value, unset_paths, id, if_version, keys, fields)
     };
 

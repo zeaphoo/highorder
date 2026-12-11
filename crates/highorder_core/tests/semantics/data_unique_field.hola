@@ -1,0 +1,26 @@
+// spec: data-model.md §2
+// tags: data unique property validate-locals
+// output:
+// validation:name:unique
+// {"name": "required"}
+Memory {
+    Schema {
+        name: "user"
+        Property { name: "name" data_type: "string" unique: true }
+    }
+}
+
+Program {
+    CreateObject { name: "memory.user" value: { name: "a" } }
+    CreateObject {
+        name: "memory.user"
+        value: { name: "a" }
+        on_error: ConsoleOut { text: {{ error.code + ":" + error.details.field + ":" + error.details.code }} }
+    }
+
+    ValidateLocals {
+        into: "errors"
+        name: { required: true }
+    }
+    ConsoleOut { text: {{ str(locals.errors) }} }
+}
