@@ -48,7 +48,7 @@
 | 流控（`when` / `Branch` / `Each` / `Function` / `InvokeFunction` / `Routine` / `InvokeRoutine` / `Match` / `Action`） | [flow.md](./flow.md) | ✅ 已实现；`Foreach` / `it_index` 随 P6；容器级 `on_error` 随 P2 |
 | `Page` 应用：URL → 渲染树 → 客户端渲染 → 事件回传 | [page.md](./page.md) | 📝 页面即 URL、`name`/`meta`/`values`、`effects`、`revision`、全量树 + diff 已定义；服务端未实现（渲染树协议与渲染器 ✅） |
 | `Page` / `Modal` / `Component` / `ComponentUse` | [builtin-objects.md](./builtin-objects.md) §3 | 📝 属性表 + [page.md](./page.md) §2.1 的展开规则；`Modal` 只能随 `ShowModal` 的 `effects` 下发（§6.1） |
-| UI 对象（54 行 / 55 个名字） | [ui-objects.md](./ui-objects.md) | 📝 属性→组件映射、`style` 映射、`Unknown` 兜底已定；一半对象已接入（`webclient-react`） |
+| UI 对象（54 行 / 55 个名字） | [ui-objects.md](./ui-objects.md) | 服务端通用树与 UI 名称契约测试 ✅；客户端视觉映射仍有一半待补（`webclient-react`）🟡 |
 | `Foreach` / `Match` | [query-objects.md](./query-objects.md) §1 | `Match` ✅；`Foreach` 📝 随 P6（`it` 绑定/`alt` 已由 `Each` 验证） |
 | `Validate` | [builtin-objects.md](./builtin-objects.md) §5.3 | 常用规则（required/长度/min/max/equals/required_if/format/pattern）与错误码 ✅；`shape:` 复用 `Property` 基线 ✅；`ValidateLocals` ✅；`validate:` 📝 |
 | `ConditionCheck` | §5.3 | 📝 定义为 `when` 的兼容写法（[flow.md](./flow.md) §2.2），未实现 |
@@ -70,7 +70,7 @@
 | 指令集（67 条） | [vm-architecture.md](./vm-architecture.md) | ✅ 实现；`IterNew`/`IterNext` 随 `Each` 有了生产者，剩余无生产者项见 [vm-testing.md](./vm-testing.md) §3.1 |
 | 服务端：`POST /run` | [vm-migration.md](./vm-migration.md) P8.12 | ✅ 最小形态（无输入、返回字符串）；**将改名到 `/_ho/api/call`**（[serve.md](./serve.md) §3） |
 | 服务：`/_ho/` 保留前缀、端点、SPA fallback | [serve.md](./serve.md) | 📝 前缀、硬性规则、端点已定义；服务端仍用旧路径 |
-| `Serve` / `Service` / WebSocket | [service.md](./service.md) | `Service` HTTP + call/WS + `auth:required` + topic 推送 ✅；`Serve.website/static/websocket/fallback` ✅；static cache/UI 契约 📝 |
+| `Serve` / `Service` / WebSocket | [service.md](./service.md) | `Service` HTTP + call/WS + `auth:required` + topic 推送 ✅；`Serve.website/static/websocket/fallback/cache` ✅ |
 | 进程级全局（所有会话共享的可变状态） | —— | ❌ **不做**：`GlobalGet`/`GlobalSet` 是 `Memory` 的执行级槽位（[data-model.md](./data-model.md) §12），不是跨请求全局；要共享就进 `Store` |
 | 会话 | [session.md](./session.md) §2 | 📝 定义完成，未实现 |
 | 身份（`user`） | [session.md](./session.md) §3 | ✅ 默认匿名对象 + `execute_with_context` 注入；HTTP 认证 📝 |

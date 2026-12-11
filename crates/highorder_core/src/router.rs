@@ -24,14 +24,16 @@ use axum::{
         ws::{Message, WebSocket, WebSocketUpgrade},
         OriginalUri, State,
     },
-    http::{header, HeaderMap, Method, StatusCode},
+    http::{header, HeaderMap, HeaderValue, Method, StatusCode},
     response::{IntoResponse, Response},
     routing::{any, get, post},
     Json, Router,
 };
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
+use tower::ServiceBuilder;
 use tower_http::services::{ServeDir, ServeFile};
+use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::TraceLayer;
 
 use crate::execute::{
@@ -66,8 +68,35 @@ pub fn router(state: AppState) -> Router {
     for service in state.services() {
         router = router.route(&axum_path(&service.path), any(call_service));
     }
-    for (at, dir) in state.static_dirs() {
-        router = router.nest_service(at, ServeDir::new(dir));
+    for (at, dir, cache) in state.static_dirs() {
+        let service = ServeDir::new(dir);
+        match cache.as_deref() {
+            Some("immutable") => {
+                router = router.nest_service(
+                    at,
+                    ServiceBuilder::new()
+                        .layer(SetResponseHeaderLayer::overriding(
+                            header::CACHE_CONTROL,
+                            HeaderValue::from_static("public, max-age=31536000, immutable"),
+                        ))
+                        .service(service),
+                );
+            }
+            Some("no-cache") => {
+                router = router.nest_service(
+                    at,
+                    ServiceBuilder::new()
+                        .layer(SetResponseHeaderLayer::overriding(
+                            header::CACHE_CONTROL,
+                            HeaderValue::from_static("no-cache"),
+                        ))
+                        .service(service),
+                );
+            }
+            _ => {
+                router = router.nest_service(at, service);
+            }
+        }
     }
     if state.websocket() {
         router = router.route("/_ho/api/ws", get(page_ws));
@@ -1245,6 +1274,46 @@ mod tests {
 
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
+    #[tokio::test]
+    async fn a_static_directory_sets_its_cache_header() {
+        let dir = std::env::temp_dir().join(format!(
+            "highorder-static-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.txt"), "hello").unwrap();
+
+        let state = AppState::empty().with_static_dirs(vec![(
+            "/media".to_owned(),
+            dir.clone(),
+            Some("immutable".to_owned()),
+        )]);
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/media/a.txt")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(response
+            .headers()
+            .get(header::CACHE_CONTROL)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.contains("immutable")));
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[tokio::test]
     async fn a_required_service_rejects_anonymous_requests() {
         let source = r#"

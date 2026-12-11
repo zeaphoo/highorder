@@ -7,8 +7,7 @@
 和 `crates/hola_bytecode/src/registry.rs` 为准。
 
 > 状态：P0（基建）、P3a（值层纯函数）、P3b（`bigint`/`decimal`）、P3c（正则）、
-> P3d（高阶函数）、P1（流控）、P2（失败）、P4（数据层）、P5（Store/Session/迁移）已完成；
-> 下一步 P6。
+> P0–P5 已完成；P6 服务端路径已完成（客户端视觉映射与 golden/e2e 语料留到 P8）。
 
 ## 1. 原则
 
@@ -252,7 +251,7 @@ Session TTL/容量（LRU 淘汰）已接入 `AppState`。
 
 **新增语料**：Store/Session/迁移 ≥ 100、崩溃恢复、100k 行性能基线。
 
-### P6 Page 服务端 + Serve/Service/WS + UI（已开始）
+### P6 Page 服务端 + Serve/Service/WS + UI（✅ 服务端完成）
 
 已完成：`Page` 编译成合成渲染 Program，`elements`/子对象属性求值，输出
 `{ kind, type, props, children }` 协议树；`Page.name`/`Page.route` 唯一性检查；

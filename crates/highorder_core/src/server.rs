@@ -67,7 +67,7 @@ pub async fn serve(config: ServerConfig) -> anyhow::Result<()> {
                         .map(|from| base.join(from))
                         .or_else(|| static_dir.path.as_ref().map(std::path::PathBuf::from))
                         .expect("the compiler checked from/path");
-                    state = state.with_static_dirs(vec![(static_dir.at, dir)]);
+                    state = state.with_static_dirs(vec![(static_dir.at, dir, static_dir.cache)]);
                 }
 
                 if serve.websocket {

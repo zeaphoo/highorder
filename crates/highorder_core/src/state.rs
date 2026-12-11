@@ -150,7 +150,7 @@ pub struct AppState {
     /// HTTP Service endpoints.
     services: Arc<Vec<ServiceApp>>,
     /// Extra static directories from `Serve.static`.
-    static_dirs: Arc<Vec<(String, PathBuf)>>,
+    static_dirs: Arc<Vec<(String, PathBuf, Option<String>)>>,
     /// Whether `/_ho/api/ws` is enabled.
     websocket: bool,
     /// WebSocket subscribers by topic.
@@ -419,14 +419,14 @@ impl AppState {
 
     /// Attach static directories from `Serve.static`.
     #[must_use]
-    pub fn with_static_dirs(mut self, dirs: Vec<(String, PathBuf)>) -> Self {
+    pub fn with_static_dirs(mut self, dirs: Vec<(String, PathBuf, Option<String>)>) -> Self {
         self.static_dirs = Arc::new(dirs);
         self
     }
 
     /// The static directories served by this app.
     #[inline]
-    pub fn static_dirs(&self) -> &[(String, PathBuf)] {
+    pub fn static_dirs(&self) -> &[(String, PathBuf, Option<String>)] {
         &self.static_dirs
     }
 

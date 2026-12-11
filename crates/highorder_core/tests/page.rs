@@ -351,3 +351,34 @@ Program { }
     );
     assert!(serve.websocket);
 }
+#[test]
+fn every_registered_ui_object_renders_as_an_element() {
+    use hola_bytecode::registry::{find, Category};
+
+    let names = hola_bytecode::registry::names()
+        .filter(|name| find(name).is_some_and(|spec| spec.category == Category::Ui))
+        .collect::<Vec<_>>();
+    assert!(names.len() > 20, "the UI registry should not be tiny");
+
+    let elements = names
+        .iter()
+        .map(|name| format!("{name} {{ }}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let source =
+        format!("Page {{ name: \"contracts\" route: \"/contracts\" elements: [\n{elements}\n] }}");
+
+    let compiled = compile_source_with(&source, &highorder_core::functions::standard())
+        .expect("all UI names should compile in a Page");
+    let program = compiled.pages[0].program.clone();
+    let console = Shared::new(MemoryConsole::new());
+    let app = App::from_file(compiled, Some(&program), |context| {
+        ConsoleHost::new(console).install(context);
+    })
+    .expect("the page app should assemble");
+
+    let tree = app.execute([]).expect("render");
+    let tree = object(&tree);
+    let children = tree.get("children").expect("children").clone();
+    assert_eq!(children.as_vec().expect("a list").len(), names.len());
+}

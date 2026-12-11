@@ -12,6 +12,7 @@
 > `Page.valid`、`refresh.interval` 与 `open_modal` 的 Modal 树已接入；其他 hooks、
 > `ComponentUse`、客户端 `Accept: text/html` 协商、通配路由（`:param` / `*rest`）
 > 与基础 Service/WS 已接入；事件 `values` 只保留当前页面树声明过的 `name`。
+> P6 服务端路径已完成；客户端视觉映射与 golden/e2e 语料留到 P8。
 
 ## 1. 模型
 
