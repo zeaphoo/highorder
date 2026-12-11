@@ -1,7 +1,7 @@
 //! Page rendering (`docs/hola/page.md` §2).
 
 use hola_bytecode::shared::Shared;
-use hola_bytecode::value::Value;
+use hola_bytecode::value::{Object, Value};
 use hola_compiler::compile_source_with;
 use hola_system::{ConsoleHost, MemoryConsole};
 
@@ -97,4 +97,65 @@ Page { name: "b" route: "/x" }
         error.to_string().contains("duplicate Page route"),
         "{error}"
     );
+}
+#[test]
+fn foreach_expands_rows_with_it_and_it_index() {
+    let source = r#"
+Store {
+    Schema {
+        name: "todo"
+        Property { name: "title" data_type: "string" }
+    }
+}
+
+Page {
+    name: "rows"
+    route: "/rows"
+    elements: [
+        Foreach {
+            model: Query { from: "object.todo" order_by: "_id" }
+            Row {
+                name: "row"
+                meta: { id: {{ it._id }} index: {{ it_index }} }
+                PlainText { text: {{ it.title }} }
+            }
+        }
+    ]
+}
+"#;
+    let compiled = compile_source_with(source, &highorder_core::functions::standard())
+        .expect("the page should compile");
+    let program = compiled.pages[0].program.clone();
+    let console = Shared::new(MemoryConsole::new());
+    let app = App::from_file(compiled, Some(&program), |context| {
+        ConsoleHost::new(console).install(context);
+    })
+    .expect("the page app should assemble");
+
+    let rows = [("a", 0), ("b", 1)]
+        .into_iter()
+        .map(|(title, id)| {
+            let mut object = Object::new();
+            object.insert("_id", Value::integer(id));
+            object.insert("_version", Value::integer(1));
+            object.insert("title", Value::string(title));
+            Value::object(object)
+        })
+        .collect::<Vec<_>>();
+    let mut store = std::collections::BTreeMap::new();
+    store.insert("object.todo".to_owned(), Value::vec(rows));
+
+    let (tree, _) = app.execute_with_store(&store, []).expect("render");
+    let tree = object(&tree);
+    let children = tree.get("children").expect("children").clone();
+    let children = children.as_vec().expect("a list");
+    assert_eq!(children.len(), 2, "Foreach produces sibling rows");
+
+    let first = object(&children[0]);
+    let meta = first.get("props").expect("props").clone();
+    let meta = meta.as_object().expect("props");
+    let meta = meta.get("meta").expect("meta").clone();
+    let meta = meta.as_object().expect("meta");
+    assert_eq!(meta.get("index").and_then(Value::as_signed), Some(0));
+    assert_eq!(meta.get("id").and_then(Value::as_signed), Some(0));
 }

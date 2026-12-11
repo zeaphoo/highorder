@@ -1246,6 +1246,7 @@ struct CompilerState {
     span: ParserSpan,
     locals_slot: usize,
     it_slot: Option<usize>,
+    it_index_slot: Option<usize>,
     error_slot: Option<usize>,
     routines: Vec<(String, ObjectNode)>,
     routine_stack: Vec<String>,
@@ -1283,6 +1284,8 @@ struct Compiler<'r> {
     locals_slot: usize,
     /// The slot holding `it` while a loop body is compiled.
     it_slot: Option<usize>,
+    /// The slot holding `it_index` while a `Foreach` body is compiled.
+    it_index_slot: Option<usize>,
     /// The slot holding `error` while an `on_error` body is compiled.
     error_slot: Option<usize>,
     /// Top-level functions by dotted name.
@@ -1341,6 +1344,7 @@ impl<'r> Compiler<'r> {
             file,
             locals_slot: LOCALS_SLOT,
             it_slot: None,
+            it_index_slot: None,
             error_slot: None,
             functions,
             actions,
@@ -1391,6 +1395,7 @@ impl<'r> Compiler<'r> {
         self.next_slot = 1;
         self.locals_slot = LOCALS_SLOT;
         self.it_slot = None;
+        self.it_index_slot = None;
         self.error_slot = None;
         self.routines = extract_routines(&program.children)?;
         self.routine_stack.clear();
@@ -1528,6 +1533,138 @@ impl<'r> Compiler<'r> {
         Ok(())
     }
 
+    fn compile_render_item(
+        &mut self,
+        item: &ObjectNode,
+        out_list: usize,
+    ) -> Result<(), CompileError> {
+        if item.name == "Foreach" {
+            return self.compile_render_foreach(item, out_list);
+        }
+
+        let visible = match item.properties.get("visible") {
+            Some(value) => match &value.kind {
+                PropertyValueKind::Expression(expression) => Some(expression.clone()),
+                PropertyValueKind::Literal(LiteralKind::Bool(value)) => {
+                    if !*value {
+                        return Ok(());
+                    }
+                    None
+                }
+                _ => None,
+            },
+            None => None,
+        };
+
+        let mut skip = None;
+
+        if let Some(expression) = visible {
+            let condition = self.alloc();
+            self.compile_expr(&expression, condition)?;
+            let label = self.fresh_label();
+            self.jump_if_not_to(condition, label);
+            skip = Some(label);
+        }
+
+        let child = self.alloc();
+        self.compile_render_element(item, &item.name, child)?;
+        self.emit(Kind::VecPush {
+            target: Address::new(out_list),
+            value: Address::new(child),
+        });
+
+        if let Some(skip) = skip {
+            self.place_label(skip);
+        }
+
+        Ok(())
+    }
+
+    /// `Foreach.model` runs a Query, then its children render once per row with
+    /// `it` and `it_index` bound (`page.md` §2.1).
+    fn compile_render_foreach(
+        &mut self,
+        item: &ObjectNode,
+        out_list: usize,
+    ) -> Result<(), CompileError> {
+        let Some(model) = item.properties.get("model") else {
+            return Err(CompileError::new("Foreach.model is required")
+                .at(item.name_span_or_whole(), item.span));
+        };
+        let PropertyValueKind::Object(query) = &model.kind else {
+            return Err(CompileError::new("Foreach.model must be a Query object")
+                .at(model.span, model.span));
+        };
+        if query.name != "Query" {
+            return Err(CompileError::new("Foreach.model must be a Query object")
+                .at(query.name_span_or_whole(), query.span));
+        }
+
+        let mut query = query.clone();
+        query.properties.insert_at(
+            "into",
+            ParserSpan::empty(),
+            PropertyValue::new(
+                PropertyValueKind::Literal(LiteralKind::String("__render_rows".to_owned())),
+                query.span,
+            ),
+        );
+        let rows = self.compile_query(&query)?.ok_or_else(|| {
+            CompileError::new("Foreach.model could not be compiled").at(query.span, query.span)
+        })?;
+
+        let iter = self.alloc();
+        self.emit(Kind::IterNew {
+            source: Address::new(rows),
+            out: Output::keep(Address::new(iter)),
+        });
+
+        let it_slot = self.alloc();
+        let index_slot = self.alloc();
+        self.store_int(0, index_slot);
+
+        let loop_start = self.fresh_label();
+        let done = self.fresh_label();
+
+        self.place_label(loop_start);
+        let next = self.emit(Kind::IterNext {
+            addr: Address::new(iter),
+            jump: usize::MAX,
+            out: Output::keep(Address::new(it_slot)),
+        });
+        self.pending_jumps.push((next, done));
+
+        let saved_it = self.it_slot;
+        let saved_index = self.it_index_slot;
+        self.it_slot = Some(it_slot);
+        self.it_index_slot = Some(index_slot);
+
+        for child in &item.children {
+            self.compile_render_item(child, out_list)?;
+        }
+
+        self.it_slot = saved_it;
+        self.it_index_slot = saved_index;
+
+        let one = self.alloc();
+        self.store_int(1, one);
+        let incremented = self.alloc();
+        self.arith(
+            InstArithmeticOp::Add,
+            index_slot,
+            one,
+            Output::keep(Address::new(incremented)),
+        );
+        self.emit(Kind::Copy {
+            addr: Address::new(incremented),
+            out: Output::keep(Address::new(index_slot)),
+        });
+        self.jump_to(loop_start);
+        self.place_label(done);
+
+        Ok(())
+    }
+
     /// Evaluate the attributes which are sent as `props`.
     fn compile_render_props(
         &mut self,
@@ -1546,6 +1683,7 @@ impl<'r> Compiler<'r> {
             "render",
             "model",
             "data",
+            "visible",
         ];
 
         let mut props = Properties::new();
@@ -1572,13 +1710,7 @@ impl<'r> Compiler<'r> {
         });
 
         let render_item = |compiler: &mut Self, item: &ObjectNode| -> Result<(), CompileError> {
-            let child = compiler.alloc();
-            compiler.compile_render_element(item, &item.name, child)?;
-            compiler.emit(Kind::VecPush {
-                target: Address::new(out),
-                value: Address::new(child),
-            });
-            Ok(())
+            compiler.compile_render_item(item, out)
         };
 
         if let Some(elements) = object.properties.get("elements") {
@@ -1649,6 +1781,7 @@ impl<'r> Compiler<'r> {
         self.next_slot = function.keys.len();
         self.locals_slot = self.alloc();
         self.it_slot = None;
+        self.it_index_slot = None;
         self.error_slot = None;
         self.routines.clear();
         self.routine_stack.clear();
@@ -1737,6 +1870,7 @@ impl<'r> Compiler<'r> {
         self.next_slot = action.keys.len();
         self.locals_slot = self.alloc();
         self.it_slot = None;
+        self.it_index_slot = None;
         self.error_slot = None;
         self.routines = extract_routines(&action.children)?;
         self.routine_stack.clear();
@@ -1809,6 +1943,7 @@ impl<'r> Compiler<'r> {
             span: self.span,
             locals_slot: self.locals_slot,
             it_slot: self.it_slot,
+            it_index_slot: self.it_index_slot,
             error_slot: self.error_slot,
             routines: std::mem::take(&mut self.routines),
             routine_stack: std::mem::take(&mut self.routine_stack),
@@ -1824,6 +1959,7 @@ impl<'r> Compiler<'r> {
         self.span = state.span;
         self.locals_slot = state.locals_slot;
         self.it_slot = state.it_slot;
+        self.it_index_slot = state.it_index_slot;
         self.error_slot = state.error_slot;
         self.routines = state.routines;
         self.routine_stack = state.routine_stack;
@@ -4363,6 +4499,19 @@ impl<'r> Compiler<'r> {
                     });
                     Ok(())
                 }
+                "it_index" => match self.it_index_slot {
+                    Some(slot) => {
+                        self.emit(Kind::Copy {
+                            addr: Address::new(slot),
+                            out,
+                        });
+                        Ok(())
+                    }
+                    None => Err(
+                        CompileError::new("`it_index` is only available inside Foreach")
+                            .at(expr.span, expr.span),
+                    ),
+                },
                 "it" => match self.it_slot {
                     Some(slot) => {
                         self.emit(Kind::Copy {
