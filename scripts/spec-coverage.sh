@@ -11,7 +11,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-corpora=(semantics compile_errors runtime_errors)
+corpora=(semantics compile_errors runtime_errors pages)
 
 required_file="$root/scripts/spec-coverage.required"
 missing=0

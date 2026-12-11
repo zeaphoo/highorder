@@ -1,5 +1,7 @@
 //! Page rendering (`docs/hola/page.md` §2).
 
+mod common;
+
 use hola_bytecode::shared::Shared;
 use hola_bytecode::value::{Object, Value};
 use hola_compiler::compile_source_with;
@@ -381,4 +383,40 @@ fn every_registered_ui_object_renders_as_an_element() {
     let tree = object(&tree);
     let children = tree.get("children").expect("children").clone();
     assert_eq!(children.as_vec().expect("a list").len(), names.len());
+}
+
+/// Render one `tests/pages` case without a Store snapshot.
+fn render_source(source: &str) -> serde_json::Value {
+    let compiled = compile_source_with(source, &highorder_core::functions::standard())
+        .expect("the page should compile");
+    let program = compiled.pages[0].program.clone();
+    let console = Shared::new(MemoryConsole::new());
+    let app = App::from_file(compiled, Some(&program), |context| {
+        ConsoleHost::new(console).install(context);
+    })
+    .expect("the page app should assemble");
+
+    let tree = app.execute([]).expect("the page should render");
+    hola_http::json::to_json(&tree)
+}
+
+#[test]
+fn page_golden_corpus() {
+    use crate::common::{assert_spec, corpus, header, name, read};
+
+    for path in corpus("pages") {
+        let source = read(&path);
+        let expected_header = header(&source);
+        assert_spec(&path, &expected_header);
+
+        let expected: serde_json::Value = serde_json::from_str(&expected_header.output.join("\n"))
+            .unwrap_or_else(|error| panic!("{}: invalid JSON output: {error}", name(&path)));
+
+        assert_eq!(
+            render_source(&source),
+            expected,
+            "{}: rendered tree differs",
+            name(&path)
+        );
+    }
 }

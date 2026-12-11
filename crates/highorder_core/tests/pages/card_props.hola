@@ -1,0 +1,9 @@
+// spec: page.md §2
+// tags: page golden card
+// output:
+// {"children":[{"children":[],"kind":"element","props":{"sub_title":"S","text":"Body","title":"T"},"type":"Card"}],"kind":"element","props":{"name":"card"},"type":"Page"}
+Page {
+    name: "card"
+    route: "/"
+    elements: [ Card { title: "T" sub_title: "S" text: "Body" } ]
+}

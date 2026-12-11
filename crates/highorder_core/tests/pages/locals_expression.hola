@@ -1,0 +1,10 @@
+// spec: page.md §2
+// tags: page golden expression
+// output:
+// {"children":[{"children":[],"kind":"element","props":{"text":"Ada"},"type":"PlainText"}],"kind":"element","props":{"name":"locals"},"type":"Page"}
+Page {
+    name: "locals"
+    route: "/"
+    locals: { who: "Ada" }
+    elements: [ PlainText { text: {{ locals.who }} } ]
+}

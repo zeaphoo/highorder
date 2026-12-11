@@ -1,11 +1,12 @@
 //! Shared helpers for the executable corpora.
 //!
-//! Three directories use the same shape:
+//! Four directories use the same shape:
 //!
 //! ```text
 //! tests/semantics/*.hola        // output: ...            what a program writes
 //! tests/compile_errors/*.hola   // error: ... at: 1:2    why it does not compile
 //! tests/runtime_errors/*.hola   // error: ... at: 1:2    why it fails while running
+//! tests/pages/*.hola            // output: <JSON tree>   what a Page renders
 //! ```
 //!
 //! Every case starts with a comment block. `// spec:` names the section it

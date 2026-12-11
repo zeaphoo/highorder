@@ -1,0 +1,9 @@
+// spec: page.md §2
+// tags: page golden order
+// output:
+// {"children":[{"children":[],"kind":"element","props":{"title":"T"},"type":"Title"},{"children":[],"kind":"element","props":{"text":"P"},"type":"Paragraph"}],"kind":"element","props":{"name":"many"},"type":"Page"}
+Page {
+    name: "many"
+    route: "/"
+    elements: [ Title { title: "T" } Paragraph { text: "P" } ]
+}

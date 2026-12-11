@@ -1,0 +1,9 @@
+// spec: page.md §2
+// tags: page golden text
+// output:
+// {"children":[{"children":[],"kind":"element","props":{"text":"hello"},"type":"PlainText"}],"kind":"element","props":{"name":"text"},"type":"Page"}
+Page {
+    name: "text"
+    route: "/"
+    elements: [ PlainText { text: "hello" } ]
+}

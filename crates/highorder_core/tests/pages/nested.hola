@@ -1,0 +1,5 @@
+// spec: page.md §2
+// tags: page golden nested
+// output:
+// {"children":[{"children":[{"children":[],"kind":"element","props":{"text":"a"},"type":"PlainText"},{"children":[{"children":[],"kind":"element","props":{"text":"b"},"type":"PlainText"}],"kind":"element","props":{},"type":"Row"}],"kind":"element","props":{},"type":"Column"}],"kind":"element","props":{"name":"nested"},"type":"Page"}
+Page { name: "nested" route: "/" elements: [ Column { PlainText { text: "a" } Row { PlainText { text: "b" } } } ] }

@@ -1,0 +1,9 @@
+// spec: page.md §2
+// tags: page golden style
+// output:
+// {"children":[{"children":[],"kind":"element","props":{"style":{"size_hint":2,"tags":["full"]}},"type":"Card"}],"kind":"element","props":{"name":"style"},"type":"Page"}
+Page {
+    name: "style"
+    route: "/"
+    elements: [ Card { style: { size_hint: 2 tags: ["full"] } } ]
+}

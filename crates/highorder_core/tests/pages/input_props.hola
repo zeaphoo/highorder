@@ -1,0 +1,9 @@
+// spec: page.md §2
+// tags: page golden input
+// output:
+// {"children":[{"children":[],"kind":"element","props":{"label":"Email","name":"email","value":"a@b"},"type":"Input"}],"kind":"element","props":{"name":"input"},"type":"Page"}
+Page {
+    name: "input"
+    route: "/"
+    elements: [ Input { name: "email" label: "Email" value: "a@b" } ]
+}

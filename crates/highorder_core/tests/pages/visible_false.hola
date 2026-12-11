@@ -1,0 +1,5 @@
+// spec: page.md §2
+// tags: page golden visible
+// output:
+// {"children":[{"children":[{"children":[],"kind":"element","props":{"text":"shown"},"type":"PlainText"}],"kind":"element","props":{},"type":"Column"}],"kind":"element","props":{"name":"visible"},"type":"Page"}
+Page { name: "visible" route: "/" elements: [ Column { PlainText { text: "gone" visible: false } PlainText { text: "shown" } } ] }

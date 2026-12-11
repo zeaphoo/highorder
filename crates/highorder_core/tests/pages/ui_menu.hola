@@ -1,0 +1,5 @@
+// spec: page.md §2
+// tags: page golden ui
+// output:
+// {"children":[{"children":[],"kind":"element","props":{},"type":"Menu"}],"kind":"element","props":{"name":"ui"},"type":"Page"}
+Page { name: "ui" route: "/" elements: [ Menu { } ] }

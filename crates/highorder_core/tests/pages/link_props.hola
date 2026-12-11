@@ -1,0 +1,9 @@
+// spec: page.md §2
+// tags: page golden link
+// output:
+// {"children":[{"children":[],"kind":"element","props":{"target_url":"/x","text":"Go"},"type":"Link"}],"kind":"element","props":{"name":"link"},"type":"Page"}
+Page {
+    name: "link"
+    route: "/"
+    elements: [ Link { text: "Go" target_url: "/x" } ]
+}

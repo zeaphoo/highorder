@@ -1,0 +1,9 @@
+// spec: page.md §2
+// tags: page golden empty
+// output:
+// {"children":[],"kind":"element","props":{"name":"empty"},"type":"Page"}
+Page {
+    name: "empty"
+    route: "/"
+    elements: []
+}
