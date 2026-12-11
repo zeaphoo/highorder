@@ -18,17 +18,18 @@
 - `formula: "..."`、`condition: "..."` 是历史兼容槽位（`filter` 已经改用 `{{ }}`，
   见 [query.md](./query.md)），
   最终应迁移到 `{{ ... }}`。
-- 当前 JS 编译器既不支持 `{{ ... }}`，也不支持这些字符串表达式的语义。
+- 编辑器没有第二份 JS parser：它通过 wasm 使用同一个 Rust parser
+  （[editor-support.md](./editor-support.md)）。
 
 | 写法 | 是什么 | 由谁解析 | 现状 |
 |---|---|---|---|
-| `"1 + 2"` | 字符串字面量 | Hola 解析器 | 已实现；不会自动求值 |
-| `{{ 1 + 2 }}` | **唯一规范表达式** | Hola 解析器 | Rust 部分实现；JS 未实现 |
-| `Expr { expr: "1 + 2" }` | 保留的内置表达式对象 | 运行时/统一 parser | 仅支持极小子集 |
-| `filter: {{ it.done == true }}` | 查询过滤（**已规范化**） | Hola 编译器 | 见 [query.md](./query.md) |
-| `formula: "..."` | 派生字段兼容槽位 | 运行时/平台 | 不完整 |
-| `condition: "..."` | 条件兼容槽位 | 运行时/平台 | 当前常为 TODO |
-| `Format { format: "{it.name}" }` | 保留的模板对象 | 渲染器 | 模板，不是表达式 |
+| `"1 + 2"` | 字符串字面量 | Hola 解析器 | ✅ 不会自动求值 |
+| `{{ 1 + 2 }}` | **唯一规范表达式** | Hola parser → 编译器 → VM | ✅ 全语法；编辑器复用同一 parser |
+| `Expr { expr: "1 + 2" }` | 保留的内置表达式对象 | 尚未接入 | 📝 保留对象，不是第二套语法 |
+| `filter: {{ it.done == true }}` | 查询过滤（**已规范化**） | Hola 编译器 | ✅ 见 [query.md](./query.md) |
+| `formula: "..."` | 派生字段兼容槽位 | 无求值器 | ❌ 不实现；不产生效果 |
+| `condition: "..."` | 条件兼容槽位 | 无求值器 | ❌ 不实现；不产生效果 |
+| `Format { format: "{it.name}" }` | 保留的模板对象 | 尚未接入 | 📝 模板，不是表达式 |
 
 所以规范上只有**一种表达式语法**：`{{ ... }}`。
 `Expr` 是对象层的特殊载体，`Format` 是模板；旧字符串槽位只用于兼容。
@@ -68,7 +69,7 @@ value: Expr { expr: "it.done" }
 
 - `expr` 字符串仍由**同一套表达式 parser**解析；
 - 常规代码优先写 `{{ ... }}`，不要用 `Expr` 作为默认写法；
-- `Expr` 不废弃，但也不再扩展为第二套语法。
+- `Expr` 不废弃，但也不再扩展为第二套语法；当前实现不读取 `Expr.expr`。
 
 ### 2.3 `Format`：保留的模板对象
 
@@ -401,13 +402,13 @@ arguments       = expression { "," expression } ;
 
 | 入口 | Parser | Evaluator | 状态 |
 |---|---|---|---|
-| Rust `{{ ... }}` | 支持子集 | 编译为字节码、由 VM 求值 | 可用（子集） |
-| JS `{{ ... }}` | 不支持 | 不支持 | 缺失 |
-| `Expr.expr` | 字符串拆分 | 极简 ad-hoc | 保留对象，需接入统一 parser |
-| `Query.filter` | Hola 编译器 | 编译器 → store 契约 | 见 [query.md](./query.md) |
-| `Property.formula` | 字符串 | 部分/TODO | 不完整 |
-| `hooks[].condition` | 字符串 | TODO（常返回 true） | 缺失 |
-| `Format.format` | 模板替换 | JS 字符串替换 | 可用，但非表达式 |
+| Rust `{{ ... }}` | `hola_parser` 的完整表达式文法 | 编译为字节码、由 `hola_vm` 求值 | ✅ |
+| 编辑器 `{{ ... }}` | 同一个 `hola_parser`（`hola_wasm`） | 不执行用户代码；只高亮/lint | ✅ |
+| `Expr.expr` | 字符串拆分 | 无 | 📝 保留对象，尚未接入统一 parser |
+| `Query.filter` | `{{ ... }}` | 编译器 → store 契约 | ✅ 见 [query.md](./query.md) |
+| `Property.formula` | 字符串 | 不求值 | ❌ 保留槽位，无效果 |
+| `hooks[].condition` | 字符串 | 不求值 | ❌ 保留槽位，无效果 |
+| `Format.format` | 模板字符串 | 无 | 📝 保留对象，尚未接入 |
 
 Rust 表达式 parser 当前支持：
 
@@ -415,16 +416,17 @@ Rust 表达式 parser 当前支持：
 - `+ - * / %`、`**`（右结合）、比较、`in`、`is` / `as`、`&& || !`、一元 `-`、分组；
 - `??`（`null` 合并）与 `?:`（三元，右结合，惰性）；
 - `&&` / `||` 已按 §5.4 短路求值（`false && (1 / 0)` 不会求值右侧）；
-- 调用 `f(...)`，含点分名 `fn.len(...)`；
-- 暂不支持 `and/or/not` 别名、表达式内对象字面量（对象只在属性值或 `Locals` 位置
-  书写）、字符串模板 `${}`（语言层叫这种写法为字面文本）。
+- 调用 `f(...)`，含点分名 `fn.len(...)` 与应用内 `Function.name`；
+- `and` / `or` / `not` 是旧兼容写法，规范写法是 `&&` / `||` / `!`；
+- 表达式内对象字面量（`{{ { a: 1 } }}`）不在当前文法里；对象写在属性值或
+  `locals` 位置；字符串模板 `${}` 也不存在，`"..."` 就是字面文本。
 
 求值侧：`{{ }}` 编译为 `Unit` 字节码，由 `hola_vm` 执行；运算/比较/索引/迭代
 走协议（字符串与列表的 `+`、字符串比较、`list[i]`、`obj[key]` 均已可用）。
 运行期错误带对象树路径（如 `Program.ConsoleOut.text`）与指令位置。
 
-旧字符串 evaluator 当前只处理字面量、`$var`、函数调用、属性访问和
-`obj[key]`；不处理运算符，未知表达式会原样返回字符串。
+旧字符串 evaluator 已删除；`Property.formula` / `hooks[].condition` 保留为无效果
+兼容槽位，`Expr`/`Format` 是尚未接入的保留对象。
 
 ## 10. 迁移建议
 
