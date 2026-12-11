@@ -6,7 +6,8 @@
 > 状态：**部分实现**。`Session` 声明、`session.` 地址与 P4 的数据动词已接通；
 > 跨执行快照由 `highorder_core::App::execute_with_session` / `execute_with_data`
 > 负责（传入上一份 `session.*` 映射，取回更新后的映射）；`highorder run --session
-> FILE` 用 JSON 文件保存这份映射。HTTP 会话、TTL/容量、`Logout`/`ClearSession`
+> FILE` 用 JSON 文件保存这份映射；HTTP `/run` 用 `ho_session` cookie 选择请求级
+> 会话，并把更新后的快照存回进程内。TTL/容量、`Logout`/`ClearSession`、登录重签
 > 尚未接入。
 >
 > 相关：[data-model.md](./data-model.md)（`Shape` / `Schema` / 容器）、
