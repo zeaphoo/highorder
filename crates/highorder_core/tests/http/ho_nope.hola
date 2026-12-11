@@ -1,0 +1,7 @@
+// spec: serve.md §6
+// tags: http reserved
+// request: GET /_ho/nope
+// status: 404
+// output:
+// {"error":"no such operation"}
+Program { }

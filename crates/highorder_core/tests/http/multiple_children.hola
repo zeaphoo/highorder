@@ -1,0 +1,11 @@
+// spec: serve.md §6
+// tags: http page get
+// request: GET /
+// status: 200
+// output:
+// {"effects":[],"page":"many","refresh":null,"revision":1,"tree":{"children":[{"children":[],"kind":"element","props":{"title":"T"},"type":"Title"},{"children":[],"kind":"element","props":{"text":"P"},"type":"Paragraph"}],"kind":"element","props":{"name":"many"},"type":"Page"},"url":"/"}
+Page {
+    name: "many"
+    route: "/"
+    elements: [ Title { title: "T" } Paragraph { text: "P" } ]
+}

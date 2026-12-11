@@ -1,0 +1,7 @@
+// spec: serve.md §6
+// tags: http page 404
+// request: GET /missing
+// status: 404
+// output:
+// {"error":"no such operation"}
+Page { name: "home" route: "/" elements: [ PlainText { text: "x" } ] }

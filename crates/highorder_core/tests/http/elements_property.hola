@@ -1,0 +1,11 @@
+// spec: serve.md §6
+// tags: http page get
+// request: GET /
+// status: 200
+// output:
+// {"effects":[],"page":"property","refresh":null,"revision":1,"tree":{"children":[{"children":[],"kind":"element","props":{"text":"a"},"type":"PlainText"},{"children":[],"kind":"element","props":{"text":"b"},"type":"PlainText"}],"kind":"element","props":{"name":"property"},"type":"Page"},"url":"/"}
+Page {
+    name: "property"
+    route: "/"
+    elements: [ PlainText { text: "a" } PlainText { text: "b" } ]
+}

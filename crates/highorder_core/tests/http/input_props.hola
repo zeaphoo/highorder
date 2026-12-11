@@ -1,0 +1,11 @@
+// spec: serve.md §6
+// tags: http page get
+// request: GET /
+// status: 200
+// output:
+// {"effects":[],"page":"input","refresh":null,"revision":1,"tree":{"children":[{"children":[],"kind":"element","props":{"label":"Email","name":"email","value":"a@b"},"type":"Input"}],"kind":"element","props":{"name":"input"},"type":"Page"},"url":"/"}
+Page {
+    name: "input"
+    route: "/"
+    elements: [ Input { name: "email" label: "Email" value: "a@b" } ]
+}

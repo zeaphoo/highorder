@@ -1,0 +1,8 @@
+// spec: serve.md §6
+// tags: http service post
+// request: POST /api/echo
+// status: 200
+// input: {"name":"Ada"}
+// output:
+// {"value":"Ada"}
+Service { method: "POST" path: "/api/echo" result: {{ locals.name }} }

@@ -1,0 +1,11 @@
+// spec: serve.md §6
+// tags: http page get
+// request: GET /
+// status: 200
+// output:
+// {"effects":[],"page":"empty","refresh":null,"revision":1,"tree":{"children":[],"kind":"element","props":{"name":"empty"},"type":"Page"},"url":"/"}
+Page {
+    name: "empty"
+    route: "/"
+    elements: []
+}

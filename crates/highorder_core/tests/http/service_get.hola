@@ -1,0 +1,7 @@
+// spec: serve.md §6
+// tags: http service get
+// request: GET /api/hello
+// status: 200
+// output:
+// {"value":"hello"}
+Service { method: "GET" path: "/api/hello" result: "hello" }

@@ -1,12 +1,13 @@
 //! Shared helpers for the executable corpora.
 //!
-//! Four directories use the same shape:
+//! Five directories use the same shape:
 //!
 //! ```text
 //! tests/semantics/*.hola        // output: ...            what a program writes
 //! tests/compile_errors/*.hola   // error: ... at: 1:2    why it does not compile
 //! tests/runtime_errors/*.hola   // error: ... at: 1:2    why it fails while running
 //! tests/pages/*.hola            // output: <JSON tree>   what a Page renders
+//! tests/http/*.hola             // request/status/output HTTP exchange
 //! ```
 //!
 //! Every case starts with a comment block. `// spec:` names the section it
@@ -34,6 +35,12 @@ pub struct Header {
     pub at: Option<(usize, usize)>,
     /// The file line the source starts on, 1-based.
     pub source_line: usize,
+    /// `// request: GET /path` for HTTP cases.
+    pub request: Option<(String, String)>,
+    /// `// status: 200` for HTTP cases.
+    pub status: Option<u16>,
+    /// `// header: name=value` for HTTP cases.
+    pub headers: Vec<(String, String)>,
 }
 
 pub fn corpus(kind: &str) -> Vec<PathBuf> {
@@ -105,6 +112,23 @@ pub fn header(source: &str) -> Header {
             header
                 .input
                 .push(input.strip_prefix(' ').unwrap_or(input).to_owned());
+            output = false;
+        } else if let Some(request) = text.strip_prefix("request:") {
+            let request = request.trim();
+            let (method, path) = request
+                .split_once(' ')
+                .unwrap_or_else(|| panic!("`request:` must be `METHOD /path`, found `{request}`"));
+            header.request = Some((method.to_owned(), path.to_owned()));
+            output = false;
+        } else if let Some(status) = text.strip_prefix("status:") {
+            header.status = Some(status.trim().parse().expect("an HTTP status"));
+            output = false;
+        } else if let Some(header_line) = text.strip_prefix("header:") {
+            let header_line = header_line.trim();
+            let (key, value) = header_line
+                .split_once('=')
+                .unwrap_or_else(|| panic!("`header:` must be `name=value`, found `{header_line}`"));
+            header.headers.push((key.to_owned(), value.to_owned()));
             output = false;
         } else if output {
             header.output.push(text.to_owned());

@@ -1,0 +1,11 @@
+// spec: serve.md §6
+// tags: http page get
+// request: GET /
+// status: 200
+// output:
+// {"effects":[],"page":"card","refresh":null,"revision":1,"tree":{"children":[{"children":[],"kind":"element","props":{"sub_title":"S","text":"Body","title":"T"},"type":"Card"}],"kind":"element","props":{"name":"card"},"type":"Page"},"url":"/"}
+Page {
+    name: "card"
+    route: "/"
+    elements: [ Card { title: "T" sub_title: "S" text: "Body" } ]
+}

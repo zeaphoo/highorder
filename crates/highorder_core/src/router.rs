@@ -61,7 +61,11 @@ pub fn router(state: AppState) -> Router {
         .route("/run", post(run))
         // An unknown path under the API prefix is a wrong call, not a client
         // route: answer in JSON instead of handing back index.html.
-        .route("/api/{*rest}", any(api_not_found));
+        .route("/api/{*rest}", any(api_not_found))
+        // The reserved namespace keeps its JSON 404 even when the web client
+        // has an index.html fallback.
+        .route("/_ho", any(api_not_found))
+        .route("/_ho/{*rest}", any(api_not_found));
 
     for page in &pages {
         router = router.route(&axum_path(&page.route), get(render_page).post(page_event));
@@ -117,6 +121,9 @@ pub fn router(state: AppState) -> Router {
             if !has_root_page {
                 router = router.route("/", get(root));
             }
+            // API mode has no client to route: an unknown path is a JSON
+            // miss, not an empty body.
+            router = router.fallback(api_not_found);
         }
     }
 

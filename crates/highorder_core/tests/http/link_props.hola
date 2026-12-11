@@ -1,0 +1,11 @@
+// spec: serve.md §6
+// tags: http page get
+// request: GET /
+// status: 200
+// output:
+// {"effects":[],"page":"link","refresh":null,"revision":1,"tree":{"children":[{"children":[],"kind":"element","props":{"target_url":"/x","text":"Go"},"type":"Link"}],"kind":"element","props":{"name":"link"},"type":"Page"},"url":"/"}
+Page {
+    name: "link"
+    route: "/"
+    elements: [ Link { text: "Go" target_url: "/x" } ]
+}

@@ -311,8 +311,10 @@ native/wasm 有同一输入的消息/span 对照测试。
 已落地：`scripts/spec-coverage.required` 门禁、`spec-status`/`registry`/`vm-testing`
 对齐、`fuzz/` 五个 target + `scripts/fuzz-smoke.sh`、Miri 扩到 compiler/system/wasm、
 parser/compiler/VM bench 与 `scripts/bench.sh`、CI 按 crate 分片并加 fuzz/bench job、
-`FailureReport` 接入 HTTP/WS 执行失败。P6 语料已补第一批：`tests/pages/` 41 条
-Page golden（含 30 个 UI 名称），门禁要求 `page.md §2` 至少 40 条。
+`FailureReport` 接入 HTTP/WS 执行失败。P6 语料已补前两批：`tests/pages/` 41 条
+Page golden（含 30 个 UI 名称），门禁要求 `page.md §2` 至少 40 条；`tests/http/`
+31 条请求/响应矩阵（Page GET、Service、auth、404、健康检查），门禁要求
+`serve.md §6` 至少 30 条。
 细节见 [hardening.md](./hardening.md)。
 
 ## 4. 测试资源怎么放

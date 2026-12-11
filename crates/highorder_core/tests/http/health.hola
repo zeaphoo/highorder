@@ -1,0 +1,7 @@
+// spec: serve.md §6
+// tags: http health
+// request: GET /health
+// status: 200
+// output:
+// {"status":"ok"}
+Program { }

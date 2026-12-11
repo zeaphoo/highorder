@@ -1,0 +1,7 @@
+// spec: serve.md §6
+// tags: http page get
+// request: GET /
+// status: 200
+// output:
+// {"effects":[],"page":"ui","refresh":null,"revision":1,"tree":{"children":[{"children":[],"kind":"element","props":{},"type":"Header"}],"kind":"element","props":{"name":"ui"},"type":"Page"},"url":"/"}
+Page { name: "ui" route: "/" elements: [ Header { } ] }
