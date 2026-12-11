@@ -1,0 +1,7 @@
+// spec: service.md §3
+// tags: service auth
+// request: GET /api/private
+// status: 403
+// output:
+// {"error":"permission_denied"}
+Service { method: "GET" path: "/api/private" auth: "required" result: "secret" }

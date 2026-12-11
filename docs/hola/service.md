@@ -2,10 +2,10 @@
 
 本文定义**一个应用怎么被服务**：静态资源与站点、无界面的数据端点、以及一条长连接。
 
-> 状态：**部分实现**。`Service` 的 method/path/命令体/result 已编译成端点 Program，并按
-> HTTP 方法/路径接入，也可走 `/_ho/api/call` 信封；`Serve.website`/`Serve.static`
-> 已接入启动配置；`/_ho/api/ws` 已支持 call/reply 信封（topic 推送未接入）。
-> `auth`、`fallback:false` 与缓存策略尚未接入。
+> 状态：**已实现（服务端）**。`Service` 的 method/path/命令体/result 编译成端点 Program，
+> 按 HTTP 方法/路径接入，也可走 `/_ho/api/call` 信封；`Serve.website`/`Serve.static`
+> 已接入启动配置；`/_ho/api/ws` 支持 call/reply 与 topic 订阅/取消/推送；
+> `auth:required`、`fallback:false` 与静态缓存策略已接入。
 >
 > 相关：[serve.md](./serve.md)（`/_ho/` 保留前缀与 SPA fallback）、
 > [session.md](./session.md)（会话与身份）、[query.md](./query.md)（数据来源）、

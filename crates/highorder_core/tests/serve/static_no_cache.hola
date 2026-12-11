@@ -1,0 +1,13 @@
+// spec: service.md §2
+// tags: serve static cache
+// request: GET /media/logo.txt
+// status: 200
+// static: at=/media dir=static/media cache=no-cache
+// response-header: cache-control=no-cache
+// output-type: text
+// output:
+// logo
+
+Serve { static: { from: "static" at: "/media" cache: "no-cache" } }
+
+Program { }

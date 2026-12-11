@@ -1,0 +1,12 @@
+// spec: service.md §2
+// tags: serve fallback
+// request: GET /
+// status: 200
+// assets: web
+// fallback: false
+// output-type: text
+// output:
+// <title>app</title>
+Serve { website: { from: "web" at: "/" } }
+
+Program { }

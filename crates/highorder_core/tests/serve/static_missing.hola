@@ -1,0 +1,11 @@
+// spec: service.md §2
+// tags: serve static 404
+// request: GET /media/nope.txt
+// status: 404
+// static: at=/media dir=static/media
+// output-type: text
+// output:
+// 
+Serve { static: { from: "static" at: "/media" } }
+
+Program { }

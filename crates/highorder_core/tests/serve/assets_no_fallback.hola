@@ -1,0 +1,12 @@
+// spec: service.md §2
+// tags: serve fallback
+// request: GET /missing.js
+// status: 404
+// assets: web
+// fallback: false
+// output-type: text
+// output:
+// 
+Serve { website: { from: "web" at: "/" } }
+
+Program { }

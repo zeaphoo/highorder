@@ -1,0 +1,10 @@
+// spec: service.md §3
+// tags: service envelope auth
+// request: POST /_ho/api/call
+// status: 200
+// header: content-type=application/json
+// header: x-highorder-user=ada
+// input: {"v":1,"operation":"/api/private","payload":{}}
+// output:
+// {"v":1,"ok":true,"data":"secret"}
+Service { method: "GET" path: "/api/private" auth: "required" result: "secret" }

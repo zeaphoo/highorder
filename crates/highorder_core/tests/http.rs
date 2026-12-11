@@ -58,9 +58,8 @@ fn state_for(source: &str) -> AppState {
     AppState::empty()
 }
 
-#[tokio::test]
-async fn http_corpus() {
-    for path in corpus("http") {
+async fn check_corpus(kind: &str) {
+    for path in corpus(kind) {
         let source = read(&path);
         let expected = header(&source);
         assert_spec(&path, &expected);
@@ -84,7 +83,23 @@ async fn http_corpus() {
             Body::from(expected.input.join("\n"))
         };
 
-        let response = highorder_core::router(state_for(&source))
+        let mut state = state_for(&source);
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        if let Some(assets) = &expected.assets {
+            state = state
+                .with_assets(fixtures.join(assets))
+                .with_assets_fallback(expected.fallback.unwrap_or(true));
+        }
+        if !expected.static_dirs.is_empty() {
+            let dirs = expected
+                .static_dirs
+                .iter()
+                .map(|(at, dir, cache)| (at.clone(), fixtures.join(dir), cache.clone()))
+                .collect();
+            state = state.with_static_dirs(dirs);
+        }
+
+        let response = highorder_core::router(state)
             .oneshot(request.body(body).unwrap())
             .await
             .unwrap();
@@ -96,19 +111,51 @@ async fn http_corpus() {
             name(&path)
         );
 
+        for (key, value) in &expected.response_headers {
+            let actual = response
+                .headers()
+                .get(key.as_str())
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or_else(|| panic!("{}: missing response header `{key}`", name(&path)));
+            assert_eq!(actual, value, "{}: response header `{key}`", name(&path));
+        }
+
         let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024)
             .await
             .unwrap();
+        let body = String::from_utf8_lossy(&bytes);
+
+        if expected.output_type.as_deref() == Some("text") {
+            assert_eq!(
+                body.trim_end_matches('\n'),
+                expected.output.join("\n").trim_end_matches('\n'),
+                "{}: text response differs",
+                name(&path)
+            );
+            continue;
+        }
+
         let actual: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_else(|error| {
-            panic!(
-                "{}: response is not JSON ({error}): {}",
-                name(&path),
-                String::from_utf8_lossy(&bytes)
-            )
+            panic!("{}: response is not JSON ({error}): {body}", name(&path))
         });
         let expected: serde_json::Value = serde_json::from_str(&expected.output.join("\n"))
             .unwrap_or_else(|error| panic!("{}: invalid JSON output: {error}", name(&path)));
 
         assert_eq!(actual, expected, "{}: response differs", name(&path));
     }
+}
+
+#[tokio::test]
+async fn http_corpus() {
+    check_corpus("http").await;
+}
+
+#[tokio::test]
+async fn service_corpus() {
+    check_corpus("services").await;
+}
+
+#[tokio::test]
+async fn serve_corpus() {
+    check_corpus("serve").await;
 }

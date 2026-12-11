@@ -1,0 +1,8 @@
+// spec: service.md §3
+// tags: service
+// request: POST /api/count
+// status: 200
+// input: {"items":[1,2,3]}
+// output:
+// {"value":3}
+Service { method: "POST" path: "/api/count" result: {{ len(locals.items) }} }

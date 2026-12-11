@@ -1,6 +1,6 @@
 //! Shared helpers for the executable corpora.
 //!
-//! Five directories use the same shape:
+//! Six directories use the same shape:
 //!
 //! ```text
 //! tests/semantics/*.hola        // output: ...            what a program writes
@@ -8,6 +8,8 @@
 //! tests/runtime_errors/*.hola   // error: ... at: 1:2    why it fails while running
 //! tests/pages/*.hola            // output: <JSON tree>   what a Page renders
 //! tests/http/*.hola             // request/status/output HTTP exchange
+//! tests/services/*.hola         // same shape, Service endpoints
+//! tests/serve/*.hola            // same shape, Serve assets/static
 //! ```
 //!
 //! Every case starts with a comment block. `// spec:` names the section it
@@ -41,6 +43,16 @@ pub struct Header {
     pub status: Option<u16>,
     /// `// header: name=value` for HTTP cases.
     pub headers: Vec<(String, String)>,
+    /// `// assets: web` names a directory under `tests/fixtures`.
+    pub assets: Option<String>,
+    /// `// fallback: false` for the web client's SPA fallback.
+    pub fallback: Option<bool>,
+    /// `// static: at=/media dir=static cache=immutable`.
+    pub static_dirs: Vec<(String, String, Option<String>)>,
+    /// `// response-header: name=value` to assert on the response.
+    pub response_headers: Vec<(String, String)>,
+    /// `// output-type: text` when the body is not JSON.
+    pub output_type: Option<String>,
 }
 
 pub fn corpus(kind: &str) -> Vec<PathBuf> {
@@ -129,6 +141,43 @@ pub fn header(source: &str) -> Header {
                 .split_once('=')
                 .unwrap_or_else(|| panic!("`header:` must be `name=value`, found `{header_line}`"));
             header.headers.push((key.to_owned(), value.to_owned()));
+            output = false;
+        } else if let Some(assets) = text.strip_prefix("assets:") {
+            header.assets = Some(assets.trim().to_owned());
+            output = false;
+        } else if let Some(fallback) = text.strip_prefix("fallback:") {
+            header.fallback = Some(fallback.trim().parse().expect("a boolean"));
+            output = false;
+        } else if let Some(spec) = text.strip_prefix("static:") {
+            let mut at = None;
+            let mut dir = None;
+            let mut cache = None;
+            for part in spec.split_whitespace() {
+                let (key, value) = part
+                    .split_once('=')
+                    .unwrap_or_else(|| panic!("`static:` part must be key=value, found `{part}`"));
+                match key {
+                    "at" => at = Some(value.to_owned()),
+                    "dir" => dir = Some(value.to_owned()),
+                    "cache" => cache = Some(value.to_owned()),
+                    _ => panic!("unknown static key `{key}`"),
+                }
+            }
+            header
+                .static_dirs
+                .push((at.expect("static.at"), dir.expect("static.dir"), cache));
+            output = false;
+        } else if let Some(header_line) = text.strip_prefix("response-header:") {
+            let header_line = header_line.trim();
+            let (key, value) = header_line
+                .split_once('=')
+                .unwrap_or_else(|| panic!("`response-header:` must be `name=value`"));
+            header
+                .response_headers
+                .push((key.to_owned(), value.to_owned()));
+            output = false;
+        } else if let Some(output_type) = text.strip_prefix("output-type:") {
+            header.output_type = Some(output_type.trim().to_owned());
             output = false;
         } else if output {
             header.output.push(text.to_owned());

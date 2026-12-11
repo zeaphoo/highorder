@@ -1,0 +1,11 @@
+// spec: service.md §2
+// tags: serve assets
+// request: GET /assets/app.js
+// status: 200
+// assets: web
+// output-type: text
+// output:
+// console.log('app')
+Serve { website: { from: "web" at: "/" } }
+
+Program { }

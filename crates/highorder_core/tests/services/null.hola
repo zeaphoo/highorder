@@ -1,0 +1,7 @@
+// spec: service.md §3
+// tags: service
+// request: GET /api/null
+// status: 200
+// output:
+// {"value":null}
+Service { method: "GET" path: "/api/null" result: null }

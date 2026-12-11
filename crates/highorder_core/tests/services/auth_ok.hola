@@ -1,0 +1,8 @@
+// spec: service.md §3
+// tags: service auth
+// request: GET /api/private
+// status: 200
+// header: x-highorder-user=ada
+// output:
+// {"value":"secret"}
+Service { method: "GET" path: "/api/private" auth: "required" result: "secret" }

@@ -1,0 +1,8 @@
+// spec: service.md §3
+// tags: service
+// request: PUT /api/echo
+// status: 200
+// input: {"name":"Ada"}
+// output:
+// {"value":"Ada"}
+Service { method: "PUT" path: "/api/echo" result: {{ locals.name }} }

@@ -1,0 +1,7 @@
+// spec: service.md §3
+// tags: service 404
+// request: GET /api/other
+// status: 404
+// output:
+// {"error":"no such operation"}
+Service { method: "GET" path: "/api/hello" result: "hello" }

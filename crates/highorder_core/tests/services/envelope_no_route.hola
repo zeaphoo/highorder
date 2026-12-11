@@ -1,0 +1,9 @@
+// spec: service.md §3
+// tags: service envelope
+// request: POST /_ho/api/call
+// header: content-type=application/json
+// status: 404
+// input: {"v":1,"operation":"/api/missing","payload":{}}
+// output:
+// {"v":1,"ok":false,"error":{"code":"no_route","message":"no such operation"}}
+Program { }

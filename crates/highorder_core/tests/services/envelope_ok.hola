@@ -1,0 +1,9 @@
+// spec: service.md §3
+// tags: service envelope
+// request: POST /_ho/api/call
+// header: content-type=application/json
+// status: 200
+// input: {"v":1,"operation":"/api/hello","payload":{}}
+// output:
+// {"v":1,"ok":true,"data":"hello"}
+Service { method: "GET" path: "/api/hello" result: "hello" }

@@ -1,0 +1,7 @@
+// spec: service.md §3
+// tags: service
+// request: GET /api/list
+// status: 200
+// output:
+// {"value":[1,2]}
+Service { method: "GET" path: "/api/list" result: {{ [1, 2] }} }

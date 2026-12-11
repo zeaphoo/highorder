@@ -1,0 +1,10 @@
+// spec: service.md §2
+// tags: serve websocket
+// request: GET /_ho/api/ws
+// status: 404
+// assets: web
+// output:
+// {"error":"no such operation"}
+Serve { website: { from: "web" at: "/" } }
+
+Program { }

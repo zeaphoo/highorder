@@ -1,0 +1,8 @@
+// spec: service.md §3
+// tags: service body
+// request: POST /api/echo
+// status: 400
+// input: "x"
+// output:
+// {"error":"payload must be an object"}
+Service { method: "POST" path: "/api/echo" result: 1 }

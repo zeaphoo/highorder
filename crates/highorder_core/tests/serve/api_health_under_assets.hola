@@ -1,0 +1,10 @@
+// spec: service.md §2
+// tags: serve health
+// request: GET /_ho/api/health
+// status: 200
+// assets: web
+// output:
+// {"status":"ok"}
+Serve { website: { from: "web" at: "/" } }
+
+Program { }

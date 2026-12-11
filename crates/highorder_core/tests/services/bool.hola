@@ -1,0 +1,7 @@
+// spec: service.md §3
+// tags: service
+// request: GET /api/bool
+// status: 200
+// output:
+// {"value":true}
+Service { method: "GET" path: "/api/bool" result: true }

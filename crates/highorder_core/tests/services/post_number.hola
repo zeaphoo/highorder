@@ -1,0 +1,8 @@
+// spec: service.md §3
+// tags: service
+// request: POST /api/seven
+// status: 200
+// input: {}
+// output:
+// {"value":7}
+Service { method: "POST" path: "/api/seven" result: 7 }

@@ -1,0 +1,12 @@
+// spec: service.md §2
+// tags: serve static
+// request: GET /media/logo.txt
+// status: 200
+// static: at=/media dir=static/media
+// output-type: text
+// output:
+// logo
+
+Serve { static: { from: "static" at: "/media" } }
+
+Program { }

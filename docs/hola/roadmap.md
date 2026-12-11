@@ -314,7 +314,10 @@ parser/compiler/VM bench 与 `scripts/bench.sh`、CI 按 crate 分片并加 fuzz
 `FailureReport` 接入 HTTP/WS 执行失败。P6 语料已补前两批：`tests/pages/` 41 条
 Page golden（含 30 个 UI 名称），门禁要求 `page.md §2` 至少 40 条；`tests/http/`
 31 条请求/响应矩阵（Page GET、Service、auth、404、健康检查），门禁要求
-`serve.md §6` 至少 30 条。
+`serve.md §6` 至少 30 条；`tests/services/` 20 条 Service 端点（方法、结果类型、
+auth、坏请求、`/_ho/api/call` 信封），门禁要求 `service.md §3` 至少 20 条；`tests/serve/` 15 条静态站点/文件、fallback、缓存与保留前缀，
+门禁要求 `service.md §2` 至少 15 条；`tests/ws.rs` 10 条真实 WebSocket 测试（call、结果类型、
+auth、坏信封、订阅、推送、取消订阅、payload 边界）。
 细节见 [hardening.md](./hardening.md)。
 
 ## 4. 测试资源怎么放
