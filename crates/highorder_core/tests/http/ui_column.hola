@@ -4,4 +4,4 @@
 // status: 200
 // output:
 // {"effects":[],"page":"ui","refresh":null,"revision":1,"tree":{"children":[{"children":[],"kind":"element","props":{},"type":"Column"}],"kind":"element","props":{"name":"ui"},"type":"Page"},"url":"/"}
-Page { name: "ui" route: "/" elements: [ Column { } ] }
+Page { name: "ui" route: "/"  Column { }  }

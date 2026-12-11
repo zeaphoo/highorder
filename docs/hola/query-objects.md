@@ -59,7 +59,7 @@ Foreach {
 | 属性 | 说明 |
 |---|---|
 | `model` | 数据源，通常是 `Query` 或 `LocalValue` |
-| `elements` / 子对象 | 每个元素的模板 |
+| 子对象 | 每个元素的模板；直接写在 `Foreach` 体内 |
 | `alt` | 空数据时的替代内容 |
 
 ### 1.4 Match / CaseValue

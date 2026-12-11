@@ -218,7 +218,7 @@ mod tests {
 Page {
     name: "home"
     route: "/"
-    elements: [ PlainText { text: "hello" } ]
+     PlainText { text: "hello" } 
 }
 "#,
         );
@@ -253,7 +253,7 @@ Program { ConsoleOut { text: "console" } }
 Page {
     name: "home"
     route: "/"
-    elements: [ PlainText { text: "page" } ]
+     PlainText { text: "page" } 
 }
 "#,
         );
@@ -290,7 +290,7 @@ Program {
 Page {
     name: "home"
     route: "/"
-    elements: [ PlainText { text: "page" } ]
+     PlainText { text: "page" } 
 }
 "#,
         );
@@ -338,7 +338,7 @@ Page {
 Page {
     name: "home"
     route: "/"
-    elements: [ PlainText { text: "page" } ]
+     PlainText { text: "page" } 
 }
 "#,
         )

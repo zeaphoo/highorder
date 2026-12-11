@@ -1,9 +1,9 @@
 // spec: page.md §2
-// tags: page golden property
+// tags: page golden child objects
 // output:
 // {"children":[{"children":[],"kind":"element","props":{"text":"a"},"type":"PlainText"},{"children":[],"kind":"element","props":{"text":"b"},"type":"PlainText"}],"kind":"element","props":{"name":"property"},"type":"Page"}
 Page {
     name: "property"
     route: "/"
-    elements: [ PlainText { text: "a" } PlainText { text: "b" } ]
+     PlainText { text: "a" } PlainText { text: "b" } 
 }

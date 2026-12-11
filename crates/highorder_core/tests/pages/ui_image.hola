@@ -2,4 +2,4 @@
 // tags: page golden ui
 // output:
 // {"children":[{"children":[],"kind":"element","props":{},"type":"Image"}],"kind":"element","props":{"name":"ui"},"type":"Page"}
-Page { name: "ui" route: "/" elements: [ Image { } ] }
+Page { name: "ui" route: "/"  Image { }  }

@@ -57,7 +57,7 @@ Page {
     valid: { page_size: ["medium", "large"] }
     refresh: { interval: 6 }
     locals: { tab: "todo" }
-    elements: [ ... ]   // 或直接写子对象
+    Card { ... }        // 子对象直接写在对象体内
 }
 ```
 
@@ -71,9 +71,9 @@ Page {
 | `locals` | 本次渲染的局部值；**不跨请求**（跨请求用 `Session` / `Store`，[page.md](./page.md) §2） |
 | `events` | 页面事件 |
 | `hooks` | 页面级钩子 |
-| `elements` | 子元素；源码中通常直接写子对象 |
+| 子对象 | 直接写在对象体内，按文档顺序渲染 |
 
-**`elements` 不是描述，是输入**：服务端执行它、求值属性、把结果变成一棵渲染树交给
+**子对象不是描述，是输入**：服务端执行它、求值属性、把结果变成一棵渲染树交给
 客户端。执行步骤、树的形状、`name`/`meta` 的分工、`events` 怎么回到服务端，定在
 [page.md](./page.md)。
 
@@ -117,7 +117,7 @@ Modal {
 | `confirm` | 确认按钮配置 |
 | `cancel` | 取消按钮配置 |
 | `events` | 事件 |
-| `elements` | 子元素 |
+| 子对象 | 直接写在对象体内 |
 
 `confirm` / `cancel`：
 
@@ -143,7 +143,7 @@ Component {
 | 属性 | 说明 |
 |---|---|
 | `name` | 组件名 |
-| `elements` | 子元素 |
+| 子对象 | 直接写在对象体内 |
 
 ### 3.4 ComponentUse
 
@@ -179,7 +179,7 @@ Action {
 |---|---|
 | `name` | 动作名，`InvokeAction { name }` 引用它 |
 | `locals` | 局部值，动作自己的 `locals` |
-| `elements` / 子对象 | 命令步骤，按文档顺序执行 |
+| 子对象 | 命令步骤，按文档顺序执行 |
 | `handlers` | 兼容写法 |
 
 **调用语义**（`InvokeAction { name: "make-todo-done" args: { … } }`）：
@@ -267,7 +267,7 @@ Schema {
 |---|---|
 | `name` | 表名，行用 `"object.<name>"` 引用（这里是 `object.todo`） |
 | `unique_keys` | 唯一键组合；冲突写入是错误 |
-| `elements` / 子对象 | `Property` 列表 |
+| 子对象 | `Property` 列表 |
 
 行的形状、`_id`/`_version`、可序列化、权限边界见 [data-model.md](./data-model.md)；
 读写命令见 [data-objects.md](./data-objects.md)。
@@ -439,7 +439,7 @@ Validate {
 |---|---|---|
 | `RouteTo` | `route` | 跳转路由 → `navigate` |
 | `ShowModal` | `name`、`args` | 打开模态框 → `open_modal`（树随本次响应下发） |
-| `ShowAlert` | `text`、`title`、`tags`、`duration`、`elements` | 提示 → `alert`；`elements` 里可以有按钮（带 `name`/`meta`，见 [page.md](./page.md) §6） |
+| `ShowAlert` | `text`、`title`、`tags`、`duration`、子对象 | 提示 → `alert`；子对象通常是可以带 `name`/`meta` 的按钮（[page.md](./page.md) §6） |
 | `Refresh` | `args` | 重新渲染当前页 → 客户端重新取树 |
 | `CloseModal` | — | 关闭模态框 → `close_modal` |
 | `Logout` | — | 结束会话：清 `session` 并让身份失效（[session.md](./session.md) §4） |
@@ -627,10 +627,10 @@ formula: "every(meta.todos).done == true"
 | `Navbar` / `NavBar` | `nav_bar` |
 | `Progressbar` / `ProgressBar` | `progress_bar` |
 | `Divider` | `separator` |
-| `DataTable.elements` | 部分渲染器读取 `columns` |
-| `Menu.elements` | 部分渲染器读取 `items` |
+| `DataTable` 的子对象 | 部分渲染器读取 `columns` |
+| `Menu` 的子对象 | 部分渲染器读取 `items` |
 
-**语言层面的规范写法**是「子对象」；编译后统一落到 `elements`。别名只用于
+**语言层面的规范写法**是「子对象」；编译后渲染树统一落到 `children`。别名只用于
 兼容旧渲染器，不应在新代码中使用。
 
 ## 9. 相关文档

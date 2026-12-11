@@ -6,5 +6,5 @@ Page {
     name: "locals"
     route: "/"
     locals: { who: "Ada" }
-    elements: [ PlainText { text: {{ locals.who }} } ]
+     PlainText { text: {{ locals.who }} } 
 }

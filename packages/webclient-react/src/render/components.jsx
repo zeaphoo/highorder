@@ -789,15 +789,6 @@ function Clock({ props }) {
   )
 }
 
-function Decoration({ props, children }) {
-  if (!visible(props)) return null
-  return (
-    <div className="ho-decoration" style={css(props)} aria-hidden="true" data-ho="Decoration">
-      {children}
-    </div>
-  )
-}
-
 function ElementOption({ props, children }) {
   if (!visible(props)) return null
   return (
@@ -882,7 +873,6 @@ export const defaultComponents = {
   Hero,
   Logo,
   Clock,
-  Decoration,
   ElementOption,
 }
 

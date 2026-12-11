@@ -3,31 +3,40 @@
 > 本文列出 HighOrder 运行时默认的界面对象、常用属性和样式。
 > 语法、核心对象、数据对象和内置函数见 [builtin-objects.md](./builtin-objects.md)。
 >
-> 状态：**对象名已实现，视觉映射覆盖 57 个对象**。Page golden 实际产出的 38 个
+> 状态：**对象名已实现，视觉映射覆盖 56 个对象**。Page golden 实际产出的 38 个
 > UI 名称都有 React 注册组件（`packages/webclient-react/src/render/components.jsx`），
-> 不会落到 `Unknown`；`Qrcode`/`Clock`/`Decoration` 等仍是语义占位，像素由主题包决定。
+> 不会落到 `Unknown`；`Qrcode`/`Clock` 等仍是语义占位，像素由主题包决定。
+>
+> **界面对象的子对象直接写在对象体内**，不通过 `elements:` 属性：
+>
+> ```hola
+> Card {
+>     Title { title: "Open work" }
+>     PlainText { text: "three items" }
+> }
+> ```
 
 ## 1. 界面容器对象
 
 | 对象 | 常用属性 | 说明 |
 |---|---|---|
-| `Column` | `elements`、`locals`、`style` | 纵向布局 |
-| `Row` | `elements`、`locals`、`style` | 横向布局 |
-| `Card` | `title`、`sub_title`、`text`、`image_src`、`elements`、`locals`、`show_border`、`style` | 卡片 |
-| `CardSwiper` | `title`、`elements`、`style` | 横向滑动卡片 |
-| `Header` | `elements`、`start_elements`、`end_elements`、`left_elements`、`right_elements`、`style` | 页头 |
+| `Column` | `locals`、`style` | 纵向布局；子对象直接写 |
+| `Row` | `locals`、`style` | 横向布局；子对象直接写 |
+| `Card` | `title`、`sub_title`、`text`、`image_src`、`locals`、`show_border`、`style` | 卡片；子对象直接写 |
+| `CardSwiper` | `title`、`style` | 横向滑动卡片；子对象直接写 |
+| `Header` | `style` | 页头；子对象直接写，具名槽位 `start`/`end`/`left`/`right` 由渲染器解释 |
 | `Footer` | 同 `Header` | 页脚 |
-| `Navbar` | `title`、`show_back`、`show_home`、`show_profile`、`elements`、`style` | 顶部导航 |
-| `SideBar` | `elements`、`locals`、`style` | 侧边栏 |
-| `Menu` | `label`、`icon`、`elements`（`MenuItem`）、`style` | 下拉菜单 |
+| `Navbar` | `title`、`show_back`、`show_home`、`show_profile`、`style` | 顶部导航；子对象直接写 |
+| `SideBar` | `locals`、`style` | 侧边栏；子对象直接写 |
+| `Menu` | `label`、`icon`、`style` | 下拉菜单；子对象是 `MenuItem` |
 | `MenuItem` | `label`、`text`、`icon`、`visible`、`disable`、`disable_text`、`events`、`route`、`open_url`、`open_modal` | 菜单项 |
-| `NavMenu` | `elements` | 导航菜单列表 |
-| `Toolbar` | `start_elements`、`elements`、`end_elements`、`style` | 工具栏 |
+| `NavMenu` | — | 导航菜单列表；子对象直接写 |
+| `Toolbar` | `style` | 工具栏；子对象直接写，具名槽位 `start`/`end` |
 | `TabBar` | `tabs`（`text`、`href`、`checked`）、`style` | 标签栏 |
-| `ActionBar` | `elements`、`style` | 动作栏 |
-| `PopupMenu` | `icon`、`elements`（`MenuItem`） | 弹出菜单 |
-| `DataTable` | `data`（`Query`）、`elements`（`TableColumn`）、`paginator`、`style` | 数据表格 |
-| `TableColumn` | `field`、`label`、`elements`、`style` | 表格列 |
+| `ActionBar` | `style` | 动作栏；子对象直接写 |
+| `PopupMenu` | `icon` | 弹出菜单；子对象是 `MenuItem` |
+| `DataTable` | `data`（`Query`）、`paginator`、`style` | 数据表格；子对象是 `TableColumn` |
+| `TableColumn` | `field`、`label`、`style` | 表格列；自定义单元格可写子对象 |
 | `TableView` | `columns`、`rows`、`show`（`header`、`inner_column`、`inner_row`） | 静态表格 |
 | `Divider` / `Separator` | `visible`、`style` | 分隔线 |
 
@@ -59,7 +68,6 @@
 | `Qrcode` | `code`、`size`、`level`、`text`、`style` | 二维码 |
 | `Hero` | `title`、`text`、`image_src`、`style` | 首屏区域 |
 | `Logo` | `text`、`image_src`、`style` | Logo |
-| `Decoration` | `style` | 装饰元素（渲染器相关） |
 
 ## 3. 输入对象
 

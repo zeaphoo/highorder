@@ -5,5 +5,5 @@
 Page {
     name: "style"
     route: "/"
-    elements: [ Card { style: { size_hint: 2 tags: ["full"] } } ]
+     Card { style: { size_hint: 2 tags: ["full"] } } 
 }

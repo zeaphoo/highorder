@@ -5,5 +5,5 @@
 Page {
     name: "card"
     route: "/"
-    elements: [ Card { title: "T" sub_title: "S" text: "Body" } ]
+     Card { title: "T" sub_title: "S" text: "Body" } 
 }

@@ -7,5 +7,5 @@
 Page {
     name: "empty"
     route: "/"
-    elements: []
+    
 }

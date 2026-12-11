@@ -7,5 +7,5 @@
 Page {
     name: "text"
     route: "/"
-    elements: [ PlainText { text: "hello" } ]
+     PlainText { text: "hello" } 
 }

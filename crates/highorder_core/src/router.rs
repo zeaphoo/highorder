@@ -1528,18 +1528,18 @@ Service {
         let source = r#"
 Modal {
     name: "edit"
-    elements: [ PlainText { text: "modal" } ]
+     PlainText { text: "modal" } 
 }
 
 Page {
     name: "modal-page"
     route: "/modal"
-    elements: [
+    
         Button {
             name: "open"
             events: { click: ShowModal { name: "edit" } }
         }
-    ]
+    
 }
 "#;
         let render = compile_source(source).expect("the page should compile");
@@ -1614,15 +1614,18 @@ Page {
 Page {
     name: "event"
     route: "/event"
-    elements: [
+    
         Button {
             name: "go"
             meta: { id: "x" }
             events: {
-                click: ShowAlert { text: {{ meta.id }} }
+                click: ShowAlert {
+                    text: {{ meta.id }}
+                    Button { text: "OK" }
+                }
             }
         }
-    ]
+    
 }
 "#;
         let render = compile_source(source).expect("the page should compile");
@@ -1684,6 +1687,7 @@ Page {
         assert_eq!(body["tree"]["type"], "Page");
         assert_eq!(body["effects"][0]["op"], "alert");
         assert_eq!(body["effects"][0]["text"], "x");
+        assert_eq!(body["effects"][0]["elements"][0]["type"], "Button");
     }
 
     #[tokio::test]
@@ -1693,7 +1697,7 @@ Page {
     name: "home"
     route: "/"
     locals: { title: "Hello" }
-    elements: [ Card { text: {{ locals.title }} } ]
+     Card { text: {{ locals.title }} } 
 }
 "#;
         let compiled = compile_source(source).expect("the page should compile");

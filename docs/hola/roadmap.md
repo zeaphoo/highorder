@@ -254,7 +254,7 @@ Session TTL/容量（LRU 淘汰）已接入 `AppState`。
 
 ### P6 Page 服务端 + Serve/Service/WS + UI（✅ 服务端完成）
 
-已完成：`Page` 编译成合成渲染 Program，`elements`/子对象属性求值，输出
+已完成：`Page` 编译成合成渲染 Program，子对象属性求值，输出
 `{ kind, type, props, children }` 协议树；`Page.name`/`Page.route` 唯一性检查；
 `serve` 为每个 Page 建独立 App，按路由返回 JSON，同会话 revision 递增；
 `Foreach` 展开、`it`/`it_index`、`meta` 求值、`visible` 隐藏、`hooks.load` 与
@@ -320,7 +320,7 @@ auth、坏请求、`/_ho/api/call` 信封），门禁要求 `service.md §3` 至
 门禁要求 `service.md §2` 至少 15 条；`tests/ws.rs` 10 条真实 WebSocket 测试（call、结果类型、
 auth、坏信封、订阅、推送、取消订阅、payload 边界）；`tests/ui-contract.test.jsx` 从
 Page golden 收集 38 个 UI 名称并逐个要求注册组件，`tests/visual-mapping.test.jsx`
-逐项渲染 57 个对象（含 `Unknown` 保留 children 的兜底）；e2e 补到 14 条（健康检查、
+逐项渲染 56 个对象（含 `Unknown` 保留 children 的兜底）；e2e 补到 14 条（健康检查、
 保留前缀、入口脚本、深链接 query）。Store/Session 并发已加进程内 Store 事务锁：
 `AppState::lock_store` 覆盖读快照 → 执行 → 写回，单进程不再丢更新；`--store`
 启动时加 `.lock` 排它文件锁，第二个进程直接失败，不允许两个进程服务同一个 app；Session 保持

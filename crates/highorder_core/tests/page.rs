@@ -15,12 +15,12 @@ Page {
     name: "home"
     route: "/"
     locals: { title: "Hello" }
-    elements: [
+    
         Card {
             text: {{ locals.title }}
             PlainText { text: "world" }
         }
-    ]
+    
 }
 "#;
 
@@ -88,6 +88,23 @@ fn a_page_renders_the_protocol_tree() {
 }
 
 #[test]
+fn elements_is_not_a_ui_property() {
+    let source = r#"
+Page {
+    name: "old"
+    route: "/old"
+    elements: [ PlainText { text: "old" } ]
+}
+"#;
+    let error = compile_source_with(source, &highorder_core::functions::standard())
+        .expect_err("the old list property is gone");
+    assert!(
+        error.to_string().contains("has no property `elements`"),
+        "{error}"
+    );
+}
+
+#[test]
 fn duplicate_page_routes_are_compile_errors() {
     let source = r#"
 Page { name: "a" route: "/x" }
@@ -113,7 +130,7 @@ Store {
 Page {
     name: "rows"
     route: "/rows"
-    elements: [
+    
         Foreach {
             model: Query { from: "object.todo" order_by: "_id" }
             Row {
@@ -122,7 +139,7 @@ Page {
                 PlainText { text: {{ it.title }} }
             }
         }
-    ]
+    
 }
 "#;
     let compiled = compile_source_with(source, &highorder_core::functions::standard())
@@ -181,9 +198,9 @@ Page {
             ]
         }
     }
-    elements: [
+    
         PlainText { text: {{ locals.todos[0].title }} }
-    ]
+    
 }
 "#;
     let compiled = compile_source_with(source, &highorder_core::functions::standard())
@@ -231,13 +248,13 @@ Store {
 Page {
     name: "table"
     route: "/table"
-    elements: [
+    
         DataTable {
             name: "todos"
             data: Query { from: "object.todo" order_by: "_id" }
             TableColumn { name: "title" data: {{ it.title }} }
         }
-    ]
+    
 }
 "#;
     let compiled = compile_source_with(source, &highorder_core::functions::standard())
@@ -298,14 +315,14 @@ fn component_use_inlines_the_component_children() {
     let source = r#"
 Component {
     name: "badge"
-    elements: [ PlainText { text: {{ locals.title }} } ]
+     PlainText { text: {{ locals.title }} } 
 }
 
 Page {
     name: "component"
     route: "/component"
     locals: { title: "inline" }
-    elements: [ ComponentUse { name: "badge" } ]
+     ComponentUse { name: "badge" } 
 }
 "#;
     let compiled = compile_source_with(source, &highorder_core::functions::standard())
@@ -362,13 +379,12 @@ fn every_registered_ui_object_renders_as_an_element() {
         .collect::<Vec<_>>();
     assert!(names.len() > 20, "the UI registry should not be tiny");
 
-    let elements = names
+    let objects = names
         .iter()
         .map(|name| format!("{name} {{ }}"))
         .collect::<Vec<_>>()
         .join("\n");
-    let source =
-        format!("Page {{ name: \"contracts\" route: \"/contracts\" elements: [\n{elements}\n] }}");
+    let source = format!("Page {{ name: \"contracts\" route: \"/contracts\" \n{objects}\n }}");
 
     let compiled = compile_source_with(&source, &highorder_core::functions::standard())
         .expect("all UI names should compile in a Page");

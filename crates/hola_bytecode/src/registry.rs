@@ -422,7 +422,6 @@ pub static OBJECTS: &[ObjectSpec] = &[
     row("Qrcode", Ui, Specified, "ui-objects.md", "§2"),
     row("Hero", Ui, Specified, "ui-objects.md", "§2"),
     row("Logo", Ui, Specified, "ui-objects.md", "§2"),
-    row("Decoration", Ui, Specified, "ui-objects.md", "§2"),
     row("Chart", Ui, Specified, "../webclient.md", "§9"),
     row("Button", Ui, Specified, "ui-objects.md", "§3"),
     row("Input", Ui, Specified, "ui-objects.md", "§3"),

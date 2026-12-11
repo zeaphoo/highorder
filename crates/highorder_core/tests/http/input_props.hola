@@ -7,5 +7,5 @@
 Page {
     name: "input"
     route: "/"
-    elements: [ Input { name: "email" label: "Email" value: "a@b" } ]
+     Input { name: "email" label: "Email" value: "a@b" } 
 }

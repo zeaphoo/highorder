@@ -4,4 +4,4 @@
 // status: 404
 // output:
 // {"error":"no such operation"}
-Page { name: "home" route: "/" elements: [ PlainText { text: "x" } ] }
+Page { name: "home" route: "/"  PlainText { text: "x" }  }

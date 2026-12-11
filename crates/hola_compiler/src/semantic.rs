@@ -406,10 +406,10 @@ Program { a: {{ map([1], "f") }} }
 Page {
     name: "home"
     route: "/"
-    elements: [
+    
         Frobnicator { totally_custom: 1 }
         Card { custom_property: true }
-    ]
+    
 }
 "#;
 

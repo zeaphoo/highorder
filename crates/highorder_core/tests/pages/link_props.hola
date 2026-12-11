@@ -5,5 +5,5 @@
 Page {
     name: "link"
     route: "/"
-    elements: [ Link { text: "Go" target_url: "/x" } ]
+     Link { text: "Go" target_url: "/x" } 
 }

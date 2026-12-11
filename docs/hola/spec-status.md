@@ -48,7 +48,7 @@
 | 流控（`when` / `Branch` / `Each` / `Function` / `InvokeFunction` / `Routine` / `InvokeRoutine` / `Match` / `Action`） | [flow.md](./flow.md) | ✅ 已实现；`Foreach` / `it_index` 随 P6；容器级 `on_error` 随 P2 |
 | `Page` 应用：URL → 渲染树 → 客户端渲染 → 事件回传 | [page.md](./page.md) | ✅ 服务端渲染树、`revision`、事件/`effects`、`valid`/`refresh`、Modal、通配路由；客户端视觉映射仍 🟡 |
 | `Page` / `Modal` / `Component` / `ComponentUse` | [builtin-objects.md](./builtin-objects.md) §3 | ✅ 服务端编译与渲染；`Modal` 随 `ShowModal` 的 `effects` 下发；客户端视觉映射 🟡 |
-| UI 对象（54 行 / 55 个名字） | [ui-objects.md](./ui-objects.md) | 服务端通用树与 UI 名称契约测试 ✅；客户端视觉映射仍有一半待补（`webclient-react`）🟡 |
+| UI 对象 | [ui-objects.md](./ui-objects.md) | 子对象语法 + 服务端通用树 + Page golden 全部名称契约测试 ✅；56 个对象有视觉映射；`Qrcode`/`Clock` 等保真度仍待补 🟡 |
 | `Foreach` / `Match` | [query-objects.md](./query-objects.md) §1 | ✅ `Match` 命令分支；`Foreach` 服务端展开、`it`/`it_index`/`alt`/`meta`/`visible` |
 | `Validate` | [builtin-objects.md](./builtin-objects.md) §5.3 | ✅ 常用规则（required/长度/min/max/equals/required_if/format/pattern）、错误码、`shape:` 基线、`ValidateLocals`；`validate:` 接 Function 📝 |
 | `ConditionCheck` | §5.3 | 📝 定义为 `when` 的兼容写法（[flow.md](./flow.md) §2.2），未实现 |

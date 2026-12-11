@@ -41,16 +41,15 @@ pub fn find(name: &str) -> Option<&'static Schema> {
             "locals",
             "events",
             "hooks",
-            "elements",
         ],
     };
     const MODAL: Schema = Schema {
         properties: &[
-            "name", "title", "style", "locals", "confirm", "cancel", "events", "elements",
+            "name", "title", "style", "locals", "confirm", "cancel", "events",
         ],
     };
     const COMPONENT: Schema = Schema {
-        properties: &["name", "elements"],
+        properties: &["name"],
     };
     const COMPONENT_USE: Schema = Schema {
         properties: &["name"],

@@ -63,7 +63,6 @@ const cases = [
   ['Hero', { title: 'Hero', text: 'body' }, 'ho-hero'],
   ['Logo', { text: 'Logo' }, 'ho-logo'],
   ['Clock', { time: '12:00' }, 'ho-clock'],
-  ['Decoration', {}, 'ho-decoration'],
   ['ElementOption', { text: 'custom' }, 'ho-option'],
 ]
 

@@ -3,7 +3,7 @@
 > 本文定一件事：**一个 `Page` 从 `.hola` 文档变成屏幕上像素、再变回数据的整条路径** ——
 > 谁执行、执行出什么、线上传什么、客户端做什么、点一下之后发生什么。
 >
-> 状态：**部分实现**。`Page` 编译成合成渲染 Program，`elements`/子对象属性求值并输出
+> 状态：**部分实现**。`Page` 编译成合成渲染 Program，子对象属性求值并输出
 > `{ kind, type, props, children }`；服务端按精确/`:param` 路由注册 GET，返回
 > `{ page, url, revision, tree, effects }`，同会话同页面 revision 递增。
 > `Foreach.model` 的 Query、`it`/`it_index`、`meta` 求值与 `visible` 隐藏已接入；
@@ -13,7 +13,7 @@
 > `ComponentUse`、客户端 `Accept: text/html` 协商、通配路由（`:param` / `*rest`）
 > 与基础 Service/WS 已接入；事件 `values` 只保留当前页面树声明过的 `name`。
 > P6 服务端路径已完成；P8 已补齐客户端映射：Page golden 里的 38 个 UI 名称全部有
-> 注册组件（不是 `Unknown` 兜底），57 个对象有视觉映射，e2e 覆盖真浏览器与真服务端。
+> 注册组件（不是 `Unknown` 兜底），56 个对象有视觉映射，e2e 覆盖真浏览器与真服务端。
 
 ## 1. 模型
 
@@ -49,7 +49,7 @@ POST /inbox          { event, name, meta, … }   → { page, url, revision, tre
 | 3 | 页面加载（`GET`）跑 `hooks.load`；定时刷新（`refresh` 事件）跑 `hooks.refresh`（§2.3） | 执行失败 |
 | 4 | 求值 `Page.locals`（含 `{{ }}`、`Format`、`Expr`） | 执行失败 |
 | 5 | 跑取数：`Query`、`Load`，结果写 `locals`（`into:`） | 执行失败 |
-| 6 | 展开 `elements` → 渲染树（§2.1） | 执行失败 |
+| 6 | 展开子对象 → 渲染树（§2.1） | 执行失败 |
 | 7 | `revision += 1`，返回 `{ page, url, revision, tree, refresh, effects }` | —— |
 
 要点：
@@ -66,13 +66,13 @@ POST /inbox          { event, name, meta, … }   → { page, url, revision, tre
 - **URL 的前半段是数据**：路径参数与 query 按名字绑进 `locals`（`/todo/:id` →
   `locals.id`）。没有单独的 `route`/`params` 根变量（[expressions.md](./expressions.md) §6.2）。
 
-### 2.1 `elements` → 树
+### 2.1 子对象 → 树
 
 | `.hola` 里写的 | 树里是什么 |
 |---|---|
 | 对象（`Card { … }`） | 一个 `element` 节点，`type` 是对象名，子对象进 `children` |
 | 属性（`text: "x"`） | `props` 的一个键，**已求值** |
-| `elements: [ … ]` | 与直接写子对象等价，都按文档顺序进 `children` |
+| 直接写子对象 | 按文档顺序进 `children`；父对象体内可以有任意多个 |
 | `Foreach { model: Query { … } }` | **不产生节点**，展开成兄弟（[flow.md](./flow.md) §7） |
 | `ComponentUse { name: … }` | 服务端内联成被引用组件的树 |
 | `visible` 求值为 `false` | 整棵子树不下发 |
@@ -136,7 +136,7 @@ POST /inbox          { event, name, meta, … }   → { page, url, revision, tre
 
 `tests/ui-contract.test.jsx` 从 `tests/pages/` 的实际 golden 里收集对象名，要求每个
 在 `ui-objects.md` 中列出的名字都有注册组件；`tests/visual-mapping.test.jsx` 逐项
-渲染 57 个对象，防止某个名字悄悄退回 `Unknown`。
+渲染 56 个对象，防止某个名字悄悄退回 `Unknown`。
 
 ### 3.2 属性 → 视觉
 
@@ -340,7 +340,7 @@ POST /inbox
 |---|---|---|---|
 | `open_modal` | `name`、`tree` | `ShowModal` | 画覆盖层；同名已打开 → **原地替换树**（不关再开） |
 | `close_modal` | `name`（可省略 = 关闭栈顶） | `CloseModal` | 关覆盖层 |
-| `alert` | `text`、`title`、`tags`、`duration`、`elements`（树） | `ShowAlert` | 画提示；`duration` 到了自动关 |
+| `alert` | `text`、`title`、`tags`、`duration`、`elements`（树，由子对象编译） | `ShowAlert` | 画提示；`duration` 到了自动关 |
 | `close_alert` | `tag`（省略 = 全部） | **还没有产生它的命令**，见 §10 | 关提示 |
 | `navigate` | `url` | `RouteTo` | `pushState` 后**自己重新 `GET`** 那个 URL |
 
@@ -348,11 +348,11 @@ POST /inbox
 
 - **有序**：按数组顺序执行；
 - **不认识的 `op` 忽略**（向前兼容），dev 模式下报一条诊断；
-- **`effects` 里的树与页面树同契约**：`Modal`、`ShowAlert.elements` 里的节点可以有
+- **`effects` 里的树与页面树同契约**：`Modal`、`ShowAlert` 子对象编译出的 `elements` 里的节点可以有
   `name` + `meta`，点击同样 `POST` 回**当前页面 URL**；
 - **`ShowAlert` 里的按钮点完不自动关**：要关就由服务端返回 `close_alert`。
 
-`Alert` 的 `elements` 是这条模型新增的（[ui-objects.md](./ui-objects.md) 原来只有
+`Alert` 的 `elements` 是效果字段（源码里写子对象）；[ui-objects.md](./ui-objects.md) 原来只有
 `text`/`title`/`tags`/`duration`）。
 
 `Refresh` 在事件处理器里是**空操作**：事件响应本身就是一棵新树，不需要再要多一次。

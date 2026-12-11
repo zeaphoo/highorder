@@ -473,16 +473,6 @@ fn page_input_names(page: &ObjectNode) -> Vec<String> {
             }
         }
 
-        if let Some(elements) = object.properties.get("elements") {
-            if let PropertyValueKind::List(items) = &elements.kind {
-                for item in items {
-                    if let PropertyValueKind::Object(child) = &item.kind {
-                        visit(child, names);
-                    }
-                }
-            }
-        }
-
         for child in &object.children {
             visit(child, names);
         }
@@ -614,16 +604,6 @@ fn page_event_programs(
                     event: handler.key.clone(),
                     program: program_name,
                 });
-            }
-        }
-
-        if let Some(elements) = object.properties.get("elements") {
-            if let PropertyValueKind::List(items) = &elements.kind {
-                for item in items {
-                    if let PropertyValueKind::Object(child) = &item.kind {
-                        visit(child, page_name, counter, seen, programs, events)?;
-                    }
-                }
             }
         }
 
@@ -2454,7 +2434,6 @@ impl<'r> Compiler<'r> {
         const STRUCTURAL: &[&str] = &[
             "route",
             "locals",
-            "elements",
             "hooks",
             "events",
             "handlers",
@@ -2477,7 +2456,11 @@ impl<'r> Compiler<'r> {
         self.compile_object(&props, object.span, &[], out)
     }
 
-    /// `elements` and direct children, in document order.
+    /// Direct child objects, in document order.
+    ///
+    /// Child objects are syntax, not a property: `Column { Card { … } }`.
+    /// `elements` was the input-list spelling used before that became the
+    /// default; it is rejected now, so there is one way to write a UI tree.
     fn compile_render_children(
         &mut self,
         object: &ObjectNode,
@@ -2489,29 +2472,18 @@ impl<'r> Compiler<'r> {
             out: Output::keep(Address::new(out)),
         });
 
-        let render_item = |compiler: &mut Self, item: &ObjectNode| -> Result<(), CompileError> {
-            compiler.compile_render_item(item, out)
-        };
-
-        if let Some(elements) = object.properties.get("elements") {
-            let PropertyValueKind::List(items) = &elements.kind else {
-                return Err(CompileError::new("Page.elements must be a list")
-                    .at(elements.span, elements.span));
-            };
-            for item in items {
-                let PropertyValueKind::Object(item) = &item.kind else {
-                    return Err(CompileError::new("Page.elements entries must be objects")
-                        .at(item.span, item.span));
-                };
-                render_item(self, item)?;
-            }
+        if object.properties.get("elements").is_some() {
+            return Err(CompileError::new(
+                "`elements` is not a UI property; write child objects directly",
+            )
+            .at(object.name_span_or_whole(), object.span));
         }
 
         for child in &object.children {
             if child.name == "Routine" {
                 continue;
             }
-            render_item(self, child)?;
+            self.compile_render_item(child, out)?;
         }
 
         Ok(())
@@ -3740,6 +3712,36 @@ impl<'r> Compiler<'r> {
 
         let effect = self.alloc();
         self.compile_object(&properties, node.span, COMMAND_RESERVED_KEYS, effect)?;
+
+        // A `ShowAlert` can carry buttons as child objects. The wire format
+        // keeps calling that field `elements` (the client already understands
+        // it), while the language uses the same child-object syntax as every
+        // other UI container.
+        if node.name == "ShowAlert" {
+            if node.properties.get("elements").is_some() {
+                return Err(CompileError::new(
+                    "`elements` is not a ShowAlert property; write child objects directly",
+                )
+                .at(node.name_span_or_whole(), node.span));
+            }
+
+            if !node.children.is_empty() {
+                let children = self.alloc();
+                self.compile_render_children(node, children)?;
+
+                let key = self.alloc();
+                let key_slot = self.unit.insert_string("elements");
+                self.emit(Kind::String {
+                    slot: key_slot,
+                    out: Output::keep(Address::new(key)),
+                });
+                self.emit(Kind::IndexSet {
+                    target: Address::new(effect),
+                    index: Address::new(key),
+                    value: Address::new(children),
+                });
+            }
+        }
 
         let effects = self.alloc();
         self.emit(Kind::GlobalGet {

@@ -5,5 +5,5 @@
 Page {
     name: "many"
     route: "/"
-    elements: [ Title { title: "T" } Paragraph { text: "P" } ]
+     Title { title: "T" } Paragraph { text: "P" } 
 }
