@@ -1,0 +1,28 @@
+// spec: values.md §4
+// tags: values higher-order map filter reduce any all
+// output:
+// [2, 4, 6]
+// [2]
+// 16
+// true
+// false
+// [1, 3, 5]
+// 10
+// false:true
+Function { name: "double" locals: { item: null } result: {{ locals.item * 2 }} }
+Function { name: "is_even" locals: { item: null } result: {{ locals.item % 2 == 0 }} }
+Function { name: "add" locals: { acc: null item: null } result: {{ locals.acc + locals.item }} }
+Function { name: "indexed" locals: { item: null index: null } result: {{ locals.item + locals.index }} }
+
+Program {
+    locals: { xs: [1, 2, 3] }
+
+    ConsoleOut { text: {{ str(map(locals.xs, "double")) }} }
+    ConsoleOut { text: {{ str(filter(locals.xs, "is_even")) }} }
+    ConsoleOut { text: {{ str(reduce(locals.xs, "add", 10)) }} }
+    ConsoleOut { text: {{ str(any(locals.xs, "is_even")) }} }
+    ConsoleOut { text: {{ str(all(locals.xs, "is_even")) }} }
+    ConsoleOut { text: {{ str(map(locals.xs, "indexed")) }} }
+    ConsoleOut { text: {{ str(reduce([], "add", 10)) }} }
+    ConsoleOut { text: {{ str(any([], "is_even")) + ":" + str(all([], "is_even")) }} }
+}

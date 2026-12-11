@@ -6,7 +6,8 @@
 "这一阶段要新增哪些可执行材料"。对象当前状态以 [`spec-status.md`](./spec-status.md)
 和 `crates/hola_bytecode/src/registry.rs` 为准。
 
-> 状态：P0（基建）、P3a（值层纯函数）、P3b（`bigint`/`decimal`）已完成；P3c 起为计划。
+> 状态：P0（基建）、P3a（值层纯函数）、P3b（`bigint`/`decimal`）、P3c（正则）、
+> P3d（高阶函数）、P1（流控）、P2（失败）、P4（Memory 数据层）已完成；下一步 P5。
 
 ## 1. 原则
 
@@ -138,10 +139,12 @@ half-even 除法、JSON 数字按文本解析；`numbers.hola` / `display.hola` 
 `Property.pattern` / `Validate.pattern` 的字段级校验要等 P4 的 `Shape`/`Validate`
 落地；引擎与编译期校验已经就位。
 
-#### P3d 高阶函数（P1 之后）
+#### P3d 高阶函数（✅ 已完成）
 
-`map` / `filter` / `reduce` / `any` / `all` 的第二个参数是 `Function` 名字。P1 已经
-落地函数调用入口，P3d 现在可以接；它不影响 P4 的数据模型，排在 P2 前后都行。
+`map` / `filter` / `reduce` / `any` / `all` 的第二个参数是静态 `Function` 名字，
+编译期降成"迭代 + `Call`"；传入 `{ item, index }`（`reduce` 另有 `acc`），
+空集合 `any=false` / `all=true`。语料在
+`highorder_core/tests/semantics/values_high_order.hola`。
 
 ### P1 流控与复用（✅ 已完成）
 

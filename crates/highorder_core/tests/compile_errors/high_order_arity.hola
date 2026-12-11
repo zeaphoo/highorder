@@ -1,0 +1,8 @@
+// spec: values.md §4
+// tags: values higher-order compile-error
+// error: `reduce` takes 3 argument(s), found 2
+// at: 3:31
+Program {
+    locals: { xs: [1] }
+    ConsoleOut { text: {{ str(reduce(locals.xs, "add")) }} }
+}

@@ -100,6 +100,9 @@ Program {
 | `map` / `filter` / `any` / `all` | `{ item, index }` |
 | `reduce` | `{ acc, item, index }` |
 
+> 当前实现：`map` / `filter` / `reduce` / `any` / `all` 已在编译期降成迭代 + `Call`；
+> 名字必须是字符串字面量。
+
 三条后果，都是刻意的：
 
 - **`Function` 是纯的**，所以 `map` 不会引入执行顺序问题，也不会出现"遍历中被改"；

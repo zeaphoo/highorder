@@ -1,0 +1,8 @@
+// spec: values.md §4
+// tags: values higher-order compile-error
+// error: `map` requires a Function name as its second argument
+// at: 3:46
+Program {
+    locals: { xs: [1] fn: "double" }
+    ConsoleOut { text: {{ str(map(locals.xs, locals.fn)) }} }
+}

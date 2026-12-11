@@ -1,0 +1,8 @@
+// spec: values.md §4
+// tags: values higher-order compile-error
+// error: no function named `missing`
+// at: 3:46
+Program {
+    locals: { xs: [1] }
+    ConsoleOut { text: {{ str(map(locals.xs, "missing")) }} }
+}

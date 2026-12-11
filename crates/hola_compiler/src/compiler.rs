@@ -4040,6 +4040,22 @@ impl<'r> Compiler<'r> {
 
                 let name = path.join(".");
 
+                if matches!(
+                    name.as_str(),
+                    "map"
+                        | "filter"
+                        | "reduce"
+                        | "any"
+                        | "all"
+                        | "fn.map"
+                        | "fn.filter"
+                        | "fn.reduce"
+                        | "fn.any"
+                        | "fn.all"
+                ) {
+                    return self.compile_higher_order(&name, args, out, expr.span);
+                }
+
                 if let Some(function) = self
                     .functions
                     .iter()
@@ -4128,6 +4144,199 @@ impl<'r> Compiler<'r> {
                 })
             }
         }
+    }
+
+    /// Lower `map` / `filter` / `reduce` / `any` / `all` over a named
+    /// `Function` (values.md §4). The name is static, so the loop and the call
+    /// are emitted here instead of looking the function up at run time.
+    fn compile_higher_order(
+        &mut self,
+        name: &str,
+        args: &[Expr],
+        out: Output,
+        span: hola_parser::ast::Span,
+    ) -> Result<(), CompileError> {
+        let bare = name.strip_prefix("fn.").unwrap_or(name);
+        let reduce = bare == "reduce";
+        let expected = if reduce { 3 } else { 2 };
+
+        if args.len() != expected {
+            return Err(CompileError::new(format!(
+                "`{name}` takes {expected} argument(s), found {}",
+                args.len()
+            ))
+            .at(span, span));
+        }
+
+        let function_name = match &args[1].kind {
+            ExprKind::Literal(LiteralKind::String(name)) => name.clone(),
+            _ => {
+                return Err(CompileError::new(format!(
+                    "`{name}` requires a Function name as its second argument"
+                ))
+                .at(args[1].span, args[1].span))
+            }
+        };
+
+        let Some(function) = self
+            .functions
+            .iter()
+            .find(|function| function.name == function_name)
+            .cloned()
+        else {
+            return Err(
+                CompileError::new(format!("no function named `{function_name}`"))
+                    .at(args[1].span, args[1].span),
+            );
+        };
+
+        let source = self.alloc();
+        self.compile_expr(&args[0], source)?;
+
+        let result = self.alloc();
+        match bare {
+            "map" | "filter" | "reduce" => {
+                self.emit(Kind::Vec {
+                    addr: Address::ZERO,
+                    count: 0,
+                    out: Output::keep(Address::new(result)),
+                });
+            }
+            "any" => self.store_bool(false, result),
+            "all" => self.store_bool(true, result),
+            _ => unreachable!(),
+        }
+
+        let mut acc = None;
+        if reduce {
+            acc = Some(self.alloc());
+            self.compile_expr(&args[2], acc.expect("just allocated"))?;
+        }
+
+        let iter = self.alloc();
+        self.emit(Kind::IterNew {
+            source: Address::new(source),
+            out: Output::keep(Address::new(iter)),
+        });
+
+        let item = self.alloc();
+        let index = self.alloc();
+        self.store_int(0, index);
+
+        let loop_start = self.fresh_label();
+        let next = self.fresh_label();
+        let done = self.fresh_label();
+
+        self.place_label(loop_start);
+        let iter_next = self.emit(Kind::IterNext {
+            addr: Address::new(iter),
+            jump: usize::MAX,
+            out: Output::keep(Address::new(item)),
+        });
+        self.pending_jumps.push((iter_next, done));
+
+        let first = self.alloc_n(function.keys.len());
+        for (position, key) in function.keys.iter().enumerate() {
+            let slot = first + position;
+            match (key.as_str(), acc) {
+                ("item", _) => {
+                    self.emit(Kind::Copy {
+                        addr: Address::new(item),
+                        out: Output::keep(Address::new(slot)),
+                    });
+                }
+                ("index", _) => {
+                    self.emit(Kind::Copy {
+                        addr: Address::new(index),
+                        out: Output::keep(Address::new(slot)),
+                    });
+                }
+                ("acc", Some(acc)) => {
+                    self.emit(Kind::Copy {
+                        addr: Address::new(acc),
+                        out: Output::keep(Address::new(slot)),
+                    });
+                }
+                _ => {
+                    self.compile_property(&function.defaults[position], slot)?;
+                }
+            }
+        }
+
+        let hash = Hash::type_hash(function.path.as_slice());
+        self.unit.set_name(hash, function.name.clone());
+        let called = self.alloc();
+        self.emit(Kind::Call {
+            hash,
+            addr: Address::new(first),
+            args: function.keys.len(),
+            out: Output::keep(Address::new(called)),
+        });
+
+        match bare {
+            "map" => {
+                self.emit(Kind::VecPush {
+                    target: Address::new(result),
+                    value: Address::new(called),
+                });
+            }
+            "filter" => {
+                self.jump_if_not_to(called, next);
+                self.emit(Kind::VecPush {
+                    target: Address::new(result),
+                    value: Address::new(item),
+                });
+            }
+            "reduce" => {
+                self.emit(Kind::Copy {
+                    addr: Address::new(called),
+                    out: Output::keep(Address::new(acc.expect("reduce has an accumulator"))),
+                });
+            }
+            "any" => {
+                self.jump_if_not_to(called, next);
+                self.store_bool(true, result);
+                self.jump_to(done);
+            }
+            "all" => {
+                self.jump_if_to(called, next);
+                self.store_bool(false, result);
+                self.jump_to(done);
+            }
+            _ => unreachable!(),
+        }
+
+        self.place_label(next);
+        let one = self.alloc();
+        self.store_int(1, one);
+        let incremented = self.alloc();
+        self.arith(
+            InstArithmeticOp::Add,
+            index,
+            one,
+            Output::keep(Address::new(incremented)),
+        );
+        self.emit(Kind::Copy {
+            addr: Address::new(incremented),
+            out: Output::keep(Address::new(index)),
+        });
+        self.jump_to(loop_start);
+
+        self.place_label(done);
+
+        if bare == "reduce" {
+            self.emit(Kind::Copy {
+                addr: Address::new(acc.expect("reduce has an accumulator")),
+                out,
+            });
+        } else {
+            self.emit(Kind::Copy {
+                addr: Address::new(result),
+                out,
+            });
+        }
+
+        Ok(())
     }
 
     /// Check that `name` is something a program may call.
