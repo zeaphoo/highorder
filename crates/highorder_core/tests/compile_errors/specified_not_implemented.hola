@@ -1,7 +1,7 @@
-// spec: query.md §7
-// tags: compile aggregate not-implemented
-// error: `Aggregate` is specified but not implemented yet (query.md §7)
+// spec: session.md §2
+// tags: compile session not-implemented
+// error: `Session` is specified but not implemented yet (session.md §2)
 // at: 2:5
 Program {
-    Aggregate { }
+    Session { }
 }

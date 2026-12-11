@@ -1,0 +1,60 @@
+// spec: query.md §7
+// tags: data aggregate group-by count sum min max avg
+// output:
+// [{"mean": 15, "n": 2, "owner": "u1", "total": 30}, {"mean": 5, "n": 1, "owner": "u2", "total": 5}]
+// []
+// [{"low": 5, "n": 3, "total": 35}]
+// [{"amount": 30, "owner": "u1"}, {"amount": 5, "owner": "u2"}]
+Memory {
+    Schema {
+        name: "todo"
+        Property { name: "owner" data_type: "string" }
+        Property { name: "amount" data_type: "int" }
+        Property { name: "done" data_type: "bool" }
+    }
+}
+
+Program {
+    CreateObject { name: "memory.todo" value: { owner: "u1" amount: 10 done: false } }
+    CreateObject { name: "memory.todo" value: { owner: "u1" amount: 20 done: false } }
+    CreateObject { name: "memory.todo" value: { owner: "u2" amount: 5 done: false } }
+
+    Aggregate {
+        from: "memory.todo"
+        group_by: "owner"
+        count: "n"
+        sum: { total: {{ it.amount }} }
+        avg: { mean: {{ it.amount }} }
+        order_by: "-n"
+        into: "a"
+    }
+    ConsoleOut { text: {{ str(locals.a) }} }
+
+    Aggregate {
+        from: "memory.todo"
+        filter: {{ it.done == true }}
+        group_by: "owner"
+        count: "n"
+        sum: { total: {{ it.amount }} }
+        into: "b"
+    }
+    ConsoleOut { text: {{ str(locals.b) }} }
+
+    Aggregate {
+        from: "memory.todo"
+        count: "n"
+        sum: { total: {{ it.amount }} }
+        min: { low: {{ it.amount }} }
+        into: "c"
+    }
+    ConsoleOut { text: {{ str(locals.c) }} }
+
+    Aggregate {
+        from: "memory.todo"
+        group_by: "owner"
+        sum: { amount: {{ it.amount }} }
+        order_by: "owner"
+        into: "d"
+    }
+    ConsoleOut { text: {{ str(locals.d) }} }
+}

@@ -1197,6 +1197,7 @@ impl<'r> Compiler<'r> {
             "Branch" => return self.compile_branch(node),
             "Each" => return self.compile_each(node),
             "Query" => return self.compile_query(node),
+            "Aggregate" => return self.compile_aggregate(node),
             "Transaction" => return self.compile_transaction(node),
             "InvokeFunction" => return self.compile_invoke_function(node),
             "InvokeAction" => return self.compile_invoke_action(node),
@@ -1631,6 +1632,429 @@ impl<'r> Compiler<'r> {
         self.place_label(end);
 
         Ok(None)
+    }
+
+    /// `Aggregate`: group the filtered rows and compute count/sum/min/max/avg.
+    ///
+    /// The result is built as one object per group; an empty input is `[]` even
+    /// without `group_by` (query.md §7). Group keys are compared by a
+    /// separator-joined string, which is enough for in-memory rows.
+    fn compile_aggregate(&mut self, node: &ObjectNode) -> Result<Option<usize>, CompileError> {
+        let into = self.compile_into_name(node)?.ok_or_else(|| {
+            CompileError::new("Aggregate.into is required").at(node.name_span_or_whole(), node.span)
+        })?;
+
+        let Some(from) = node.properties.get("from") else {
+            return Err(CompileError::new("Aggregate.from is required")
+                .at(node.name_span_or_whole(), node.span));
+        };
+        let PropertyValueKind::Literal(LiteralKind::String(address)) = &from.kind else {
+            return Err(CompileError::new("Aggregate.from must be a string literal")
+                .at(from.span, from.span));
+        };
+
+        let Some(slot) = self.globals.get(address).copied() else {
+            return Err(CompileError::new(format!(
+                "Aggregate.from `{address}` is not a declared Memory Schema"
+            ))
+            .at(from.span, from.span));
+        };
+
+        let filter = match node.properties.get("filter") {
+            None => None,
+            Some(value) => match &value.kind {
+                PropertyValueKind::Expression(expression) => Some(expression.clone()),
+                _ => {
+                    return Err(
+                        CompileError::new("Aggregate.filter must be a `{{ }}` expression")
+                            .at(value.span, value.span),
+                    )
+                }
+            },
+        };
+
+        let group_by = match node.properties.get("group_by") {
+            None => Vec::new(),
+            Some(value) => match &value.kind {
+                PropertyValueKind::Literal(LiteralKind::String(field)) => vec![field.clone()],
+                PropertyValueKind::List(items) => {
+                    let mut fields = Vec::new();
+                    for item in items {
+                        let PropertyValueKind::Literal(LiteralKind::String(field)) = &item.kind
+                        else {
+                            return Err(CompileError::new(
+                                "Aggregate.group_by must be a string or a list of strings",
+                            )
+                            .at(item.span, item.span));
+                        };
+                        fields.push(field.clone());
+                    }
+                    fields
+                }
+                _ => {
+                    return Err(CompileError::new(
+                        "Aggregate.group_by must be a string or a list of strings",
+                    )
+                    .at(value.span, value.span))
+                }
+            },
+        };
+
+        let count_name = match node.properties.get("count") {
+            None => None,
+            Some(value) => match &value.kind {
+                PropertyValueKind::Literal(LiteralKind::String(name)) => Some(name.clone()),
+                _ => {
+                    return Err(CompileError::new("Aggregate.count must be a name")
+                        .at(value.span, value.span))
+                }
+            },
+        };
+
+        let mut aggregates: Vec<(String, String, Expr)> = Vec::new();
+        for kind in ["sum", "min", "max", "avg"] {
+            let Some(value) = node.properties.get(kind) else {
+                continue;
+            };
+            let PropertyValueKind::Object(object) = &value.kind else {
+                return Err(CompileError::new(format!(
+                    "Aggregate.{kind} must be an object of name/expression pairs"
+                ))
+                .at(value.span, value.span));
+            };
+            for property in &object.properties {
+                let name = &property.key;
+                let item = &property.value;
+                let PropertyValueKind::Expression(expression) = &item.kind else {
+                    return Err(CompileError::new(format!(
+                        "Aggregate.{kind}.{name} must be a `{{ }}` expression"
+                    ))
+                    .at(item.span, item.span));
+                };
+                aggregates.push((kind.to_owned(), name.clone(), expression.clone()));
+            }
+        }
+
+        let when = self.compile_condition(node)?;
+        let end = self.fresh_label();
+        let result = self.alloc();
+
+        if let Some(condition) = when {
+            self.jump_if_not_to(condition, end);
+        }
+
+        self.emit(Kind::Vec {
+            addr: Address::ZERO,
+            count: 0,
+            out: Output::keep(Address::new(result)),
+        });
+
+        let source = self.alloc();
+        self.emit(Kind::GlobalGet {
+            slot,
+            out: Output::keep(Address::new(source)),
+        });
+
+        let groups = self.alloc();
+        let empty_keys = self.unit.insert_object_keys(Vec::new());
+        self.emit(Kind::Object {
+            addr: Address::ZERO,
+            slot: empty_keys,
+            out: Output::keep(Address::new(groups)),
+        });
+
+        let buckets = self.alloc();
+        self.emit(Kind::Vec {
+            addr: Address::ZERO,
+            count: 0,
+            out: Output::keep(Address::new(buckets)),
+        });
+
+        let rows = self.alloc();
+        self.emit(Kind::IterNew {
+            source: Address::new(source),
+            out: Output::keep(Address::new(rows)),
+        });
+
+        let it_slot = self.alloc();
+        let loop_start = self.fresh_label();
+        let next = self.fresh_label();
+        let done = self.fresh_label();
+
+        self.place_label(loop_start);
+
+        let iter_next = self.emit(Kind::IterNext {
+            addr: Address::new(rows),
+            jump: usize::MAX,
+            out: Output::keep(Address::new(it_slot)),
+        });
+        self.pending_jumps.push((iter_next, done));
+
+        let saved_it = self.it_slot;
+        self.it_slot = Some(it_slot);
+
+        if let Some(filter) = filter {
+            let condition = self.alloc();
+            self.compile_expr(&filter, condition)?;
+            self.jump_if_not_to(condition, next);
+        }
+
+        // A key is the group fields joined by a separator; a missing field is
+        // `null`, and `str` keeps its text stable across runs.
+        let separator = self.unit.insert_string("\u{1f}");
+        let key = self.alloc();
+        self.emit(Kind::String {
+            slot: separator,
+            out: Output::keep(Address::new(key)),
+        });
+
+        for field in &group_by {
+            let value = self.alloc();
+            self.emit_object_field(it_slot, field, value);
+            let text = self.alloc();
+            self.emit_builtin("str", &[value], text);
+
+            let parts = self.alloc_n(3);
+            self.emit(Kind::Copy {
+                addr: Address::new(key),
+                out: Output::keep(Address::new(parts)),
+            });
+            self.emit(Kind::String {
+                slot: separator,
+                out: Output::keep(Address::new(parts + 1)),
+            });
+            self.emit(Kind::Copy {
+                addr: Address::new(text),
+                out: Output::keep(Address::new(parts + 2)),
+            });
+            self.emit(Kind::StringConcat {
+                addr: Address::new(parts),
+                len: 3,
+                size_hint: 8,
+                out: Output::keep(Address::new(key)),
+            });
+        }
+
+        let bucket = self.alloc();
+        let existing = self.alloc();
+        let has_group = self.fresh_label();
+        let new_group = self.fresh_label();
+
+        self.emit(Kind::IndexGet {
+            target: Address::new(groups),
+            index: Address::new(key),
+            out: Output::keep(Address::new(existing)),
+        });
+        self.jump_if_null_to(existing, new_group);
+        self.jump_to(has_group);
+
+        self.place_label(new_group);
+        let empty = self.alloc();
+        self.emit(Kind::Vec {
+            addr: Address::ZERO,
+            count: 0,
+            out: Output::keep(Address::new(empty)),
+        });
+        let index = self.alloc();
+        self.emit_builtin("len", &[buckets], index);
+        self.emit(Kind::VecPush {
+            target: Address::new(buckets),
+            value: Address::new(empty),
+        });
+        self.emit(Kind::IndexSet {
+            target: Address::new(groups),
+            index: Address::new(key),
+            value: Address::new(index),
+        });
+
+        self.place_label(has_group);
+
+        let index = self.alloc();
+        self.emit(Kind::IndexGet {
+            target: Address::new(groups),
+            index: Address::new(key),
+            out: Output::keep(Address::new(index)),
+        });
+        self.emit(Kind::IndexGet {
+            target: Address::new(buckets),
+            index: Address::new(index),
+            out: Output::keep(Address::new(bucket)),
+        });
+        self.emit(Kind::VecPush {
+            target: Address::new(bucket),
+            value: Address::new(it_slot),
+        });
+
+        self.place_label(next);
+        self.jump_to(loop_start);
+        self.place_label(done);
+        self.it_slot = saved_it;
+
+        let result = self.aggregate_result(
+            result,
+            &buckets,
+            &group_by,
+            count_name.as_deref(),
+            &aggregates,
+        )?;
+
+        if let Some(order_by) = node.properties.get("order_by") {
+            let keys = match &order_by.kind {
+                PropertyValueKind::Literal(LiteralKind::String(_)) => vec![order_by.clone()],
+                PropertyValueKind::List(items) => items.clone(),
+                _ => {
+                    return Err(CompileError::new(
+                        "Aggregate.order_by must be a string or a list of strings",
+                    )
+                    .at(order_by.span, order_by.span))
+                }
+            };
+
+            for key in keys.into_iter().rev() {
+                let first = self.alloc_n(2);
+                self.emit(Kind::Copy {
+                    addr: Address::new(result),
+                    out: Output::keep(Address::new(first)),
+                });
+                self.compile_property(&key, first + 1)?;
+
+                let sorted = self.alloc();
+                self.emit_builtin("sort", &[first, first + 1], sorted);
+                self.emit(Kind::Copy {
+                    addr: Address::new(sorted),
+                    out: Output::keep(Address::new(result)),
+                });
+            }
+        }
+
+        self.emit_into(&into, result)?;
+        self.place_label(end);
+
+        Ok(Some(result))
+    }
+
+    fn aggregate_result(
+        &mut self,
+        result: usize,
+        buckets: &usize,
+        group_by: &[String],
+        count_name: Option<&str>,
+        aggregates: &[(String, String, Expr)],
+    ) -> Result<usize, CompileError> {
+        let mut names = group_by.to_vec();
+        if let Some(name) = count_name {
+            names.push(name.to_owned());
+        }
+        names.extend(aggregates.iter().map(|(_, name, _)| name.clone()));
+
+        let bucket_iter = self.alloc();
+        self.emit(Kind::IterNew {
+            source: Address::new(*buckets),
+            out: Output::keep(Address::new(bucket_iter)),
+        });
+
+        let bucket = self.alloc();
+        let loop_start = self.fresh_label();
+        let done = self.fresh_label();
+
+        self.place_label(loop_start);
+        let iter_next = self.emit(Kind::IterNext {
+            addr: Address::new(bucket_iter),
+            jump: usize::MAX,
+            out: Output::keep(Address::new(bucket)),
+        });
+        self.pending_jumps.push((iter_next, done));
+
+        let first = self.alloc();
+        let zero = self.alloc();
+        self.store_int(0, zero);
+        self.emit(Kind::IndexGet {
+            target: Address::new(bucket),
+            index: Address::new(zero),
+            out: Output::keep(Address::new(first)),
+        });
+
+        let values = self.alloc_n(names.len().max(1));
+        let mut cursor = values;
+
+        for field in group_by {
+            self.emit_object_field(first, field, cursor);
+            cursor += 1;
+        }
+
+        if count_name.is_some() {
+            self.emit_builtin("len", &[bucket], cursor);
+            cursor += 1;
+        }
+
+        let saved_it = self.it_slot;
+        for (kind, _, expression) in aggregates {
+            let collected = self.alloc();
+            self.emit(Kind::Vec {
+                addr: Address::ZERO,
+                count: 0,
+                out: Output::keep(Address::new(collected)),
+            });
+
+            let row_iter = self.alloc();
+            self.emit(Kind::IterNew {
+                source: Address::new(bucket),
+                out: Output::keep(Address::new(row_iter)),
+            });
+
+            let row = self.alloc();
+            let collect_start = self.fresh_label();
+            let collect_done = self.fresh_label();
+            self.place_label(collect_start);
+            let next = self.emit(Kind::IterNext {
+                addr: Address::new(row_iter),
+                jump: usize::MAX,
+                out: Output::keep(Address::new(row)),
+            });
+            self.pending_jumps.push((next, collect_done));
+
+            self.it_slot = Some(row);
+            let value = self.alloc();
+            self.compile_expr(expression, value)?;
+            self.emit(Kind::VecPush {
+                target: Address::new(collected),
+                value: Address::new(value),
+            });
+
+            self.jump_to(collect_start);
+            self.place_label(collect_done);
+
+            self.it_slot = saved_it;
+            self.emit_builtin(kind, &[collected], cursor);
+            cursor += 1;
+        }
+
+        let row = self.alloc();
+        let keys = self.unit.insert_object_keys(names);
+        self.emit(Kind::Object {
+            addr: Address::new(values),
+            slot: keys,
+            out: Output::keep(Address::new(row)),
+        });
+        self.emit(Kind::VecPush {
+            target: Address::new(result),
+            value: Address::new(row),
+        });
+
+        self.jump_to(loop_start);
+        self.place_label(done);
+
+        Ok(result)
+    }
+
+    fn emit_object_field(&mut self, object: usize, field: &str, out: usize) {
+        let slot = self.unit.insert_object_keys(vec![field.to_owned()]);
+        self.emit(Kind::ObjectIndexGetAt {
+            addr: Address::new(object),
+            slot,
+            index: 0,
+            out: Output::keep(Address::new(out)),
+        });
     }
 
     fn compile_query(&mut self, node: &ObjectNode) -> Result<Option<usize>, CompileError> {

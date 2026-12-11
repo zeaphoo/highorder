@@ -1495,7 +1495,6 @@ impl Vm {
     ) -> Result<Option<VmHalt>, VmError> {
         let target_value = self.stack.at(target).clone();
         let index_value = self.stack.at(index).clone();
-
         // HOLA: indexing a missing value propagates `null`
         // (`docs/hola/expressions.md` §5.2).
         if target_value.is_null() {

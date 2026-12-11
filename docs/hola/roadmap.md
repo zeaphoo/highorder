@@ -216,7 +216,8 @@ file id；CLI 位置参数接受文件或目录。
 `Transaction` 已有 Memory 快照/提交/回滚（步骤预求值仍待做）。
 `Query` 已支持 filter、单/多键稳定排序、limit/offset、total_into。
 写入侧字段校验（`required`/类型/`Enum`/`default`/`unique_keys`）已实现；读侧完整合成未做。
-`Schema.index` 解析但当前实现忽略（规范允许）。未做：`Store`/`Session`、`Aggregate`。
+`Schema.index` 解析但当前实现忽略（规范允许）；`Aggregate` 已实现。
+未做：`Store`/`Session`、读侧完整合成。
 
 ### P5 Store + Session + Migration
 

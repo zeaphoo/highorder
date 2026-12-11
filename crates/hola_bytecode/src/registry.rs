@@ -256,7 +256,7 @@ pub static OBJECTS: &[ObjectSpec] = &[
     row("UpdateObject", Data, Implemented, "data-objects.md", "§3"),
     row("DeleteObject", Data, Implemented, "data-objects.md", "§3"),
     row("Query", Data, Implemented, "query.md", "§2"),
-    row("Aggregate", Data, Specified, "query.md", "§7"),
+    row("Aggregate", Data, Implemented, "query.md", "§7"),
     row("Transaction", Data, Implemented, "data-objects.md", "§4"),
     row("LocalValue", Data, Implemented, "query-objects.md", "§1.2"),
     // -- flow and calls --------------------------------------------------
@@ -432,6 +432,7 @@ pub fn implemented_callables() -> impl Iterator<Item = &'static str> {
         "InvokeRoutine",
         "LocalValue",
         "Query",
+        "Aggregate",
         "Transaction",
     ];
 

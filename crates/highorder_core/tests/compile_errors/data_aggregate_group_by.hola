@@ -1,0 +1,18 @@
+// spec: query.md §7
+// tags: data aggregate compile-error
+// error: Aggregate.group_by must be a string or a list of strings
+// at: 11:19
+Memory {
+    Schema {
+        name: "todo"
+        Property { name: "owner" data_type: "string" }
+    }
+}
+
+Program {
+    Aggregate {
+        from: "memory.todo"
+        group_by: 1
+        into: "a"
+    }
+}
