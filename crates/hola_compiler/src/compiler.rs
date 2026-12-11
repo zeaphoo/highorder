@@ -1387,6 +1387,7 @@ impl<'r> Compiler<'r> {
             "Query" => return self.compile_query(node),
             "Aggregate" => return self.compile_aggregate(node),
             "Validate" | "ValidateLocals" => return self.compile_validate(node),
+            "ClearSession" | "Logout" => return self.compile_clear_session(node),
             "Transaction" => return self.compile_transaction(node),
             "InvokeFunction" => return self.compile_invoke_function(node),
             "InvokeAction" => return self.compile_invoke_action(node),
@@ -2292,6 +2293,47 @@ impl<'r> Compiler<'r> {
             index: Address::new(key_slot),
             value: Address::new(code_slot),
         });
+    }
+
+    /// `ClearSession` / `Logout`: reset every `Session` slot to its declared
+    /// initial value. Until `user` identity exists the two differ only in the
+    /// host's cookie handling, so the language-level part is the same.
+    fn compile_clear_session(&mut self, node: &ObjectNode) -> Result<Option<usize>, CompileError> {
+        let when = self.compile_condition(node)?;
+        let end = self.fresh_label();
+
+        if let Some(condition) = when {
+            self.jump_if_not_to(condition, end);
+        }
+
+        let session_defs = self
+            .memory
+            .iter()
+            .filter(|def| def.name.starts_with("session."))
+            .cloned()
+            .collect::<Vec<_>>();
+
+        for def in &session_defs {
+            let slot = *self
+                .globals
+                .get(&def.name)
+                .expect("every declaration has a global slot");
+            let hash = self.unit.insert_constant(def.initial.clone());
+            let value = self.alloc();
+            self.emit(Kind::Constant {
+                hash,
+                out: Output::keep(Address::new(value)),
+            });
+            self.emit(Kind::GlobalSet {
+                slot,
+                value: Address::new(value),
+            });
+        }
+
+        let out = self.emit_null();
+
+        self.place_label(end);
+        Ok(Some(out))
     }
 
     /// `Aggregate`: group the filtered rows and compute count/sum/min/max/avg.

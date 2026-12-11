@@ -1,0 +1,29 @@
+// spec: session.md §4
+// tags: session clear logout
+// output:
+// 5
+// 1
+// 7
+// 1
+Session {
+    Shape {
+        name: "wizard"
+        Property { name: "step" data_type: "int" default: 1 }
+    }
+}
+
+Program {
+    Update { to: "session.wizard" value: { step: 5 } into: "a" }
+    ConsoleOut { text: {{ str(locals.a.step) }} }
+
+    ClearSession { }
+    Load { from: "session.wizard" into: "b" }
+    ConsoleOut { text: {{ str(locals.b.step) }} }
+
+    Update { to: "session.wizard" value: { step: 7 } into: "c" }
+    ConsoleOut { text: {{ str(locals.c.step) }} }
+
+    Logout { }
+    Load { from: "session.wizard" into: "d" }
+    ConsoleOut { text: {{ str(locals.d.step) }} }
+}
