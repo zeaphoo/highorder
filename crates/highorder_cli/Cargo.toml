@@ -1,0 +1,10 @@
+[package]
+name = "highorder_cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The argument surface shared by `highorder` and `highorder-desktop`"
+
+[dependencies]
+clap.workspace = true
+highorder_core = { path = "../highorder_core" }
