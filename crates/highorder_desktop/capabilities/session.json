@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "session-windows",
+  "description": "Session windows: stream console output and accept one typed line. Nothing else.",
+  "windows": ["session-*"],
+  "permissions": ["core:default"]
+}

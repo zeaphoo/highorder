@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="zh">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>HighOrder</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+        background: #0f1115;
+        color: #e7e9ee;
+      }
+      body {
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0.6rem 1rem;
+        border-bottom: 1px solid #262b36;
+        font-size: 0.75rem;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: #7d8493;
+      }
+      #status {
+        padding: 0.15rem 0.5rem;
+        border: 1px solid #33507a;
+        color: #9dc1ff;
+      }
+      #status[data-state="done"] {
+        border-color: #2f6b4a;
+        color: #83d5a5;
+      }
+      #status[data-state="failed"],
+      #status[data-state="exit"] {
+        border-color: #7a3a3a;
+        color: #ff9c9c;
+      }
+      main {
+        flex: 1;
+        overflow: auto;
+        padding: 0.75rem 1rem;
+      }
+      pre {
+        margin: 0;
+        font-family: ui-monospace, "IBM Plex Mono", monospace;
+        font-size: 0.82rem;
+        line-height: 1.55;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      form {
+        display: flex;
+        gap: 0.5rem;
+        padding: 0.6rem 1rem;
+        border-top: 1px solid #262b36;
+        background: #12151b;
+      }
+      /* `display: flex` above beats the UA rule for `[hidden]`, so restore it:
+         the input row must not be visible before the program asks for a line. */
+      form[hidden] {
+        display: none;
+      }
+      input {
+        flex: 1;
+        padding: 0.45rem 0.6rem;
+        background: #0b0d11;
+        border: 1px solid #2b3240;
+        color: inherit;
+        font-family: ui-monospace, "IBM Plex Mono", monospace;
+        font-size: 0.82rem;
+        outline: none;
+      }
+      input:focus {
+        border-color: #4b6fa8;
+      }
+      input:disabled {
+        color: #5a6270;
+        background: #0e1116;
+      }
+      button {
+        padding: 0.45rem 0.9rem;
+        border: 1px solid #33507a;
+        background: #17233a;
+        color: #cfe1ff;
+        font-size: 0.8rem;
+        cursor: pointer;
+      }
+      button:disabled {
+        border-color: #262b36;
+        background: #14171d;
+        color: #5a6270;
+        cursor: default;
+      }
+      .hint {
+        color: #6b7382;
+        font-size: 0.7rem;
+        align-self: center;
+      }
+      header button {
+        padding: 0.2rem 0.6rem;
+        border: 1px solid #2b3240;
+        background: #14171d;
+        color: #cfe1ff;
+        font-size: 0.7rem;
+        cursor: pointer;
+      }
+      header button:disabled {
+        color: #5a6270;
+        cursor: default;
+      }
+      header .spacer {
+        flex: 1;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <span id="status">starting</span>
+      <span id="file"></span>
+      <span class="spacer"></span>
+      <button id="rerun" type="button" hidden>重新运行</button>
+      <button id="stop" type="button" hidden>停止</button>
+      <span class="hint" id="hint">关闭窗口即结束这个会话</span>
+    </header>
+
+    <main><pre id="out"></pre></main>
+
+    <form id="prompt" hidden>
+      <input id="line" autocomplete="off" spellcheck="false" placeholder="程序正在等待输入，回车发送" />
+      <button id="send" type="submit">发送</button>
+    </form>
+
+    <script>
+      // One page for every console window: the Program's output, a task's report,
+      // or a compile error. Rust decides which; the page only draws.
+      const out = document.getElementById('out')
+      const status = document.getElementById('status')
+      const hint = document.getElementById('hint')
+      const form = document.getElementById('prompt')
+      const line = document.getElementById('line')
+
+      let lastSeq = 0
+      let finished = false
+      let kind = 'task'
+      // idle (after a run), running, watching (a watch session between runs),
+      // ended (terminal, no watch).
+      let phase = 'idle'
+      const tauri = window.__TAURI__
+
+      function append(text) {
+        out.textContent += text
+        out.scrollTop = out.scrollHeight
+        // Keep the view pinned to the newest line.
+        out.parentElement.scrollTop = out.parentElement.scrollHeight
+      }
+
+      function setStatus(label, state) {
+        status.textContent = label
+        if (state) {
+          status.dataset.state = state
+        }
+      }
+
+      // Only a console run has Stop/Rerun: a task is one shot, and a failure has
+      // nothing to stop.
+      function showControls() {
+        const show = kind === 'run'
+        document.getElementById('stop').hidden = !show
+        document.getElementById('rerun').hidden = !show
+        applyPhase()
+      }
+
+      function applyPhase() {
+        if (kind !== 'run') {
+          return
+        }
+        document.getElementById('stop').disabled = phase === 'ended'
+        document.getElementById('rerun').disabled = phase === 'running'
+      }
+
+      function enableInput() {
+        if (finished) {
+          return
+        }
+        form.hidden = false
+        line.disabled = false
+        hint.textContent = '回车发送这一行'
+        line.focus()
+      }
+
+      function applyExit(payload) {
+        form.hidden = true
+        // The message itself is already in the transcript: Rust pushes it as a
+        // chunk *and* carries it on the exit event, so the page must not print it
+        // twice.
+
+        if (payload.watching) {
+          // A watch session: this run ended, another may follow. Stay open so
+          // the next run's output lands in the same window.
+          phase = 'watching'
+          finished = false
+          setStatus('watching', 'done')
+          hint.textContent = '改动文件会重新运行；按「停止」结束会话'
+          applyPhase()
+          return
+        }
+
+        if (finished) {
+          return
+        }
+        finished = true
+        phase = 'ended'
+        hint.textContent = '会话已结束，关闭窗口退出'
+        setStatus(
+          payload.code === 0 ? 'done' : payload.code ? `exit ${payload.code}` : 'failed',
+          payload.code === 0 ? 'done' : 'exit',
+        )
+        applyPhase()
+      }
+
+      function applyRunStart() {
+        phase = 'running'
+        finished = false
+        form.hidden = true
+        hint.textContent = '按「停止」取消这次运行'
+        setStatus('running', 'running')
+        applyPhase()
+      }
+
+      function acceptChunk(chunk) {
+        if (!chunk || chunk.seq <= lastSeq) {
+          return
+        }
+        lastSeq = chunk.seq
+        append(chunk.text)
+      }
+
+      async function boot() {
+        if (!tauri) {
+          setStatus('no bridge', 'failed')
+          append(
+            'This window was opened without the Tauri bridge; run it as the desktop app.\n',
+          )
+          return
+        }
+
+        // Listen first, then ask for the transcript: an event that arrives
+        // between the two is kept, and the snapshot's own seq numbers make the
+        // overlap harmless.
+        await tauri.event.listen('console://out', (event) => acceptChunk(event.payload))
+        await tauri.event.listen('console://input', () => enableInput())
+        await tauri.event.listen('console://exit', (event) => applyExit(event.payload))
+        await tauri.event.listen('console://run', () => applyRunStart())
+
+        const snapshot = await tauri.core.invoke('console_snapshot')
+        kind = snapshot.kind || 'task'
+        showControls()
+
+        for (const chunk of snapshot.chunks) {
+          acceptChunk(chunk)
+        }
+        if (snapshot.wanting_input) {
+          enableInput()
+        }
+        if (snapshot.exit) {
+          applyExit(snapshot.exit)
+        } else {
+          phase = 'running'
+          setStatus('running', 'running')
+          applyPhase()
+        }
+      }
+
+      document.getElementById('stop').addEventListener('click', async () => {
+        setStatus('stopping…', 'exit')
+        await tauri.core.invoke('console_stop')
+      })
+
+      document.getElementById('rerun').addEventListener('click', async () => {
+        await tauri.core.invoke('console_rerun')
+      })
+
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault()
+        if (finished || line.disabled) {
+          return
+        }
+        const text = line.value
+        line.value = ''
+        line.disabled = true
+        form.hidden = true
+        hint.textContent = '已发送'
+        const delivered = await tauri.core.invoke('console_input', { line: text })
+        if (!delivered) {
+          append('\n[the program was not waiting for input]\n')
+          finished = true
+          setStatus('input ignored', 'failed')
+        }
+      })
+
+      boot()
+    </script>
+  </body>
+</html>

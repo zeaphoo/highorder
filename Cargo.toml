@@ -1,5 +1,22 @@
 [workspace]
 members = ["crates/*"]
+# The desktop shell needs GTK/WebKit development packages; `cargo build` and
+# `cargo test` must not require them (same reason CI keeps it in its own job,
+# docs/desktop.md §6). Build it explicitly: `cargo build -p highorder_desktop`.
+# A new crate belongs in this list unless it has platform dependencies.
+default-members = [
+    "crates/highorder",
+    "crates/highorder_cli",
+    "crates/highorder_core",
+    "crates/hola_bytecode",
+    "crates/hola_compiler",
+    "crates/hola_core",
+    "crates/hola_http",
+    "crates/hola_parser",
+    "crates/hola_system",
+    "crates/hola_vm",
+    "crates/hola_wasm",
+]
 resolver = "2"
 
 [workspace.package]

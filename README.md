@@ -78,6 +78,8 @@ UI object set and the platform around it are still filling in.
 - [docs/hola/editor-support.md](docs/hola/editor-support.md) — one parser, also in the editor
 - [docs/webclient.md](docs/webclient.md) — the web client: one app, one element, one
   Tailwind root, served by the runtime (`cargo run -p highorder -- --assets apps/webapp/dist`)
+- [docs/desktop.md](docs/desktop.md) — the desktop shell (Tauri): same arguments as the CLI,
+  the terminal's output becomes a window
 
 ## License
 

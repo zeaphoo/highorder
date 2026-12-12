@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "launcher-window",
+  "description": "The launcher: events for the summary, and the native file/folder picker. No filesystem permission is needed — paths are read by the app itself.",
+  "windows": ["launcher"],
+  "permissions": ["core:default", "dialog:allow-open"]
+}

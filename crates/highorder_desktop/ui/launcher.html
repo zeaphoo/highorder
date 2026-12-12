@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="zh">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>HighOrder</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+        background: #0f1115;
+        color: #e7e9ee;
+      }
+      body {
+        margin: 0;
+        padding: 1.5rem clamp(1rem, 4vw, 2.5rem) 2.5rem;
+        line-height: 1.55;
+      }
+      h1 {
+        margin: 0;
+        font-size: 1.35rem;
+        letter-spacing: -0.01em;
+      }
+      h2 {
+        margin: 0 0 0.5rem;
+        font-size: 0.72rem;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #7d8493;
+      }
+      p {
+        margin: 0 0 0.75rem;
+      }
+      .muted {
+        color: #7d8493;
+        font-size: 0.82rem;
+      }
+      .row {
+        display: flex;
+        gap: 0.5rem;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      .top {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 1rem;
+        margin-bottom: 1.1rem;
+      }
+      section {
+        margin-top: 1.5rem;
+      }
+      form.pick {
+        display: flex;
+        gap: 0.5rem;
+      }
+      input[type="text"] {
+        flex: 1;
+        padding: 0.5rem 0.65rem;
+        background: #0b0d11;
+        border: 1px solid #2b3240;
+        color: inherit;
+        font-family: ui-monospace, "IBM Plex Mono", monospace;
+        font-size: 0.82rem;
+        outline: none;
+      }
+      input[type="text"]:focus {
+        border-color: #4b6fa8;
+      }
+      button {
+        padding: 0.45rem 0.85rem;
+        border: 1px solid #2b3240;
+        background: #14171d;
+        color: #cfe1ff;
+        font-size: 0.8rem;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      button:hover:not(:disabled) {
+        border-color: #4b6fa8;
+      }
+      button.primary {
+        border-color: #33507a;
+        background: #17233a;
+      }
+      button:disabled {
+        color: #5a6270;
+        cursor: default;
+      }
+      .card {
+        margin-top: 0.75rem;
+        border: 1px solid #232833;
+        background: #12151b;
+        padding: 0.85rem 1rem;
+      }
+      .card h3 {
+        margin: 0 0 0.35rem;
+        font-size: 0.95rem;
+        font-weight: 600;
+        word-break: break-all;
+      }
+      .badge {
+        display: inline-block;
+        padding: 0.05rem 0.4rem;
+        border: 1px solid #2b3240;
+        color: #8ea2c0;
+        font-size: 0.68rem;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+      }
+      ul {
+        margin: 0.25rem 0 0;
+        padding: 0;
+        list-style: none;
+      }
+      li {
+        display: flex;
+        gap: 0.5rem;
+        align-items: center;
+        padding: 0.3rem 0;
+        border-top: 1px solid #1c212b;
+        font-family: ui-monospace, "IBM Plex Mono", monospace;
+        font-size: 0.8rem;
+      }
+      li:first-child {
+        border-top: none;
+      }
+      li .name {
+        flex: 1;
+        word-break: break-all;
+      }
+      li .meta {
+        color: #7d8493;
+      }
+      code {
+        font-family: ui-monospace, "IBM Plex Mono", monospace;
+        font-size: 0.78rem;
+      }
+      pre {
+        margin: 0.4rem 0 0;
+        padding: 0.55rem 0.7rem;
+        background: #0b0d11;
+        border: 1px solid #232833;
+        overflow-x: auto;
+        font-family: ui-monospace, "IBM Plex Mono", monospace;
+        font-size: 0.78rem;
+      }
+      .error {
+        border-left: 2px solid #7a3a3a;
+        padding-left: 0.7rem;
+        color: #ffb0b0;
+        white-space: pre-wrap;
+      }
+      .warn {
+        border-left: 2px solid #6b5a2a;
+        padding-left: 0.7rem;
+        color: #e2ce9a;
+        white-space: pre-wrap;
+        font-size: 0.8rem;
+      }
+      .empty {
+        color: #5a6270;
+        font-size: 0.82rem;
+      }
+      .status-running {
+        color: #83d5a5;
+      }
+      .status-exit {
+        color: #ff9c9c;
+      }
+      .status-stopped {
+        color: #7d8493;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="top">
+      <h1>HighOrder</h1>
+      <span class="muted">拖入文件或目录，或者从下面选。参数与 <code>highorder</code> 相同。</span>
+    </div>
+
+    <form class="pick" id="pick">
+      <input id="path" type="text" autofocus spellcheck="false" placeholder="/path/to/app.hola 或 /path/to/shop/" />
+      <button class="primary" type="submit">打开</button>
+      <button type="button" id="pick-file">选择文件…</button>
+      <button type="button" id="pick-folder">选择目录…</button>
+    </form>
+
+    <p class="muted" id="hint">支持 <code>.hola</code> 文件、目录，以及 <code>.hob</code> 构建产物。</p>
+    <div id="error" class="error" hidden></div>
+    <div id="warnings" hidden></div>
+
+    <section id="summary" hidden>
+      <h2>这个输入里有什么</h2>
+      <div class="card">
+        <h3 id="input-name"></h3>
+        <p class="muted">
+          <span class="badge" id="input-kind"></span>
+          <span id="input-modes"></span>
+        </p>
+
+        <div id="programs-block" hidden>
+          <h2>Programs</h2>
+          <ul id="programs"></ul>
+        </div>
+
+        <div id="pages-block" hidden>
+          <h2>Pages</h2>
+          <ul id="pages"></ul>
+        </div>
+
+        <div id="services-block" hidden>
+          <h2>Services</h2>
+          <ul id="services"></ul>
+        </div>
+
+        <div id="serve-block" hidden>
+          <h2>Serve</h2>
+          <ul id="serve"></ul>
+        </div>
+
+        <div class="row" style="margin-top: 0.9rem">
+          <button class="primary" id="serve-button" type="button" hidden>作为应用打开</button>
+          <span class="muted" id="command"></span>
+        </div>
+      </div>
+    </section>
+
+    <section id="sessions-section">
+      <h2>会话</h2>
+      <ul id="sessions"></ul>
+      <p class="empty" id="sessions-empty">还没有会话。每个会话是独立窗口，也是独立进程。</p>
+    </section>
+
+    <section id="recents-section">
+      <div class="row" style="justify-content: space-between">
+        <h2>最近打开</h2>
+        <button id="forget" type="button">清空</button>
+      </div>
+      <ul id="recents"></ul>
+      <p class="empty" id="recents-empty">还没有记录。</p>
+    </section>
+
+    <script>
+      // The launcher only turns "a path" into "a session": describe() for the
+      // table of contents, then the same argv the CLI would take.
+      const tauri = window.__TAURI__
+      const input = document.getElementById('path')
+      const hint = document.getElementById('hint')
+      const errorBox = document.getElementById('error')
+      const warnings = document.getElementById('warnings')
+      const summaryBox = document.getElementById('summary')
+
+      let current = null
+
+      function showError(message) {
+        if (!message) {
+          errorBox.hidden = true
+          errorBox.textContent = ''
+          return
+        }
+        errorBox.hidden = false
+        errorBox.textContent = message
+      }
+
+      function showWarnings(list) {
+        if (!list || list.length === 0) {
+          warnings.hidden = true
+          warnings.innerHTML = ''
+          return
+        }
+        warnings.hidden = false
+        warnings.className = 'warn'
+        warnings.textContent = list.join('\n')
+      }
+
+      function clearList(id) {
+        document.getElementById(id).innerHTML = ''
+      }
+
+      function addRow(listId, name, meta, action) {
+        const row = document.createElement('li')
+        const label = document.createElement('span')
+        label.className = 'name'
+        label.textContent = name
+        row.append(label)
+
+        if (meta) {
+          const metaNode = document.createElement('span')
+          metaNode.className = 'meta'
+          metaNode.textContent = meta
+          row.append(metaNode)
+        }
+
+        if (action) {
+          const button = document.createElement('button')
+          button.type = 'button'
+          button.textContent = action.label
+          button.addEventListener('click', action.run)
+          row.append(button)
+        }
+
+        document.getElementById(listId).append(row)
+      }
+
+      function commandLine(program) {
+        if (!current) {
+          return ''
+        }
+        let line = current.input
+        if (current.serveMode) {
+          line += ' --serve'
+        } else if (program) {
+          line += ` --program ${program}`
+        }
+        return line
+      }
+
+      function renderSummary(summary) {
+        current = summary
+        showError('')
+        showWarnings(summary.warnings)
+        summaryBox.hidden = false
+
+        document.getElementById('input-name').textContent = summary.input
+        document.getElementById('input-kind').textContent = summary.is_directory ? 'directory' : 'file'
+
+        const modes = []
+        if (summary.programs.length) {
+          modes.push(`${summary.programs.length} program(s)`)
+        }
+        if (summary.pages.length) {
+          modes.push(`${summary.pages.length} page(s)`)
+        }
+        if (summary.services.length) {
+          modes.push(`${summary.services.length} service(s)`)
+        }
+        if (summary.migrations.length) {
+          modes.push(`${summary.migrations.length} migration(s)`)
+        }
+        document.getElementById('input-modes').textContent = modes.join(' · ') || 'nothing runnable'
+
+        clearList('programs')
+        document.getElementById('programs-block').hidden = summary.programs.length === 0
+        for (const program of summary.programs) {
+          const run = () => start(summary.input, program.named ? program.name : null, false)
+          addRow('programs', program.name, program.named ? '' : 'unnamed', { label: '运行', run })
+        }
+
+        clearList('pages')
+        document.getElementById('pages-block').hidden = summary.pages.length === 0
+        for (const page of summary.pages) {
+          addRow('pages', page.route, page.name)
+        }
+
+        clearList('services')
+        document.getElementById('services-block').hidden = summary.services.length === 0
+        for (const service of summary.services) {
+          addRow('services', service.path, service.method)
+        }
+
+        clearList('serve')
+        const serve = summary.serve
+        document.getElementById('serve-block').hidden = !serve
+        if (serve) {
+          if (serve.website) {
+            addRow('serve', serve.website, 'website')
+          }
+          if (serve.static_dir) {
+            addRow('serve', serve.static_dir, 'static')
+          }
+          if (serve.websocket) {
+            addRow('serve', '/_ho/api/ws', 'websocket')
+          }
+        }
+
+        const servable =
+          summary.pages.length > 0 || summary.services.length > 0 || Boolean(summary.serve)
+        const serveButton = document.getElementById('serve-button')
+        serveButton.hidden = !servable
+        serveButton.onclick = () => start(summary.input, null, true)
+
+        // The line the user could paste into a terminal. An application-only
+        // input has no Program to name, so it always says `--serve`.
+        let command
+        if (summary.programs.length === 0) {
+          command = `等价命令：highorder ${summary.input} --serve`
+        } else if (summary.programs.length === 1 && !summary.programs[0].named) {
+          command = `等价命令：highorder ${summary.input}${servable ? '   （或 --serve）' : ''}`
+        } else {
+          command = `等价命令：highorder ${summary.input} --program <name>${servable ? '   （或 --serve）' : ''}`
+        }
+        document.getElementById('command').textContent = command
+      }
+
+      async function describe(path) {
+        showError('')
+        hint.textContent = '正在读取…'
+        try {
+          const summary = await tauri.core.invoke('launcher_describe', { input: path })
+          renderSummary(summary)
+          await refreshRecents()
+          hint.textContent = '支持 .hola 文件、目录，以及 .hob 构建产物。'
+        } catch (error) {
+          summaryBox.hidden = true
+          showWarnings([])
+          showError(String(error))
+          hint.textContent = '支持 .hola 文件、目录，以及 .hob 构建产物。'
+        }
+      }
+
+      async function start(path, program, serve) {
+        try {
+          await tauri.core.invoke('launcher_start', { input: path, program, serve })
+          await refreshSessions()
+          await refreshRecents()
+        } catch (error) {
+          showError(String(error))
+        }
+      }
+
+      async function refreshSessions() {
+        const sessions = await tauri.core.invoke('launcher_sessions')
+        const list = document.getElementById('sessions')
+        list.innerHTML = ''
+        document.getElementById('sessions-empty').hidden = sessions.length > 0
+
+        for (const session of sessions) {
+          const row = document.createElement('li')
+          const name = document.createElement('span')
+          name.className = 'name'
+          name.textContent = session.input
+          row.append(name)
+
+          const status = document.createElement('span')
+          status.className = `meta status-${session.running ? 'running' : session.status.startsWith('exit') ? 'exit' : 'stopped'}`
+          status.textContent = session.status
+          row.append(status)
+
+          if (session.running) {
+            const stop = document.createElement('button')
+            stop.type = 'button'
+            stop.textContent = '停止'
+            stop.addEventListener('click', async () => {
+              await tauri.core.invoke('launcher_stop', { id: session.id })
+              await refreshSessions()
+            })
+            row.append(stop)
+          }
+
+          list.append(row)
+        }
+      }
+
+      async function refreshRecents() {
+        const recents = await tauri.core.invoke('launcher_recents')
+        const list = document.getElementById('recents')
+        list.innerHTML = ''
+        document.getElementById('recents-empty').hidden = recents.length > 0
+
+        for (const recent of recents) {
+          const row = document.createElement('li')
+          const name = document.createElement('span')
+          name.className = 'name'
+          name.textContent = recent.input
+          row.append(name)
+
+          const meta = document.createElement('span')
+          meta.className = 'meta'
+          meta.textContent = recent.kind
+          row.append(meta)
+
+          const open = document.createElement('button')
+          open.type = 'button'
+          open.textContent = '打开'
+          open.addEventListener('click', () => {
+            input.value = recent.input
+            describe(recent.input)
+          })
+          row.append(open)
+
+          list.append(row)
+        }
+      }
+
+      document.getElementById('pick').addEventListener('submit', (event) => {
+        event.preventDefault()
+        const path = input.value.trim()
+        if (path) {
+          describe(path)
+        }
+      })
+
+      document.getElementById('pick-file').addEventListener('click', async () => {
+        const path = await tauri.core.invoke('launcher_pick', { kind: 'file' })
+        if (path) {
+          input.value = path
+          describe(path)
+        }
+      })
+
+      document.getElementById('pick-folder').addEventListener('click', async () => {
+        const path = await tauri.core.invoke('launcher_pick', { kind: 'folder' })
+        if (path) {
+          input.value = path
+          describe(path)
+        }
+      })
+
+      document.getElementById('forget').addEventListener('click', async () => {
+        await tauri.core.invoke('launcher_forget')
+        await refreshRecents()
+      })
+
+      async function boot() {
+        if (!tauri) {
+          showError('This window was opened without the Tauri bridge; run it as the desktop app.')
+          return
+        }
+
+        // A file dropped on the window is described by Rust and published here,
+        // so the drop path and the picker path share one renderer.
+        await tauri.event.listen('launcher://selection', async (event) => {
+          input.value = event.payload.input
+          renderSummary(event.payload)
+          await refreshRecents()
+        })
+        await tauri.event.listen('launcher://error', (event) => {
+          showError(String(event.payload))
+        })
+
+        await refreshSessions()
+        await refreshRecents()
+        setInterval(refreshSessions, 1000)
+      }
+
+      boot()
+    </script>
+  </body>
+</html>

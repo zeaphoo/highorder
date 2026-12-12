@@ -1,0 +1,27 @@
+[package]
+name = "highorder_desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "HighOrder desktop shell: the same input as the CLI, a window instead of a terminal"
+
+[[bin]]
+name = "highorder-desktop"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+anyhow.workspace = true
+highorder_cli = { path = "../highorder_cli" }
+highorder_core = { path = "../highorder_core" }
+hola_bytecode = { path = "../hola_bytecode" }
+hola_system = { path = "../hola_system" }
+rusqlite = { version = "0.39", features = ["bundled"] }
+serde.workspace = true
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
