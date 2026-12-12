@@ -40,7 +40,7 @@
 | `CreateObject` / `UpdateObject` / `DeleteObject` | [data-objects.md](./data-objects.md) §3 | ✅ Memory/Session/Store；字段校验、`if_version`、`unique` 已实现 |
 | `Load` / `Save` / `Update` | [data-model.md](./data-model.md) §6.1 | ✅ Memory 上实现 |
 | `Transaction` | [data-objects.md](./data-objects.md) §4 | ✅ 快照/回滚、两种步骤写法、白名单、`results`、`idempotency_key`（跨执行保留表） |
-| 数据模型（`Shape`/`Schema`/`Property`/`data_type`/`_id`/版本/权限）与三个容器（`Memory`/`Session`/`Store`） | [data-model.md](./data-model.md) | ✅ 三容器、跨执行快照、JSON/SQLite/内存后端、HTTP cookie 会话、Session JSON 后端、`Schema.index` 引用检查 |
+| 数据模型（`Shape`/`Schema`/`Property`/`data_type`/`_id`/版本/权限）与三个容器（`Memory`/`Session`/`Store`） | [data-model.md](./data-model.md) | ✅ 三容器、跨执行快照、JSON/SQLite/内存后端、HTTP cookie 会话、Session JSON/SQLite 后端、`Schema.index` 引用检查 |
 | 迁移（`Migration`、`pending`、分批/幂等/记账、空库基线） | [migration.md](./migration.md) | ✅ 合成单批 Program、`highorder migrate`、顺序/幂等/记账/基线/暂停、失败行 ID 报告 |
 | `Format` / `Expr` | [query-objects.md](./query-objects.md) §1.5 | ✅ `Expr` 解析为表达式、`Format` 命名模板；`DatetimeFormat` 仍为未实现兼容名 |
 | 失败（`on_error` / `OnError` / `error` / `Assert`） | [failure.md](./failure.md) | ✅ 分类、同形形式、冒泡、`when`/`rethrow`、`Assert` 不可捕获；顶层失败报告覆盖 HTTP/WS，CLI 仍文本 |

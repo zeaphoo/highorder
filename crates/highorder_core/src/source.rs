@@ -72,6 +72,24 @@ pub fn watch_files(path: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(files)
 }
 
+/// Poll an input until its content fingerprint changes, then return the new one.
+///
+/// The one watcher in the tree (`docs/desktop.md` §4): the CLI's `--watch` loop
+/// and the desktop's watch session both call this, so "terminal re-runs, window
+/// does not" cannot happen. A half-written file, a deleted directory or an
+/// editor's rename must not stop the loop: the next poll sees the settled state.
+pub async fn wait_for_change(input: &Path, previous: u64) -> u64 {
+    loop {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+
+        match fingerprint(input) {
+            Ok(next) if next != previous => return next,
+            Ok(_) => {}
+            Err(_) => {}
+        }
+    }
+}
+
 /// A content fingerprint of every file [`watch_files`] returns.
 ///
 /// Paths are hashed together with bytes, so adding, deleting or renaming a
@@ -161,6 +179,42 @@ mod tests {
         let third = fingerprint(&directory).unwrap();
         assert_ne!(second, third);
 
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_change_wakes_the_watcher() {
+        let directory = std::env::temp_dir().join(format!(
+            "highorder-watch-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&directory).unwrap();
+        let file = directory.join("app.hola");
+        fs::write(&file, "Program { }").unwrap();
+
+        let first = fingerprint(&directory).unwrap();
+        let writer = directory.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            fs::write(
+                writer.join("app.hola"),
+                "Program { ConsoleOut { text: \"x\" } }",
+            )
+            .unwrap();
+        });
+
+        let next = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            wait_for_change(&directory, first),
+        )
+        .await
+        .expect("the watcher should notice the write");
+
+        assert_ne!(next, first);
         fs::remove_dir_all(directory).unwrap();
     }
 

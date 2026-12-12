@@ -977,6 +977,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_sqlite_session_backend_round_trips_through_the_state() {
+        let path = std::env::temp_dir().join(format!(
+            "highorder-state-sessions-{}-{}.sqlite",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let mut state = AppState::new(None);
+        state
+            .attach_session_backend(std::sync::Arc::new(
+                crate::sessions::SqliteSessionBackend::new(&path),
+            ))
+            .await;
+
+        let mut data = BTreeMap::new();
+        data.insert("session.step".to_owned(), Value::integer(4));
+        state
+            .save_session_for("s1".to_owned(), data.clone(), Some("u_2".to_owned()))
+            .await;
+
+        let mut reopened = AppState::new(None);
+        reopened
+            .attach_session_backend(crate::sessions::backend_for(&path))
+            .await;
+        assert_eq!(reopened.session("s1").await, data);
+        assert_eq!(
+            reopened.session_identity("s1").await.as_deref(),
+            Some("u_2")
+        );
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[tokio::test]
     async fn capacity_evicts_the_least_recently_used_session() {
         let state = AppState::new(None).with_session_capacity(2);
 

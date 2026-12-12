@@ -1,5 +1,6 @@
 //! HTTP server lifecycle.
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use hola_bytecode::handler::RuntimeContext;
@@ -11,12 +12,112 @@ use crate::config::ServerConfig;
 use crate::router::router;
 use crate::state::{AppState, ModalApp, PageApp, PageEventApp, ServiceApp};
 
+/// A server that is running, owned by whoever started it.
+///
+/// `serve` waits for ctrl-c and never returns while the server is up; an
+/// embedding host (the desktop shell, a test) needs the bound address and a way
+/// to stop, so the same assembly returns a handle instead.
+///
+/// ```no_run
+/// # async fn run(config: highorder_core::ServerConfig) -> anyhow::Result<()> {
+/// let (stop, stopped) = tokio::sync::oneshot::channel();
+/// let server = highorder_core::serve_with(config, None, stopped).await?;
+/// println!("{}", server.url()); // http://127.0.0.1:54321
+/// let _ = stop.send(()); // graceful shutdown
+/// server.join().await?;
+/// # Ok(()) }
+/// ```
+pub struct ServeHandle {
+    addr: SocketAddr,
+    join: tokio::task::JoinHandle<anyhow::Result<()>>,
+}
+
+impl ServeHandle {
+    /// The address actually bound, which is what `--port 0` needs.
+    #[inline]
+    pub fn addr(&self) -> SocketAddr {
+        self.addr
+    }
+
+    /// A URL a browser on this machine can open.
+    ///
+    /// A server bound to `0.0.0.0` or `::` is reachable on loopback, so the
+    /// returned URL says loopback instead of a wildcard nobody can navigate to.
+    pub fn url(&self) -> String {
+        let ip = self.addr.ip();
+        let host = if ip.is_unspecified() {
+            if ip.is_ipv6() {
+                "::1".to_owned()
+            } else {
+                "127.0.0.1".to_owned()
+            }
+        } else if ip.is_ipv6() {
+            format!("[{ip}]")
+        } else {
+            ip.to_string()
+        };
+        format!("http://{host}:{}/", self.addr.port())
+    }
+
+    /// Whether the server task has already stopped.
+    #[inline]
+    pub fn is_finished(&self) -> bool {
+        self.join.is_finished()
+    }
+
+    /// Wait for the server to stop; an I/O failure inside the accept loop is
+    /// returned here rather than being lost in the background.
+    pub async fn join(self) -> anyhow::Result<()> {
+        self.join
+            .await
+            .map_err(|error| anyhow::anyhow!("the server task ended unexpectedly: {error}"))??;
+        Ok(())
+    }
+}
+
 /// Runs the HighOrder HTTP server until a shutdown signal is received.
 ///
 /// The program named in the configuration is compiled once, here; every request
 /// then gets a machine of its own (`docs/hola/vm-architecture.md` §0).
 pub async fn serve(config: ServerConfig) -> anyhow::Result<()> {
-    let addr = config.socket_addr()?;
+    let (stop, stopped) = tokio::sync::oneshot::channel();
+    let signals = tokio::spawn(async move {
+        shutdown_signal().await;
+        let _ = stop.send(());
+    });
+
+    match serve_with(config, None, stopped).await {
+        Ok(server) => {
+            let result = server.join().await;
+            signals.abort();
+            result
+        }
+        Err(error) => {
+            signals.abort();
+            Err(error)
+        }
+    }
+}
+
+/// Start the server, with an optional pre-bound listener and an explicit stop.
+///
+/// `listener` is `None` for the CLI, which binds late — after compiling, so a
+/// bad input does not occupy a port. A host that must know the port first (the
+/// desktop shell binds `127.0.0.1:0` and opens a window at that URL) passes its
+/// own listener; assembly still happens before the router is served, so a
+/// compile error surfaces from this call either way.
+///
+/// `shutdown` resolves when the caller wants the server to stop. Dropping the
+/// sender also stops it, so a dying window cannot leave a listener behind.
+pub async fn serve_with(
+    config: ServerConfig,
+    listener: Option<tokio::net::TcpListener>,
+    shutdown: tokio::sync::oneshot::Receiver<()>,
+) -> anyhow::Result<ServeHandle> {
+    let requested = match &listener {
+        Some(listener) => listener.local_addr()?,
+        None => config.socket_addr()?,
+    };
 
     // One process owns one store. Take the filesystem lock before compiling or
     // binding, so a second server exits with a clear error instead of racing
@@ -116,10 +217,10 @@ pub async fn serve(config: ServerConfig) -> anyhow::Result<()> {
     if let Some(path) = config.session_store() {
         tracing::info!(
             sessions = %path.display(),
-            "persisting the HTTP session table to JSON"
+            "persisting the HTTP session table (the extension selects JSON or SQLite)"
         );
         state
-            .attach_session_backend(Arc::new(crate::sessions::JsonSessionBackend::new(path)))
+            .attach_session_backend(crate::sessions::backend_for(path))
             .await;
     }
 
@@ -134,15 +235,27 @@ pub async fn serve(config: ServerConfig) -> anyhow::Result<()> {
         state = state.with_assets(dir);
     }
 
-    let listener = tokio::net::TcpListener::bind(addr).await?;
-    tracing::info!("highorder listening on http://{}", listener.local_addr()?);
+    let listener = match listener {
+        Some(listener) => listener,
+        None => tokio::net::TcpListener::bind(requested).await?,
+    };
+    let addr = listener.local_addr()?;
+    tracing::info!("highorder listening on http://{}", addr);
 
-    axum::serve(listener, router(state))
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    let join = tokio::spawn(async move {
+        axum::serve(listener, router(state))
+            .with_graceful_shutdown(async move {
+                // A dropped sender means the owner is gone: stop as well.
+                let _ = shutdown.await;
+            })
+            .await
+            .map_err(anyhow::Error::from)?;
 
-    tracing::info!("highorder stopped");
-    Ok(())
+        tracing::info!("highorder stopped");
+        Ok::<(), anyhow::Error>(())
+    });
+
+    Ok(ServeHandle { addr, join })
 }
 
 /// Compile a file into the main `Program` app and every `Page` app.
@@ -342,5 +455,82 @@ Service { method: "GET" path: "/api/hello" result: "ok" }
             "{error}"
         );
         let _ = std::fs::remove_dir_all(directory);
+    }
+
+    /// One request, one connection, closed by `Connection: close`.
+    async fn http_get(addr: std::net::SocketAddr, path: &str) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let mut stream = tokio::net::TcpStream::connect(addr)
+            .await
+            .expect("the server should accept connections");
+        let request = format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+        stream.write_all(request.as_bytes()).await.unwrap();
+
+        let mut response = Vec::new();
+        stream.read_to_end(&mut response).await.unwrap();
+        String::from_utf8_lossy(&response).into_owned()
+    }
+
+    #[tokio::test]
+    async fn a_provided_listener_decides_the_port_and_can_be_stopped() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let bound = listener.local_addr().unwrap();
+
+        // The configuration's port is deliberately wrong: a caller that brings a
+        // listener has already decided where the server lives.
+        let (stop, stopped) = tokio::sync::oneshot::channel();
+        let server = serve_with(ServerConfig::new("127.0.0.1", 1), Some(listener), stopped)
+            .await
+            .expect("the listener should be served");
+
+        assert_eq!(server.addr(), bound);
+        assert_eq!(server.url(), format!("http://127.0.0.1:{}/", bound.port()));
+
+        let response = http_get(bound, "/health").await;
+        assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+
+        stop.send(()).unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), server.join())
+            .await
+            .expect("a shutdown signal should stop the server")
+            .expect("the server should stop cleanly");
+
+        // The port is free again, so a restarted session can take it back.
+        assert!(tokio::net::TcpListener::bind(bound).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn dropping_the_owner_stops_the_server() {
+        let (_, stopped) = tokio::sync::oneshot::channel::<()>();
+        let server = serve_with(ServerConfig::new("127.0.0.1", 0), None, stopped)
+            .await
+            .expect("the server should start");
+        let addr = server.addr();
+
+        // `stopped` is dropped here: a closed window must not leave a listener.
+        tokio::time::timeout(std::time::Duration::from_secs(5), server.join())
+            .await
+            .expect("a dropped sender should stop the server")
+            .expect("the server should stop cleanly");
+        assert!(tokio::net::TcpListener::bind(addr).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_wildcard_bind_is_reported_as_a_loopback_url() {
+        let (stop, stopped) = tokio::sync::oneshot::channel();
+        let server = serve_with(ServerConfig::new("0.0.0.0", 0), None, stopped)
+            .await
+            .expect("the wildcard bind should work");
+
+        assert_eq!(server.addr().ip().to_string(), "0.0.0.0");
+        assert!(
+            server.url().starts_with("http://127.0.0.1:"),
+            "{}",
+            server.url()
+        );
+
+        let _ = stop.send(());
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), server.join()).await;
     }
 }

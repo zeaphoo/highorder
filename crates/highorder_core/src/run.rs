@@ -100,6 +100,19 @@ pub async fn run_file_with_console<C: Console + Send + Sync + 'static>(
     options: RunOptions<'_>,
     console: Shared<C>,
 ) -> Result<i32, RunError> {
+    run_file_with_console_and_cancel(options, console, CancelFlag::new()).await
+}
+
+/// [`run_file_with_console`], with the caller owning the cancel flag.
+///
+/// A host that can show a Stop button (the desktop shell) needs the same flag
+/// the machine checks, so it can end a run that is waiting on input or looping.
+/// The flag is per execution, not per console: a rerun gets a fresh one.
+pub async fn run_file_with_console_and_cancel<C: Console + Send + Sync + 'static>(
+    options: RunOptions<'_>,
+    console: Shared<C>,
+    cancel: CancelFlag,
+) -> Result<i32, RunError> {
     let display = options.file.display();
 
     // Checked against what this process can actually install, so a command
@@ -162,20 +175,15 @@ pub async fn run_file_with_console<C: Console + Send + Sync + 'static>(
     let session = load_snapshot(options.session)?;
     let store = load_snapshot(options.store)?;
 
-    let (_, next_session, next_store) = execute_with_data(
-        Arc::new(app),
-        CancelFlag::new(),
-        Limits::default(),
-        &session,
-        &store,
-    )
-    .await
-    .map_err(|error| match error {
-        // A VM error already names the file it was compiled from; adding
-        // `display` again would print the path twice.
-        crate::execute::ExecError::Vm(error) => RunError::runtime(error.to_string()),
-        other => RunError::runtime(format!("{display}: {other}")),
-    })?;
+    let (_, next_session, next_store) =
+        execute_with_data(Arc::new(app), cancel, Limits::default(), &session, &store)
+            .await
+            .map_err(|error| match error {
+                // A VM error already names the file it was compiled from; adding
+                // `display` again would print the path twice.
+                crate::execute::ExecError::Vm(error) => RunError::runtime(error.to_string()),
+                other => RunError::runtime(format!("{display}: {other}")),
+            })?;
 
     save_snapshot(options.session, &next_session)?;
     save_snapshot(options.store, &next_store)?;

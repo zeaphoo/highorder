@@ -14,7 +14,7 @@ pub struct ServerConfig {
     assets: Option<PathBuf>,
     /// The JSON file backing the Store, when one is configured.
     store: Option<PathBuf>,
-    /// The JSON file backing the server's session table, when configured.
+    /// The file backing the server's session table (JSON, or SQLite by extension).
     session_store: Option<PathBuf>,
     /// Maximum request body in bytes.
     max_body_bytes: usize,
@@ -65,6 +65,18 @@ impl ServerConfig {
             allowed_origins: Vec::new(),
             auth_token: None,
         }
+    }
+
+    /// The host the server binds to.
+    #[inline]
+    pub fn host(&self) -> &str {
+        &self.host
+    }
+
+    /// The port the server binds to (`0` asks the operating system to pick one).
+    #[inline]
+    pub fn port(&self) -> u16 {
+        self.port
     }
 
     /// Serve the program in `path` on `/run`.

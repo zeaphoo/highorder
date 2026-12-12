@@ -163,9 +163,11 @@ HTTP 宿主的身份头是 `X-HighOrder-User` / `-Name` / `-Roles`，可选 toke
 
 ## 7. 后端与未定
 
-- **会话后端**：默认进程内；`JsonSessionBackend`（`--session-store`）提供单节点持久化；
-  外部 Redis 等实现同一 `SessionBackend` trait 即可。语言不规定位置，只要求
-  "过期与会话内唯一"两条语义不变；
+- **会话后端**：默认进程内；`--session-store` 提供单节点持久化，**扩展名决定后端**：
+  `.sqlite` / `.sqlite3` / `.db` 走 `SqliteSessionBackend`（WAL + 单事务整表替换），
+  其他走 `JsonSessionBackend`（原子替换）；外部 Redis 等实现同一 `SessionBackend`
+  trait 即可。语言不规定位置，只要求"过期与会话内唯一"两条语义不变（实现：
+  `crates/highorder_core/src/sessions.rs`）；
 - **身份头**：`X-HighOrder-User` 是登录名，`X-HighOrder-Name` 是显示名，
   `X-HighOrder-Roles` 是逗号分隔角色；没有 `X-HighOrder-User` 即匿名。
 - **`session.` 与 `memory.` / `object.` 的重名检查**：现在规定"跨容器唯一"（三个前缀一起），
