@@ -25,11 +25,11 @@
 |---|---|---|---|
 | `"1 + 2"` | 字符串字面量 | Hola 解析器 | ✅ 不会自动求值 |
 | `{{ 1 + 2 }}` | **唯一规范表达式** | Hola parser → 编译器 → VM | ✅ 全语法；编辑器复用同一 parser |
-| `Expr { expr: "1 + 2" }` | 保留的内置表达式对象 | 尚未接入 | 📝 保留对象，不是第二套语法 |
+| `Expr { expr: "1 + 2" }` | 兼容表达式对象 | 统一 parser | ✅ 不是第二套语法 |
 | `filter: {{ it.done == true }}` | 查询过滤（**已规范化**） | Hola 编译器 | ✅ 见 [query.md](./query.md) |
 | `formula: "..."` | 派生字段兼容槽位 | 无求值器 | ❌ 不实现；不产生效果 |
 | `condition: "..."` | 条件兼容槽位 | 无求值器 | ❌ 不实现；不产生效果 |
-| `Format { format: "{it.name}" }` | 保留的模板对象 | 尚未接入 | 📝 模板，不是表达式 |
+| `Format { format: "{it.name}" }` | 兼容模板对象 | 命名占位符展开 | ✅ 模板，不是表达式 |
 
 所以规范上只有**一种表达式语法**：`{{ ... }}`。
 `Expr` 是对象层的特殊载体，`Format` 是模板；旧字符串槽位只用于兼容。
@@ -315,12 +315,12 @@ arguments       = expression { "," expression } ;
 | 变量 | 是什么 | 在哪存在 | 可写吗 | 状态 |
 |---|---|---|---|---|
 | `locals` | 当前对象作用域的局部值 | 全程序 | `into:` 写 | ✅ 已实现（`Program.locals`，[design.md](./design.md) §2.1） |
-| `user` | 当前请求的身份 | 全程序 | ❌ 只读 | ✅ 默认匿名 + 宿主注入（[session.md](./session.md) §3）；HTTP 认证 📝 |
-| `it` | 当前行 / 元素 | `Query.filter`、`Aggregate.filter`、`Each` 体、`Foreach` 体 | ❌ | 📝 [flow.md](./flow.md) §3.3、[query.md](./query.md) §3 |
-| `it_index` | `Foreach` 当前行序号（从 0 开始） | `Foreach` 体（渲染位置） | ❌ | 📝 [page.md](./page.md) §2.2 |
-| `error` | 当前失败的描述 | `on_error` 体 | ❌ | 📝 [failure.md](./failure.md) §6 |
-| `values` | 整页表单的当前值（输入对象的 `name` → 值） | **事件处理器** | ❌ 只读 | 📝 [page.md](./page.md) §4.3 |
-| `meta` | 触发节点的参数快照（客户端原样回传） | **事件处理器** | ❌ 只读 | 📝 [page.md](./page.md) §4.2 |
+| `user` | 当前请求的身份 | 全程序 | ❌ 只读 | ✅ 默认匿名 + 宿主注入 + HTTP 身份头/吊销（[session.md](./session.md) §3） |
+| `it` | 当前行 / 元素 | `Query.filter`、`Aggregate.filter`、`Each` 体、`Foreach` 体 | ❌ | ✅ [flow.md](./flow.md) §3.3、[query.md](./query.md) §3 |
+| `it_index` | `Foreach` 当前行序号（从 0 开始） | `Foreach` 体（渲染位置） | ❌ | ✅ [page.md](./page.md) §2.2 |
+| `error` | 当前失败的描述 | `on_error` 体 | ❌ | ✅ [failure.md](./failure.md) §6 |
+| `values` | 整页表单的当前值（输入对象的 `name` → 值） | **事件处理器** | ❌ 只读 | ✅ [page.md](./page.md) §4.3 |
+| `meta` | 触发节点的参数快照（客户端原样回传） | **事件处理器** | ❌ 只读 | ✅ [page.md](./page.md) §4.2 |
 
 **一个根变量只有在它出现的位置真的会绑定它时才存在**；在这七个之外写任何一个名字都是
 编译期错误（`unknown variable`），不是 `null`。
@@ -404,11 +404,11 @@ arguments       = expression { "," expression } ;
 |---|---|---|---|
 | Rust `{{ ... }}` | `hola_parser` 的完整表达式文法 | 编译为字节码、由 `hola_vm` 求值 | ✅ |
 | 编辑器 `{{ ... }}` | 同一个 `hola_parser`（`hola_wasm`） | 不执行用户代码；只高亮/lint | ✅ |
-| `Expr.expr` | 字符串拆分 | 无 | 📝 保留对象，尚未接入统一 parser |
+| `Expr.expr` | 字符串拆分 | 统一表达式 compiler | ✅ |
 | `Query.filter` | `{{ ... }}` | 编译器 → store 契约 | ✅ 见 [query.md](./query.md) |
 | `Property.formula` | 字符串 | 不求值 | ❌ 保留槽位，无效果 |
 | `hooks[].condition` | 字符串 | 不求值 | ❌ 保留槽位，无效果 |
-| `Format.format` | 模板字符串 | 无 | 📝 保留对象，尚未接入 |
+| `Format.format` | 模板字符串 | 命名占位符展开 | ✅ |
 
 Rust 表达式 parser 当前支持：
 
@@ -426,7 +426,7 @@ Rust 表达式 parser 当前支持：
 运行期错误带对象树路径（如 `Program.ConsoleOut.text`）与指令位置。
 
 旧字符串 evaluator 已删除；`Property.formula` / `hooks[].condition` 保留为无效果
-兼容槽位，`Expr`/`Format` 是尚未接入的保留对象。
+兼容槽位；`Expr`/`Format` 已接入，但新代码仍应使用 `{{ }}`。
 
 ## 10. 迁移建议
 

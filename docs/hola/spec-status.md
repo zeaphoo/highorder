@@ -20,7 +20,7 @@
 | `bigint` / `decimal` | [types.md](./types.md) §9.1–9.4 | ✅ 字面量、精确提升、任意精度、默认 34 位 half-even 除法、显式 `divide(a,b,precision,mode)`、JSON 精确解析；语料在 `highorder_core/tests/numerics.rs` |
 | 声明而非语句、`into:` 绑定 | [design.md](./design.md) §2、§2.1 | ✅ 语义用例 |
 | 作用域与上下文变量 | [expressions.md](./expressions.md) §6 | ✅ `locals`/`user`/`it`/`it_index`/`error`/`values`/`meta`（[page.md](./page.md) §4） |
-| 纯函数（`len`/`str`/…/`coalesce`） | [builtin-objects.md](./builtin-objects.md) §7 | ✅（11 个）+ ✅ 值层字符串/集合/显示/正则/高阶函数（`values.md` §2/§3/§4/§5/§7）+ 📝 日期 |
+| 纯函数（`len`/`str`/…/`coalesce`） | [builtin-objects.md](./builtin-objects.md) §7 | ✅（11 个）+ 值层字符串/集合/显示/正则/高阶函数/日期（`values.md` §2/§3/§4/§5/§6/§7） |
 | 值层：字符串 / 集合 / 数字显示 | [values.md](./values.md) §2、§3、§5 | ✅ 已实现，语料在 `highorder_core/tests/values.rs` |
 | 值层：高阶函数 / 日期 | [values.md](./values.md) §4、§6 | ✅ `map`/`filter`/`reduce`/`any`/`all`（静态 `Function` 名）；`date`/`datetime` 解析、比较、算术、`format_date`/`format_datetime`；`lookup` |
 | 值层：正则 | [values.md](./values.md) §7 | ✅ `matches`、`Property.pattern`、`Validate.pattern` 与字面量编译期校验已实现 |

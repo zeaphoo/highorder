@@ -372,7 +372,7 @@ iterator
 | 能整除时 | 精确，不补零、不减精度（`7 / 2 == 3.5`） |
 | 除不尽时 | 舍到 34 位有效数字（`1 / 3` → `0.3333…`，34 个 3），**不报错** |
 | 除零 | 仍然报错（`divide by zero`），与现在一致 |
-| 显式控制 | `divide(a, b, precision)` / `divide(a, b, precision, mode)`：精度与舍入可指定（尚未提供）；`round_to(x, n)` 按十进制位舍入（同一套 half-even） |
+| 显式控制 | `divide(a, b, precision?, mode?)`：精度与舍入可指定（`half_even`/`half_up`/`down`/`up`/`floor`/`ceiling`）；`round_to(x, n)` 按十进制位舍入 |
 
 为什么必须有上限：`decimal` 的值是任意精度，但**除法**的结果可以无限长。把上限
 写进规范（而不是"实现能算多少算多少"）是为了两件事：同一段程序在不同实现上给出

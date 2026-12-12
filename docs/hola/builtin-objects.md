@@ -33,12 +33,12 @@
 | 变量 | 是什么 | 状态 |
 |---|---|---|
 | `locals` | 当前对象作用域的局部值，`into:` 写回 | ✅ |
-| `user` | 当前请求的身份，只读（[session.md](./session.md) §3） | 📝 |
-| `it` | 当前遍历元素（`Each` / `Foreach` 体） | 📝 |
-| `it_index` | `Foreach` 当前行序号（从 0 开始），只在渲染位置（[page.md](./page.md) §2.2） | 📝 |
-| `error` | 当前失败的描述（`on_error` 体） | 📝 |
-| `values` | 整页表单的当前值，只在事件处理器里（[page.md](./page.md) §4.3） | 📝 |
-| `meta` | 触发节点的参数快照，只在事件处理器里（[page.md](./page.md) §4.2） | 📝 |
+| `user` | 当前请求的身份，只读（[session.md](./session.md) §3） | ✅ |
+| `it` | 当前遍历元素（`Each` / `Foreach` 体） | ✅ |
+| `it_index` | `Foreach` 当前行序号（从 0 开始），只在渲染位置（[page.md](./page.md) §2.2） | ✅ |
+| `error` | 当前失败的描述（`on_error` 体） | ✅ |
+| `values` | 整页表单的当前值，只在事件处理器里（[page.md](./page.md) §4.3） | ✅ |
+| `meta` | 触发节点的参数快照，只在事件处理器里（[page.md](./page.md) §4.2） | ✅ |
 
 其余名字（`app`、`route`、`platform`、`field`、`value`）**还没有定义**，写出来是
 编译期错误。
@@ -194,9 +194,7 @@ Action {
 | 递归 | 允许自调用；深度受执行嵌套上限约束（`MAX_VALUE_DEPTH` 之外的执行深度由预算兜住） |
 | 并发 | 动作在**同一个执行**里同步跑完，不另起任务 |
 
-> **未实现**：`Action` 不是命令，编译器不会为它产生代码，`InvokeAction` 也还没有
-> handler。上面这些是定义；实现时它需要一个"在执行内部调用另一段命令"的能力，
-> 而当前 VM 只有"调用函数"（P4），还没有"调用一段对象树"。
+> `Action` 已实现：`InvokeAction { name }` 与 `ExecuteAction { action }` 都会调用它。
 
 ### 3.6 Function
 
@@ -296,7 +294,7 @@ Property {
 | `max_length` | 字符串最大长度 |
 | `unique` | 是否唯一 |
 | `formula` | 派生字段表达式（兼容槽位，本版不求值） |
-| `lookup` | 关联查询（参数见下，本版未实现）。`filter` 是 `{{ }}`；它里面的上下文变量（`it` 是关联行、外层行叫什么）**未定**，见 [query.md](./query.md) §10 |
+| `lookup` | 列表内按 `_id` 或字段查一行；跨表 join 仍未定，见 [values.md](./values.md) §3、[query.md](./query.md) §10 |
 
 `data_type` 只接受两种形式（完整规则见 [data-model.md](./data-model.md) §2.1）：
 

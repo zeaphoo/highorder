@@ -118,7 +118,7 @@ Branch {
 
 | 对象 | 属性 | 说明 |
 |---|---|---|
-| `Logout` | — | 结束会话：清 `session` **并且**让宿主失效身份；之后 `user.anonymous` 为真 |
+| `Logout` | — | 结束会话：清 `session`、过期 cookie，并在本进程内吊销身份；之后 `user.anonymous` 为真 |
 | `ClearSession` | — | 只清 `session` 里的数据，**保留身份**（例如"重新开始一次向导"） |
 | `SetSession` | `session`、`user` | **兼容写法**，见下 |
 
@@ -131,6 +131,12 @@ Branch {
 
 **认证不在语言层**：登录（密码 / OAuth / 短信）是宿主能力，由宿主提供的命令或
 `Service` 完成；语言只规定两条不变量（下面）。
+
+HTTP 宿主的身份头是 `X-HighOrder-User` / `-Name` / `-Roles`，可选 token 是
+`X-HighOrder-Auth`。`Logout` 会在当前进程内把该 id 加入吊销表：后续请求即使
+代理仍送同一个 `X-HighOrder-User`，`user` 也是匿名。宿主完成一次新的登录后，
+必须在请求上带 `X-HighOrder-Login: 1` 来清除吊销；否则该 id 在进程重启前一直
+是匿名。吊销表不落盘，重启后由宿主重新决定身份。
 语言只规定两件它管得着的事：
 
 1. 登录成功 → 宿主必须重签会话（§2.1），并让后续请求的 `user` 变；

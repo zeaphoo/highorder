@@ -96,9 +96,11 @@
 | Header 数量 | 100 | `--max-headers` |
 | 跨源请求 | 仅同源；浏览器 `Origin`/`Sec-Fetch-Site` 不符即 403 | `--allow-origin https://…`（可重复） |
 | 身份头信任 | 需要 `X-HighOrder-Auth` 时才信任 | `--auth-token TOKEN` |
+| 登出吊销 | `Logout` 后同一身份保持匿名；新登录带 `X-HighOrder-Login: 1` 清除 | 固定行为 |
 | 静态路径 | 拒绝 `..`、编码后的 `..`、反斜杠、NUL | 固定行为 |
 | 响应头 | `nosniff`、`Referrer-Policy: same-origin`、`X-Frame-Options: DENY` | 固定行为 |
 | 错误泄露 | 宿主错误只返回 `internal host failure`，源码位置只保留文件名 | 固定行为 |
+| Store 不可用 | 读取/保存失败返回 500 `store_unavailable`，不会被当成空库 | 固定行为 |
 | 并发 | 每个执行取 permit，超限 429 | `AppState::with_concurrency` |
 
 CORS 默认关闭是设计选择：页面与 API 同源。确实需要跨源调用时，显式

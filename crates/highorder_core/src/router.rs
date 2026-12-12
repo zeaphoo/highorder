@@ -220,7 +220,7 @@ async fn request_guard(State(state): State<AppState>, request: Request, next: Ne
             response.headers_mut().insert(
                 header::ACCESS_CONTROL_ALLOW_HEADERS,
                 HeaderValue::from_static(
-                    "content-type, authorization, x-highorder-auth, x-highorder-user, x-highorder-name, x-highorder-roles",
+                    "content-type, authorization, x-highorder-auth, x-highorder-user, x-highorder-name, x-highorder-roles, x-highorder-login",
                 ),
             );
             response.headers_mut().insert(
@@ -255,6 +255,20 @@ fn security_error(status: StatusCode, message: &str, code: &str) -> Response {
         Json(json!({ "error": { "code": code, "message": message } })),
     )
         .into_response()
+}
+
+/// The client gets a stable code; the backend's path and OS error stay in logs.
+fn store_failure(envelope: bool) -> Response {
+    let error = json!({
+        "code": "store_unavailable",
+        "message": "the store is unavailable",
+    });
+    let body = if envelope {
+        json!({ "v": 1, "ok": false, "error": error })
+    } else {
+        json!({ "error": error })
+    };
+    reply(StatusCode::INTERNAL_SERVER_ERROR, body, None)
 }
 
 fn same_origin(headers: &HeaderMap) -> String {
@@ -377,7 +391,13 @@ async fn run(State(state): State<AppState>, headers: HeaderMap) -> Response {
     // session, and the language only sees the resulting `session.*` values.
     let (session_id, session, identity, user) = request_session(&state, &headers).await;
     let _store_guard = state.lock_store().await;
-    let store = state.store().await;
+    let store = match state.try_store().await {
+        Ok(store) => store,
+        Err(error) => {
+            tracing::error!("cannot load store: {error}");
+            return store_failure(false);
+        }
+    };
 
     // A machine of its own per request: its own stack, globals, budget and
     // cancellation flag (`App` only shares the unit and the context).
@@ -403,9 +423,13 @@ async fn run(State(state): State<AppState>, headers: HeaderMap) -> Response {
 
     match outcome {
         Ok((value, session, store, logged_out)) => {
-            state.save_store(store).await;
+            if let Err(error) = state.try_save_store(store).await {
+                tracing::error!("cannot save store: {error}");
+                return store_failure(false);
+            }
 
             let cookie = if logged_out {
+                state.revoke_identity(identity.id.as_deref());
                 state.remove_session(&session_id).await;
                 expired_session_cookie(&state)
             } else {
@@ -492,7 +516,13 @@ async fn call_envelope(
 
     let (session_id, session, identity, user) = request_session(&state, &headers).await;
     let _store_guard = state.lock_store().await;
-    let store = state.store().await;
+    let store = match state.try_store().await {
+        Ok(store) => store,
+        Err(error) => {
+            tracing::error!("cannot load store: {error}");
+            return store_failure(false);
+        }
+    };
     let budget = state.limits();
     let deadline = state.deadline();
 
@@ -519,8 +549,12 @@ async fn call_envelope(
 
     match outcome {
         Ok((value, session, store, logged_out)) => {
-            state.save_store(store).await;
+            if let Err(error) = state.try_save_store(store).await {
+                tracing::error!("cannot save store: {error}");
+                return store_failure(true);
+            }
             let cookie = if logged_out {
+                state.revoke_identity(identity.id.as_deref());
                 state.remove_session(&session_id).await;
                 expired_session_cookie(&state)
             } else {
@@ -584,7 +618,13 @@ async fn call_service(
 
     let (session_id, session, identity, user) = request_session(&state, &headers).await;
     let _store_guard = state.lock_store().await;
-    let store = state.store().await;
+    let store = match state.try_store().await {
+        Ok(store) => store,
+        Err(error) => {
+            tracing::error!("cannot load store: {error}");
+            return store_failure(false);
+        }
+    };
     let payload = if body.is_empty() {
         serde_json::Value::Null
     } else {
@@ -638,8 +678,12 @@ async fn call_service(
 
     match outcome {
         Ok((value, session, store, logged_out)) => {
-            state.save_store(store).await;
+            if let Err(error) = state.try_save_store(store).await {
+                tracing::error!("cannot save store: {error}");
+                return store_failure(false);
+            }
             let cookie = if logged_out {
+                state.revoke_identity(identity.id.as_deref());
                 state.remove_session(&session_id).await;
                 expired_session_cookie(&state)
             } else {
@@ -726,7 +770,15 @@ async fn ws_loop(
 
                 let _store_guard = state.lock_store().await;
                 let mut session = state.session(&session_id).await;
-                let mut store = state.store().await;
+                let mut store = match state.try_store().await {
+                    Ok(store) => store,
+                    Err(error) => {
+                        tracing::error!("cannot load store: {error}");
+                        let reply = json!({ "v": 1, "ok": false, "error": { "code": "store_unavailable", "message": "the store is unavailable" } });
+                        let _ = sink.send(Message::Text(reply.to_string().into())).await;
+                        continue;
+                    }
+                };
 
                 let execution = execute_with_effects_status_user(
                     service.app,
@@ -739,17 +791,27 @@ async fn ws_loop(
                 );
 
                 match tokio::time::timeout(state.deadline(), execution).await {
-                    Ok(Ok((value, effects, next_session, next_store, _))) => {
+                    Ok(Ok((value, effects, next_session, next_store, logged_out))) => {
                         session = next_session;
                         store = next_store;
-                        state.save_store(store.clone()).await;
-                        state
-                            .save_session_for(
-                                session_id.clone(),
-                                session.clone(),
-                                identity.id.clone(),
-                            )
-                            .await;
+                        if let Err(error) = state.try_save_store(store.clone()).await {
+                            tracing::error!("cannot save store: {error}");
+                            let reply = json!({ "v": 1, "ok": false, "error": { "code": "store_unavailable", "message": "the store is unavailable" } });
+                            let _ = sink.send(Message::Text(reply.to_string().into())).await;
+                            continue;
+                        }
+                        if logged_out {
+                            state.revoke_identity(identity.id.as_deref());
+                            state.remove_session(&session_id).await;
+                        } else {
+                            state
+                                .save_session_for(
+                                    session_id.clone(),
+                                    session.clone(),
+                                    identity.id.clone(),
+                                )
+                                .await;
+                        }
                         // Topic fan-out and the socket write can wait on another
                         // peer; neither needs the store lock.
                         drop(_store_guard);
@@ -871,7 +933,13 @@ async fn render_page(
 
     let (session_id, session, identity, user) = request_session(&state, &headers).await;
     let _store_guard = state.lock_store().await;
-    let store = state.store().await;
+    let store = match state.try_store().await {
+        Ok(store) => store,
+        Err(error) => {
+            tracing::error!("cannot load store: {error}");
+            return store_failure(false);
+        }
+    };
     let budget = state.limits();
     let deadline = state.deadline();
 
@@ -897,9 +965,13 @@ async fn render_page(
 
     match outcome {
         Ok((tree, session, store, logged_out)) => {
-            state.save_store(store).await;
+            if let Err(error) = state.try_save_store(store).await {
+                tracing::error!("cannot save store: {error}");
+                return store_failure(false);
+            }
 
             let cookie = if logged_out {
+                state.revoke_identity(identity.id.as_deref());
                 state.remove_session(&session_id).await;
                 expired_session_cookie(&state)
             } else {
@@ -976,7 +1048,13 @@ async fn page_event(
 
     let (session_id, mut session, identity, user) = request_session(&state, &headers).await;
     let _store_guard = state.lock_store().await;
-    let mut store = state.store().await;
+    let mut store = match state.try_store().await {
+        Ok(store) => store,
+        Err(error) => {
+            tracing::error!("cannot load store: {error}");
+            return store_failure(false);
+        }
+    };
 
     let mut event = hola_bytecode::value::Object::new();
     event.insert(
@@ -1120,10 +1198,14 @@ async fn page_event(
 
     match outcome {
         Ok((tree, session, store, render_logout)) => {
-            state.save_store(store).await;
+            if let Err(error) = state.try_save_store(store).await {
+                tracing::error!("cannot save store: {error}");
+                return store_failure(false);
+            }
 
             let logged_out = logged_out || render_logout;
             let cookie = if logged_out {
+                state.revoke_identity(identity.id.as_deref());
                 state.remove_session(&session_id).await;
                 expired_session_cookie(&state)
             } else {
@@ -1267,6 +1349,7 @@ mod tests {
 
     use crate::app::App;
     use crate::state::{ModalApp, PageApp, PageEventApp, ServiceApp};
+    use crate::store::{StoreBackend, StoreError};
 
     fn app_with_console(console: Shared<MemoryConsole>) -> Arc<App> {
         let compiled = compile_source(r#"Program { ConsoleOut { text: "hi" } }"#)
@@ -2494,5 +2577,138 @@ Program {
             .to_str()
             .unwrap();
         assert!(second.starts_with(&session), "{second}");
+    }
+    struct BrokenStore {
+        load: bool,
+        save: bool,
+    }
+
+    impl StoreBackend for BrokenStore {
+        fn load(&self) -> Result<BTreeMap<String, hola_bytecode::value::Value>, StoreError> {
+            if self.load {
+                return Err(StoreError("corrupt /srv/private/store.json".to_owned()));
+            }
+            Ok(BTreeMap::new())
+        }
+
+        fn save(
+            &self,
+            _: &BTreeMap<String, hola_bytecode::value::Value>,
+        ) -> Result<(), StoreError> {
+            if self.save {
+                return Err(StoreError(
+                    "cannot write /srv/private/store.json".to_owned(),
+                ));
+            }
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_store_load_failure_is_500_and_does_not_look_empty() {
+        let state = AppState::new(Some(app_with_console(Shared::new(MemoryConsole::new()))))
+            .with_store_backend(Arc::new(BrokenStore {
+                load: true,
+                save: false,
+            }));
+
+        let (status, body) = post_run(state).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(body["error"]["code"], "store_unavailable");
+        assert!(!body.to_string().contains("private"));
+    }
+
+    #[tokio::test]
+    async fn a_store_save_failure_is_500_and_reported() {
+        let state = AppState::new(Some(app_with_console(Shared::new(MemoryConsole::new()))))
+            .with_store_backend(Arc::new(BrokenStore {
+                load: false,
+                save: true,
+            }));
+
+        let (status, body) = post_run(state).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(body["error"]["code"], "store_unavailable");
+    }
+
+    #[tokio::test]
+    async fn logout_revokes_the_identity_until_a_login_signal() {
+        let service_source = r#"
+Service {
+    method: "POST"
+    path: "/api/who"
+    auth: "session"
+    result: {{ str(user.anonymous) }}
+}
+"#;
+        let compiled = compile_source(service_source).expect("service source");
+        let program = compiled.services[0].program.clone();
+        let service_app = Arc::new(
+            App::from_file(compiled, Some(&program), |_| {})
+                .expect("the service app should assemble"),
+        );
+
+        let compiled = compile_source("Program { Logout { } }").expect("logout source");
+        let logout_app = Arc::new(
+            App::from_file(compiled, None, |_| {}).expect("the logout app should assemble"),
+        );
+
+        let state = AppState::empty()
+            .with_app(logout_app)
+            .with_services(vec![ServiceApp {
+                method: "POST".to_owned(),
+                path: "/api/who".to_owned(),
+                auth: "session".to_owned(),
+                app: service_app,
+            }]);
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/run")
+                    .header("x-highorder-user", "u_1")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/who")
+                    .header("x-highorder-user", "u_1")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["value"], "true", "{body}");
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/who")
+                    .header("x-highorder-user", "u_1")
+                    .header("x-highorder-login", "1")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let body = axum::body::to_bytes(response.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["value"], "false", "{body}");
     }
 }

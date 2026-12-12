@@ -411,7 +411,7 @@ Program {
 
 | 要的 | 用什么 |
 |---|---|
-| 计数 / 求和 / 最值 | 内置聚合函数，或 [`Query.group_by`](./query-objects.md)（📝 已定义） |
+| 计数 / 求和 / 最值 | 内置聚合函数，或 [`Query.group_by`](./query-objects.md)（✅ 已实现） |
 | 一次表达式能算完的 | `{{ … }}` 直接算 |
 | 真需要逐项累加 | `Function` + 内置的高阶函数（将来，见 §8） |
 
@@ -471,7 +471,7 @@ Program {
 | `Branch` | 同上 + `Jump` 跳过 `otherwise` | ✅ |
 | `Each.over` | `IterNew` + `IterNext`（跳到 `jump` 即迭代结束）+ 一个计数器槽（`index`） | ✅ |
 | `Each.alt` | 循环前判空 → 跳转 | ✅ |
-| `Foreach` | 渲染层展开，不进字节码 | 📝 P6（无渲染器） |
+| `Foreach` | 渲染层展开，不进字节码 | ✅ 服务端 Page 树已展开 |
 | `Function` | `UnitFn::Offset { args, captures: None }` + 体尾 `Return { addr }` | ✅ |
 | `InvokeFunction` | `Call` + 一条 `Await` + `IndexSet` 写 `into:`（与普通命令同形） | ✅ |
 | `InvokeRoutine` | **无**：编译期把命令体展开到调用点（与 `Branch` / `Each` 的主体一样是内联） | ✅ |

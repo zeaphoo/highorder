@@ -184,6 +184,8 @@ pub struct AppState {
     auth_token: Option<Arc<str>>,
     /// Optional persistence for the session table.
     session_backend: Option<Arc<dyn SessionBackend>>,
+    /// Identities which logged out, until the host reports a new login.
+    revoked_identities: Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>,
 }
 
 impl AppState {
@@ -222,6 +224,7 @@ impl AppState {
             allowed_origins: Arc::new(Vec::new()),
             auth_token: None,
             session_backend: None,
+            revoked_identities: Arc::new(std::sync::Mutex::new(std::collections::BTreeSet::new())),
         }
     }
 
@@ -345,8 +348,26 @@ impl AppState {
     }
 
     /// The caller identity described by the request headers.
+    ///
+    /// `X-HighOrder-Login: 1` is the host's "a new login succeeded" signal; it
+    /// clears an earlier revocation before the identity is returned. Without
+    /// that signal a logged-out id stays anonymous for this process.
     pub fn identity(&self, headers: &axum::http::HeaderMap) -> crate::auth::Identity {
-        crate::auth::from_headers(headers, self.auth_token())
+        let identity = crate::auth::from_headers(headers, self.auth_token());
+        let login = headers
+            .get("x-highorder-login")
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
+
+        if let Some(id) = identity.id.as_deref() {
+            if login {
+                self.resume_identity(Some(id));
+            } else if self.identity_revoked(id) {
+                return crate::auth::Identity::anonymous();
+            }
+        }
+
+        identity
     }
 
     /// Load an existing session table and persist every later change through
@@ -555,13 +576,55 @@ impl AppState {
     }
 
     /// The store snapshot shared by this server.
-    pub async fn store(&self) -> BTreeMap<String, Value> {
-        self.store.load().unwrap_or_default()
+    ///
+    /// A backend failure is returned, never turned into an empty snapshot: a
+    /// corrupt JSON file must not look like "the store is empty" and then be
+    /// overwritten by the next successful save.
+    pub async fn try_store(&self) -> Result<BTreeMap<String, Value>, crate::store::StoreError> {
+        self.store.load()
     }
 
     /// Replace the store snapshot after an execution.
-    pub async fn save_store(&self, snapshot: BTreeMap<String, Value>) {
-        let _ = self.store.save(&snapshot);
+    pub async fn try_save_store(
+        &self,
+        snapshot: BTreeMap<String, Value>,
+    ) -> Result<(), crate::store::StoreError> {
+        self.store.save(&snapshot)
+    }
+
+    /// Forget a logged-out identity until the host reports a new login.
+    ///
+    /// Identity headers come from a trusted proxy; without this table a
+    /// `Logout` would expire the cookie but the next request with the same
+    /// `X-HighOrder-User` would be authenticated again immediately.
+    pub fn revoke_identity(&self, id: Option<&str>) {
+        if let Some(id) = id {
+            if let Ok(mut revoked) = self.revoked_identities.lock() {
+                if revoked.len() >= MAX_REVOKED_IDENTITIES {
+                    if let Some(oldest) = revoked.iter().next().cloned() {
+                        revoked.remove(&oldest);
+                    }
+                }
+                revoked.insert(id.to_owned());
+            }
+        }
+    }
+
+    /// Clear a revocation on a host-reported login (`X-HighOrder-Login: 1`).
+    pub fn resume_identity(&self, id: Option<&str>) {
+        if let Some(id) = id {
+            if let Ok(mut revoked) = self.revoked_identities.lock() {
+                revoked.remove(id);
+            }
+        }
+    }
+
+    /// Whether the identity has logged out and not logged in again.
+    pub fn identity_revoked(&self, id: &str) -> bool {
+        self.revoked_identities
+            .lock()
+            .map(|revoked| revoked.contains(id))
+            .unwrap_or(false)
     }
 
     /// How many live sessions are currently held.
@@ -758,6 +821,10 @@ pub const DEFAULT_CONCURRENCY: usize = 32;
 
 /// How many sessions are held by default before the oldest is evicted.
 pub const DEFAULT_SESSION_CAPACITY: usize = 1024;
+
+/// Upper bound on process-local logout revocations; the oldest id is dropped
+/// first so a hostile identity stream cannot grow the table without bound.
+pub const MAX_REVOKED_IDENTITIES: usize = 10_000;
 
 /// How many instructions one execution may run by default.
 ///

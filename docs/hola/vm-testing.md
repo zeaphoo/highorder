@@ -109,7 +109,7 @@ context/预算/异步时用 `run_in`/`run_budgeted`/`run_as_future`。
 |---|---|
 | `AssignArithmetic`、`AssignBitwise`、`AssignShift` | 语言没有赋值语句（`design.md` §2） |
 | `Move`、`Swap`、`Drop`、`ObjectIndexSet`、`TupleIndexSet` | 同上；编译器用 `Copy` + `Output::keep`，`into:` 走 `IndexSet` |
-| `Format` | 模板对象仍未实现；`{{ }}` 字符串插值走 `StringConcat`/`str()` |
+| `Format` | 兼容模板对象；`{{ }}` 字符串插值走 `StringConcat`/`str()` |
 | `Tuple1..4`、`Tuple`、`TupleIndexGetAt`、`Range` | 语言里没有元组/区间字面量（`types.md` §8） |
 | `Bitwise`、`Shift` | 语言里没有位运算符 |
 

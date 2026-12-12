@@ -73,6 +73,8 @@ scripts/miri.sh
 | 错误脱敏 | `a_public_report_hides_host_text_and_directories` |
 | 身份与登录重签 | `identity_headers_reach_the_user_global`、`login_rotates_the_cookie…` |
 | Store 单进程 | `StoreLock` 测试 + `server::tests::a_second_server_cannot_use_the_same_store` |
+| Store 故障 | 读/写失败返回 500 `store_unavailable`，不把损坏快照当空库 |
+| 登出吊销 | `Logout` 后同一身份头保持匿名，直到 `X-HighOrder-Login: 1` |
 | SQLite 备份/恢复 | `backup_and_restore_keep_the_snapshot` |
 | 100k 行基线 | `one_hundred_thousand_rows_load_and_save_in_reasonable_time` |
 
