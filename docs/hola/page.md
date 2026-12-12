@@ -3,7 +3,8 @@
 > 本文定一件事：**一个 `Page` 从 `.hola` 文档变成屏幕上像素、再变回数据的整条路径** ——
 > 谁执行、执行出什么、线上传什么、客户端做什么、点一下之后发生什么。
 >
-> 状态：**服务端已实现**；客户端已有 Page transport，但组件动作默认接回服务端仍需宿主接线。
+> 状态：**服务端已实现**；客户端已提供 Page transport 与 `HighOrderApp` 的
+> `page`/`pageClient`/`onPage` 默认动作闭环，宿主只需把响应交给它。
 > `Page` 编译成合成渲染 Program，子对象属性求值并输出
 > `{ kind, type, props, children }`；服务端按精确/`:param` 路由注册 GET，返回
 > `{ page, url, revision, tree, effects }`，同会话同页面 revision 递增。
@@ -440,7 +441,8 @@ diff 在客户端：把新树交给渲染器，框架按 `props.name ?? 兄弟�
 | 渲染器 + 组件注册表 + `Unknown` + `visible` + `style` 映射 | ✅ | `packages/webclient-react/src/render/` |
 | 信封、transport、fixture transport、自定义元素 | ✅ | `packages/webclient-core/src/`、`packages/webclient-element/src/` |
 | 事件出口（`highorder:action`，`detail = { type, props }`） | ✅ 形状 | `packages/webclient-element/src/element.js` |
-| Page transport（GET/POST、`formValues`、`applyEffects`） | ✅ | `packages/webclient-core/src/page.js` |
+| Page transport（GET/POST、`formValues`、`applyEffects`、`createPageController`） | ✅ | `packages/webclient-core/src/page.js` |
+| 默认动作闭环（`name` → 映射 event → values/meta → POST → effects） | ✅ | `packages/webclient-react/src/HighOrderApp.jsx` |
 | 页面即 URL 的 GET/POST（`Accept` 决定外壳/树）与响应形态 | ✅ | 服务端 `render_page` / `page_event` |
 | 服务端执行 `Page`（§2）、`effects`（§6） | ✅ | `crates/highorder_core/src/router.rs` |
 | `meta` / `values` / `revision` / `stale_page` | ✅ 服务端；客户端 transport 已带 `values`/`meta` | —— |

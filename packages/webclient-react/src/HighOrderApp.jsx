@@ -1,4 +1,5 @@
 import { useCallback } from 'react'
+import { applyEffects, eventForAction, formValues } from '@highorder/webclient-core'
 import * as Dialog from '@radix-ui/react-dialog'
 
 import { HighOrderProvider, useHighOrder } from './AppContext.jsx'
@@ -33,11 +34,79 @@ export function HighOrderApp({
   storage,
   onEvent,
   onAction,
+  page = null,
+  pageClient = null,
+  onPage,
+  onNavigate,
+  onRefresh,
+  onAlert,
+  onOpenModal,
+  onCloseModal,
 }) {
+  const currentPage = page ?? pageClient?.current ?? null
+  const draw = currentPage?.tree ?? tree
+
+  const handleAction = useCallback(
+    async (type, props) => {
+      if (!pageClient || !currentPage) {
+        onAction?.(type, props)
+        return
+      }
+
+      try {
+        const next = await pageClient.event({
+          name: props?.name,
+          event: eventForAction(type),
+          values: formValues(currentPage.tree),
+          meta: props?.meta ?? {},
+        })
+        onPage?.(next)
+        await applyEffects(next, {
+          navigate: async (route) => {
+            if (onNavigate) await onNavigate(route)
+            else if (typeof window !== 'undefined') window.location.assign(route)
+          },
+          refresh: async () => {
+            if (onRefresh) await onRefresh()
+            else {
+              const page = await pageClient.load(next.url)
+              onPage?.(page)
+            }
+          },
+          alert: (effect) => {
+            if (onAlert) onAlert(effect)
+            else if (typeof globalThis.alert === 'function') globalThis.alert(effect.text ?? '')
+          },
+          openModal: (name, modalTree, effect) => {
+            onOpenModal ? onOpenModal(name, modalTree, effect) : onEvent?.('modal', effect)
+          },
+          closeModal: (name, effect) => {
+            onCloseModal ? onCloseModal(name, effect) : onEvent?.('modal', effect)
+          },
+        })
+      } catch (error) {
+        onEvent?.('error', { error, type, props })
+      }
+    },
+    [
+      currentPage,
+      onAction,
+      onAlert,
+      onCloseModal,
+      onEvent,
+      onNavigate,
+      onOpenModal,
+      onPage,
+      onRefresh,
+      pageClient,
+    ],
+  )
   return (
     <HighOrderProvider endpoint={endpoint} locale={locale} transport={transport} storage={storage} onEvent={onEvent}>
       <div className="ho-app" data-theme={theme} data-design={design} data-testid="highorder-app">
-        <PortalHost>{tree ? <RenderTree node={tree} onAction={onAction} /> : <Shell />}</PortalHost>
+        <PortalHost>
+          {draw ? <RenderTree node={draw} onAction={handleAction} /> : <Shell />}
+        </PortalHost>
       </div>
     </HighOrderProvider>
   )

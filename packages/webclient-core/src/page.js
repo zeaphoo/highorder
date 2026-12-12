@@ -71,6 +71,15 @@ export function createPageClient({
       return current
     },
 
+    /** Adopt a response the host already fetched (e.g. server-rendered HTML boot data). */
+    adopt(page) {
+      if (!page || typeof page !== 'object' || !page.tree) {
+        throw new TypeError('page.adopt: a page response with a tree is required')
+      }
+      current = page
+      return current
+    },
+
     /** Load and render one Page URL. */
     async load(path) {
       current = await request(path, {
@@ -149,4 +158,81 @@ export async function applyEffects(response, handlers = {}) {
     }
   }
   return handled
+}
+
+/** The Page event name a component action means by default. */
+export function eventForAction(type) {
+  switch (type) {
+    case 'Input':
+    case 'Textarea':
+    case 'Dropdown':
+    case 'Checkbox':
+    case 'InputSwitch':
+    case 'MultiSelect':
+    case 'Calendar':
+      return 'change'
+    case 'DataTable.sort':
+      return 'sort'
+    case 'DataTable':
+      return 'select'
+    case 'TabBar':
+    case 'MenuItem':
+    case 'Button':
+    case 'IconButton':
+    case 'IconNumberButton':
+      return 'click'
+    default:
+      return 'click'
+  }
+}
+
+/**
+ * A tiny state holder around `createPageClient` for hosts which want the
+ * default "action → POST → effects → replace tree" loop.
+ *
+ * `dispatch` does not interpret `events`: it sends the component's `name`, the
+ * mapped event word, the current form values and the rendered `meta`. The
+ * server decides whether that handler exists.
+ */
+export function createPageController({ client, page = null, onChange } = {}) {
+  if (!client || typeof client.event !== 'function') {
+    throw new TypeError('createPageController: a page client is required')
+  }
+
+  let current = page
+  if (page && typeof client.adopt === 'function') {
+    current = client.adopt(page)
+  }
+
+  const set = (next) => {
+    current = next
+    onChange?.(next)
+    return next
+  }
+
+  return {
+    get page() {
+      return current
+    },
+    update(next) {
+      return set(next)
+    },
+    async dispatch({ type, props, event, values, meta } = {}) {
+      const name = props?.name
+      if (typeof name !== 'string' || name === '') {
+        return { skipped: 'no_name', page: current }
+      }
+      if (!current) {
+        return { skipped: 'no_page', page: current }
+      }
+
+      const next = await client.event({
+        name,
+        event: event ?? eventForAction(type),
+        values: values ?? formValues(current.tree),
+        meta: meta ?? props?.meta ?? {},
+      })
+      return { page: set(next), effects: next.effects ?? [] }
+    },
+  }
 }

@@ -32,3 +32,12 @@ export { APP_MACHINE } from './machine.js'
 export { createApp } from './app.js'
 
 export { DICTIONARY, DEFAULT_LOCALE } from './locales/index.js'
+
+export {
+  PAGE_ACCEPT,
+  createPageClient,
+  createPageController,
+  eventForAction,
+  formValues,
+  applyEffects,
+} from './page.js'

@@ -126,3 +126,58 @@ describe('page helpers', () => {
     ])
   })
 })
+
+describe('default action loop', () => {
+  it('maps controls to change and buttons to click', async () => {
+    const { eventForAction } = await import('../src/page.js')
+    expect(eventForAction('Input')).toBe('change')
+    expect(eventForAction('Checkbox')).toBe('change')
+    expect(eventForAction('Button')).toBe('click')
+    expect(eventForAction('DataTable.sort')).toBe('sort')
+    expect(eventForAction('DataTable')).toBe('select')
+  })
+
+  it('dispatches name, mapped event, form values and meta', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(response({ page: 'cart', url: '/cart', revision: 1, tree, effects: [] }))
+      .mockResolvedValueOnce(
+        response({
+          page: 'cart',
+          url: '/cart',
+          revision: 2,
+          tree,
+          effects: [{ op: 'alert', text: 'saved' }],
+        }),
+      )
+    const client = createPageClient({ fetchImpl })
+    const { createPageController } = await import('../src/page.js')
+    const seen = []
+    const controller = createPageController({ client, onChange: (page) => seen.push(page.revision) })
+
+    await client.load('/cart')
+    controller.update(client.current)
+    const result = await controller.dispatch({
+      type: 'Input',
+      props: { name: 'email', meta: { id: 7 } },
+    })
+
+    expect(result.page.revision).toBe(2)
+    expect(seen).toEqual([1, 2])
+    expect(JSON.parse(fetchImpl.mock.calls[1][1].body)).toEqual({
+      name: 'email',
+      event: 'change',
+      values: { email: 'a@b.test', agree: true, tags: ['x'] },
+      meta: { id: 7 },
+    })
+    expect(result.effects).toEqual([{ op: 'alert', text: 'saved' }])
+  })
+
+  it('skips an action without a name instead of posting', async () => {
+    const client = createPageClient({ fetchImpl: vi.fn() })
+    const { createPageController } = await import('../src/page.js')
+    const controller = createPageController({ client, page: { page: 'p', url: '/', revision: 1, tree, effects: [] } })
+    const result = await controller.dispatch({ type: 'Button', props: {} })
+    expect(result.skipped).toBe('no_name')
+  })
+})
