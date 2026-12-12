@@ -18,7 +18,7 @@
 
 | 动词 | 对象 | 返回 | 现状 |
 |---|---|---|---|
-| 读 | `Query`（表）、`Load`（单值槽）、`Fetch`（网络）、`LocalValue`（`locals`） | 数据 | `Fetch` ✅，其余 ❌ |
+| 读 | `Query`（表）、`Load`（单值槽）、`Fetch`（网络）、`LocalValue`（`locals`） | 数据 | ✅ |
 | 写 | `CreateObject` / `UpdateObject` / `DeleteObject`（表）、`Save` / `Update`（单值槽） | 写后的值 | ❌ |
 | 原子 | `Transaction`（命令，body 是**步骤清单**） | 每步结果的列表 | ❌ |
 

@@ -3402,7 +3402,7 @@ impl<'r> Compiler<'r> {
         for step in &steps {
             if !matches!(
                 step.name.as_str(),
-                "Query" | "CreateObject" | "UpdateObject" | "DeleteObject"
+                "Query" | "CreateObject" | "UpdateObject" | "DeleteObject" | "LocalValue"
             ) {
                 return Err(CompileError::new(format!(
                     "a transaction may only contain data operations; `{}` cannot be rolled back",

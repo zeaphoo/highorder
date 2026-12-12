@@ -1,0 +1,14 @@
+// spec: data-objects.md §4.4
+// tags: transaction localvalue step whitelist
+// output:
+// 7
+Program {
+    locals: { n: 7 }
+
+    Transaction {
+        into: "tx"
+        LocalValue { field: "n" }
+    }
+
+    ConsoleOut { text: {{ str(locals.tx.results[0]) }} }
+}

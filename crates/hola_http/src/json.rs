@@ -37,6 +37,21 @@ pub fn to_value(value: &Json) -> Value {
         Json::String(value) => Value::string(value.clone()),
         Json::Array(values) => Value::vec(values.iter().map(to_value).collect()),
         Json::Object(entries) => {
+            // Date/time are tagged so a JSON snapshot round-trips their type;
+            // plain strings remain strings (`types.md` §9.5).
+            if entries.len() == 1 {
+                if let Some(text) = entries.get("$date").and_then(Json::as_str) {
+                    if let Some(date) = hola_bytecode::value::date::DateValue::parse(text) {
+                        return Value::date_value(date);
+                    }
+                }
+                if let Some(text) = entries.get("$datetime").and_then(Json::as_str) {
+                    if let Some(instant) = hola_bytecode::value::date::DateTimeValue::parse(text) {
+                        return Value::datetime_value(instant);
+                    }
+                }
+            }
+
             let mut object = Object::new();
 
             for (key, value) in entries {
@@ -70,6 +85,12 @@ pub fn to_json(value: &Value) -> Json {
     }
     if value.is_bigint() || value.is_decimal() {
         return serde_json::from_str(&value.to_string()).unwrap_or(Json::Null);
+    }
+    if let Some(value) = value.as_date() {
+        return serde_json::json!({ "$date": value.as_str() });
+    }
+    if let Some(value) = value.as_datetime() {
+        return serde_json::json!({ "$datetime": value.as_str() });
     }
     if let Some(value) = value.as_string() {
         return Json::String(value.as_str().to_owned());
@@ -135,6 +156,21 @@ mod tests {
         let value = parse("18446744073709551615");
         assert!(value.is_bigint());
         assert_eq!(value.to_string(), "18446744073709551615");
+    }
+
+    #[test]
+    fn dates_round_trip_with_their_type() {
+        let date = Value::date("2024-05-06");
+        let json = to_json(&date);
+        assert_eq!(json, serde_json::json!({ "$date": "2024-05-06" }));
+        let back = to_value(&json);
+        assert!(back.is_date());
+        assert_eq!(back.to_string(), "2024-05-06");
+
+        let instant = Value::datetime("2024-05-06T07:08:09Z");
+        let back = to_value(&to_json(&instant));
+        assert!(back.is_datetime());
+        assert_eq!(back.to_string(), "2024-05-06T07:08:09Z");
     }
 
     #[test]

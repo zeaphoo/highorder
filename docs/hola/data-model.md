@@ -11,6 +11,7 @@
 > 备份/恢复）；`--store *.sqlite/.db` 自动选 SQLite。一个 Store 文件在进程启动时加
 > `.lock` 排它锁，第二个进程直接报错退出。Session 表可持久化（`--session-store`），
 > 外部后端实现同一 trait。多块同名声明会合并（字段相同则去重，冲突则编译期错误）。
+> `date`/`datetime` 在 JSON 里写成 `{ "$date": … }` / `{ "$datetime": … }`，快照读回时恢复类型。
 
 ## 1. 一张表看完
 
